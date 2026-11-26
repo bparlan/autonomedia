@@ -3,7 +3,7 @@
 # {Requirement IDs: FR-AUTH_FLOW}
 # Test Type: INTEGRATION_TEST
 
-import asyncio
+import sys
 import json
 import os
 import pytest

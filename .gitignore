@@ -16,8 +16,6 @@ __pycache__/
 # Runtime state
 runtime/
 artifacts/
-storage/logs/
-storage/screenshots/
 
 # Browser automation
 playwright/.auth/
@@ -51,3 +49,12 @@ LOG.old
 .DS_Store
 *.bak
 *.dmg
+
+# Source / build artifacts
+src/autonomedia.egg-info/
+*.egg-info/
+
+# Generated reports / runtime output
+storage/data/
+storage/logs/
+storage/screenshots/

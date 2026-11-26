@@ -1,6 +1,8 @@
 README.md
 pyproject.toml
 src/autonomedia/__init__.py
+src/autonomedia/run_manual.py
+src/autonomedia/scheduler.py
 src/autonomedia.egg-info/PKG-INFO
 src/autonomedia.egg-info/SOURCES.txt
 src/autonomedia.egg-info/dependency_links.txt
@@ -13,6 +15,7 @@ src/autonomedia/agents/posting_secretary/worker.py
 src/autonomedia/ai/__init__.py
 src/autonomedia/ai/analysis.py
 src/autonomedia/ai/planner.py
+src/autonomedia/ai/rewrites.py
 src/autonomedia/ai/moderation/__init__.py
 src/autonomedia/ai/moderation/adapter.py
 src/autonomedia/ai/ollama/__init__.py
@@ -39,8 +42,10 @@ src/autonomedia/content/scheduling/__init__.py
 src/autonomedia/content/transforms/__init__.py
 src/autonomedia/content/transforms/entity_normalizer.py
 src/autonomedia/core/__init__.py
+src/autonomedia/core/database.py
 src/autonomedia/core/error_resolver.py
 src/autonomedia/core/logger.py
+src/autonomedia/core/platform.py
 src/autonomedia/core/poller.py
 src/autonomedia/core/posting_routine.py
 src/autonomedia/core/security.py
@@ -57,6 +62,12 @@ src/autonomedia/core/platform/base.py
 src/autonomedia/core/storage/analysis_storage.py
 src/autonomedia/core/utils/__init__.py
 src/autonomedia/core/utils/verification.py
+src/autonomedia/database/__init__.py
+src/autonomedia/database/client.py
+src/autonomedia/database/schema.py
+src/autonomedia/handlers/linkedin.py
+src/autonomedia/handlers/mastodon.py
+src/autonomedia/handlers/x.py
 src/autonomedia/ingestion/content_ingestor.py
 src/autonomedia/platforms/__init__.py
 src/autonomedia/platforms/bluesky/__init__.py
@@ -70,11 +81,15 @@ src/autonomedia/platforms/mastodon/task_handler.py
 src/autonomedia/platforms/threads/__init__.py
 src/autonomedia/platforms/x/__init__.py
 src/autonomedia/platforms/x/task_handler.py
+src/autonomedia/salvage/__init__.py
+src/autonomedia/tests/test_one_shot.py
 src/database/__init__.py
 src/database/client.py
 src/database/schema.py
 src/web/app.py
 tests/test_ai_analysis.py
+tests/test_determinism_debug.py
+tests/test_determinism_fix.py
 tests/test_ingestion.py
 tests/test_m12_migration.py
 tests/test_m12_verification.py
@@ -83,3 +98,6 @@ tests/test_m13_migration.py
 tests/test_m13_s3_frontend_rows.py
 tests/test_m13_s4_verified_state.py
 tests/test_m14_routine.py
+tests/test_storage_data_fixtures_integration.py
+tests/test_validation_workflow_implementation.py
+tests/test_verification.py
