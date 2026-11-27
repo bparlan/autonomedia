@@ -3,8 +3,8 @@ import json
 
 import structlog
 
-from src.autonomedia.database.client import DatabaseClient
-from src.autonomedia.platforms.mastodon.task_handler import publish_mastodon
+from src.autonomedia.core.database import get_pool
+from src.autonomedia.platforms.mastodon.task_handler import MastodonHandler
 
 # Structured JSON logging
 structlog.configure(processors=[structlog.processors.JSONRenderer()])
@@ -22,7 +22,7 @@ class PostingWorker:
             await asyncio.sleep(self.interval)
 
     async def process_prepared_content(self):
-        pool = await DatabaseClient.get_pool()
+        pool = await get_pool()
         async with pool.acquire() as conn:
             # Fetch ready items (approved by user in dashboard)
             rows = await conn.fetch(
@@ -65,8 +65,10 @@ class PostingWorker:
                         try:
                             # We only have mastodon handler right now
                             if platform == "mastodon":
-                                result = await publish_mastodon(
-                                    content=content, task_id=task_id
+                                handler = MastodonHandler(browser_data_dir="/tmp/mastodon", task_id=task_id)
+                                result = await handler.post(
+                                    content=content,
+                                    options={"hashtags": [], "article_link": ""}
                                 )
 
                                 await conn.execute(

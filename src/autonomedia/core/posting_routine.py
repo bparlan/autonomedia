@@ -14,6 +14,7 @@ import structlog
 structlog.configure(processors=[structlog.processors.JSONRenderer()])
 logger = structlog.get_logger()
 
+from src.autonomedia.core.database import get_pool
 # Default TTL for verified content (12 hours)
 DEFAULT_TTL_HOURS = 12
 # Priority TTL override (24 hours)
@@ -66,9 +67,8 @@ async def _get_verified_content(platform: str) -> list:
         is_platform_verified,
         parse_verification_status,
     )
-    from src.autonomedia.database.client import DatabaseClient
 
-    pool = await DatabaseClient.get_pool()
+    pool = await get_pool()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
@@ -171,9 +171,9 @@ async def _get_last_posted_at(platform: str) -> datetime | None:
     Returns:
         Most recent created_at from post_history, or None if never posted
     """
-    from src.autonomedia.database.client import DatabaseClient
+    from src.autonomedia.core.database import get_pool
 
-    pool = await DatabaseClient.get_pool()
+    pool = await get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             """
@@ -256,7 +256,7 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
         if len(items_to_post) > 0 and not dry_run:
             await _apply_randomized_delay()
 
-        pool = await DatabaseClient.get_pool()
+        pool = await get_pool()
         for item in items_to_post:
             task_id = item["id"]
             prepared_content = item.get("prepared_content", {})

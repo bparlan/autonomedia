@@ -1,4 +1,4 @@
-from src.autonomedia.database.client import DatabaseClient
+from src.autonomedia.core.database import get_pool
 
 
 async def log_post_event(
@@ -9,7 +9,7 @@ async def log_post_event(
     published_url: str = None,
     duration: float = None,
 ):
-    pool = await DatabaseClient.get_pool()
+    pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
             """

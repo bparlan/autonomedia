@@ -6,13 +6,11 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from src.autonomedia.database.client import DatabaseClient
+from src.autonomedia.core.database import get_pool
+from src.autonomedia.core.logger import log_post_event
 
 # Add project root to sys.path
 sys.path.append(str(Path(__file__).resolve().parents[2]))
-
-from autonomedia.core.logger import log_post_event
-from autonomedia.platforms.mastodon.task_handler import publish_mastodon
 
 # Setup structured logging
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -22,20 +20,12 @@ MAX_RETRIES = 3
 
 from src.autonomedia.core.error_resolver import ErrorResolver
 
-# ... existing code ...
-
-MAX_RETRIES = 3
-
-error_resolver = ErrorResolver()
-
-# Platform Registry
-PLATFORM_HANDLERS = {
-    "mastodon": publish_mastodon,
-}
+# Platform Registry - using async handlers from platform modules
+PLATFORM_HANDLERS = {}
 
 
 async def is_platform_halted(platform):
-    pool = await DatabaseClient.get_pool()
+    pool = await get_pool()
     async with pool.acquire() as conn:
         status = await conn.fetchval(
             "SELECT status FROM platform_health WHERE platform_name = $1", platform
@@ -52,7 +42,7 @@ async def execute_task(task):
     task_id = task_dict.get("id")
 
     # Halt check
-    pool = await DatabaseClient.get_pool()
+    pool = await get_pool()
     async with pool.acquire() as conn:
         platform_rec = await conn.fetchrow(
             "SELECT is_paused FROM platforms WHERE name = $1", platform
@@ -82,6 +72,9 @@ async def worker(name, queue, stop_event):
             task = await asyncio.wait_for(queue.get(), timeout=1.0)
         except TimeoutError:
             continue
+        except asyncio.CancelledError:
+            break
+            continue
 
         task_id = task.get("id")
         platform = task.get("platform", "mastodon")
@@ -107,7 +100,7 @@ async def worker(name, queue, stop_event):
                 await log_post_event(task_id, platform, "success", duration=duration)
 
                 # Mark as 'posted' in DB
-                pool = await DatabaseClient.get_pool()
+                pool = await get_pool()
                 async with pool.acquire() as conn:
                     await conn.execute(
                         "UPDATE content SET status = 'posted' WHERE id = $1", task_id
@@ -174,7 +167,7 @@ async def worker(name, queue, stop_event):
                     )
 
                     # Mark as 'failed' in DB
-                    pool = await DatabaseClient.get_pool()
+                    pool = await get_pool()
                     async with pool.acquire() as conn:
                         await conn.execute(
                             "UPDATE content SET status = 'failed', error_log = $1 WHERE id = $2",
@@ -226,7 +219,7 @@ async def poller(queue, stop_event):
     logger.info("Poller started")
     while not stop_event.is_set():
         try:
-            pool = await DatabaseClient.get_pool()
+            pool = await get_pool()
             async with pool.acquire() as conn:
                 task = await conn.fetchrow("""
                     UPDATE content 

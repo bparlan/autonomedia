@@ -11,7 +11,7 @@ from src.autonomedia.core.utils.verification import (
     is_platform_verified,
     parse_verification_status,
 )
-from src.autonomedia.database.client import DatabaseClient
+from src.autonomedia.core.database import get_pool
 
 # Structured JSON logging as per Autonomedia guidelines
 structlog.configure(processors=[structlog.processors.JSONRenderer()])
@@ -34,7 +34,7 @@ class PostingSecretary:
     async def process_verified_content(self):
         """Process ready_to_post items with verified status per platform.
         """
-        pool = await DatabaseClient.get_pool()
+        pool = await get_pool()
         async with pool.acquire() as conn:
             # Fetch ready_to_post items with verification status
             rows = await conn.fetch("""

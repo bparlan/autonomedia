@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
 
-from src.autonomedia.database.client import DatabaseClient
+from src.autonomedia.core.database import get_pool
 
 load_dotenv()
 logger = logging.getLogger("telegram_bot")
@@ -17,7 +17,7 @@ async def pause_platform(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     platform = context.args[0].lower()
-    pool = await DatabaseClient.get_pool()
+    pool = await get_pool()
     async with pool.acquire() as conn:
         # Check if platform exists
         exists = await conn.fetchval(
@@ -42,7 +42,7 @@ async def resume_platform(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     platform = context.args[0].lower()
-    pool = await DatabaseClient.get_pool()
+    pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE platform_health SET status = 'healthy' WHERE platform_name = $1",

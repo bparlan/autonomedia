@@ -1,7 +1,7 @@
 import logging
 
 from src.autonomedia.core.observability.telegram import notifier
-from src.autonomedia.database.client import DatabaseClient
+from src.autonomedia.core.database import get_pool
 
 logger = logging.getLogger("passive_health_monitor")
 
@@ -11,7 +11,7 @@ class PassiveHealthMonitor:
 
     @classmethod
     async def run(cls):
-        pool = await DatabaseClient.get_pool()
+        pool = await get_pool()
         async with pool.acquire() as conn:
             platforms = [
                 "mastodon",

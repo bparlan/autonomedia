@@ -3,7 +3,7 @@ import logging
 
 from src.autonomedia.ai.rewriting.context import RewriteContext
 from src.autonomedia.content.transforms.entity_normalizer import EntityNormalizer
-from src.autonomedia.database.client import DatabaseClient
+from src.autonomedia.core.database import get_pool
 
 logger = logging.getLogger("ai_planner")
 
@@ -15,7 +15,7 @@ async def process_rewrites():
     """
     logger.info("Starting batch AI rewrite process...")
 
-    pool = await DatabaseClient.get_pool()
+    pool = await get_pool()
     # Using a context manager for the connection
     async with pool.acquire() as conn:
         items = await conn.fetch("SELECT * FROM content WHERE status = 'rewriting'")
