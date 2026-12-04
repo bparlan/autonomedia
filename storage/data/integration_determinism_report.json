@@ -3,9 +3,8 @@
   "determinism_compliant": false,
   "matrix1_path": "storage/data/integration_binding_matrix_1.json",
   "matrix2_path": "storage/data/integration_binding_matrix_2.json",
-  "comparison_time": "2026-11-27T00:55:04.967261Z",
+  "comparison_time": "2026-11-27T09:29:43.818783Z",
   "differences": [],
-  "checksum1": null,
-  "checksum2": "b1fe0753705929d0d689941784b12e14d92d448cc587e68f9dbbd0783048092f",
-  "error": "Error comparing matrices: [Errno 2] No such file or directory: 'storage/data/integration_binding_matrix_1.json'"
+  "checksum1": "ecfd8a21d385a0f3cedc1fb607acb1eece46cedfa1c2b04a53973deb2067deab",
+  "checksum2": "ad860470500a02642a14e2498dda4c9b433fc17e6d96a9adb870308cffc4280b"
 }

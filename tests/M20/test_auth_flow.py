@@ -3,13 +3,14 @@
 # {Requirement IDs: FR-AUTH_FLOW}
 # Test Type: INTEGRATION_TEST
 
-import sys
 import json
 import os
-import pytest
+import sys
 import tempfile
-from unittest.mock import AsyncMock, MagicMock, patch
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 # Import the auth flow components
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -339,7 +340,7 @@ class TestAuthFlow:
         assert os.path.exists(backup_file)
         
         # Load and verify backup contents
-        with open(backup_file, "r") as f:
+        with open(backup_file) as f:
             backup_data = json.load(f)
         
         assert backup_data == self.test_tokens

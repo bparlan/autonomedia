@@ -12,6 +12,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
+
 class TestVI002CLIScriptExecution(unittest.TestCase):
     """Test VI-002: SCRIPT_EXECUTION - Check post-implementation behavior when platform-core integration binding script exists"""
 

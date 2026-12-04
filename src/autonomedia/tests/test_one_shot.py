@@ -1,12 +1,19 @@
 """Test one-shot posting for all three platforms."""
 import asyncio
-import pytest
 import os
-from src.autonomedia.core.database import init_db, store_idea, get_idea, update_idea_status, set_verification
+
+import pytest
+
 from src.autonomedia.ai.rewrites import rewrite_for_platform
-from src.autonomedia.handlers.mastodon import MastodonHandler
+from src.autonomedia.core.database import (
+    init_db,
+    set_verification,
+    store_idea,
+)
 from src.autonomedia.handlers.linkedin import LinkedInHandler
+from src.autonomedia.handlers.mastodon import MastodonHandler
 from src.autonomedia.handlers.x import XHandler
+
 
 @pytest.mark.asyncio
 async def test_one_shot_mastodon():
@@ -64,4 +71,4 @@ if __name__ == "__main__":
     asyncio.run(test_one_shot_mastodon())
     asyncio.run(test_one_shot_linkedin())
     asyncio.run(test_one_shot_x())
-    print("One-shot tests executed (may skip due to missing auth).")
+    pass

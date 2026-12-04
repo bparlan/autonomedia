@@ -15,16 +15,15 @@ that produces verifiable compliance reports demonstrating 100% success across
 all M20 success criteria, with audit trails and deterministic validation.
 """
 
+import argparse
+import hashlib
 import json
 import logging
-import hashlib
+import sys
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Any, Optional
-import subprocess
-import sys
-import argparse
+from typing import Any
 
 # Configure module-level logging
 logging.basicConfig(
@@ -50,7 +49,7 @@ def generate_timestamp() -> str:
     """Generate ISO-8601 compliant timestamp"""
     return datetime.utcnow().isoformat() + "Z"
 
-def calculate_integrity_hash(data: Dict[str, Any], previous_hash: Optional[str] = None) -> str:
+def calculate_integrity_hash(data: dict[str, Any], previous_hash: str | None = None) -> str:
     """Calculate SHA-256 integrity hash for data"""
     data_string = json.dumps(data, sort_keys=True)
     hash_input = f"{data_string}:{previous_hash}" if previous_hash else data_string
@@ -74,7 +73,7 @@ class SuccessCriteriaViolation(Exception):
         data_string = f"{self.timestamp}:{self.args[0]}:{self.error_code}"
         return hashlib.sha256(data_string.encode()).hexdigest()
     
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert exception to dictionary for audit trail"""
         return {
             "exception_type": self.__class__.__name__,
@@ -85,7 +84,7 @@ class SuccessCriteriaViolation(Exception):
         }
 
 # M20 Success Criteria Mapping
-SUCCESS_CRITERIA_MAP: Dict[str, List[str]] = {
+SUCCESS_CRITERIA_MAP: dict[str, list[str]] = {
     "m20s1_3layer_pattern": [
         "check_directory_structure",
         "validate_3layer_pattern",
@@ -111,8 +110,8 @@ SUCCESS_CRITERIA_MAP: Dict[str, List[str]] = {
 # Core Implementation Functions
 # =======================
 
-def log_audit_trail(component: str, operation: str, input_data: Dict[str, Any], 
-                   output_data: Dict[str, Any], result: str, previous_hash: Optional[str] = None) -> Dict[str, Any]:
+def log_audit_trail(component: str, operation: str, input_data: dict[str, Any], 
+                   output_data: dict[str, Any], result: str, previous_hash: str | None = None) -> dict[str, Any]:
     """Create and log immutable audit trail entry"""
     session_id = get_verification_session_id()
     timestamp = generate_timestamp()
@@ -151,7 +150,7 @@ def log_audit_trail(component: str, operation: str, input_data: Dict[str, Any],
     logger.info(f"Audit trail entry created: {audit_entry['entry_id']} - {component}.{operation} - {result}")
     return audit_entry
 
-def write_audit_trail_entry(entry: Dict[str, Any], path: str = None) -> None:
+def write_audit_trail_entry(entry: dict[str, Any], path: str = None) -> None:
     """Write audit trail entry to JSONL file"""
     if path is None:
         path = "storage/data/verification_audit_trail.jsonl"
@@ -163,7 +162,7 @@ def write_audit_trail_entry(entry: Dict[str, Any], path: str = None) -> None:
     with open(output_file, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
-def verify_m20_criteria() -> Dict[str, Any]:
+def verify_m20_criteria() -> dict[str, Any]:
     """Verify all M20 success criteria through deterministic protocol"""
     logger.info("Starting M20 success criteria verification protocol")
     
@@ -295,7 +294,7 @@ def verify_m20_criteria() -> Dict[str, Any]:
             error_code=3
         )
 
-def _verify_m20s1_criteria() -> Dict[str, Any]:
+def _verify_m20s1_criteria() -> dict[str, Any]:
     """Verify M20S1 3-layer pattern audit criteria"""
     logger.info("Verifying M20S1 3-layer pattern audit criteria")
     
@@ -345,7 +344,7 @@ def _verify_m20s1_criteria() -> Dict[str, Any]:
     
     return criteria_results
 
-def _verify_m20s2_criteria() -> Dict[str, Any]:
+def _verify_m20s2_criteria() -> dict[str, Any]:
     """Verify M20S2 integration binding criteria"""
     logger.info("Verifying M20S2 integration binding criteria")
     
@@ -395,7 +394,7 @@ def _verify_m20s2_criteria() -> Dict[str, Any]:
     
     return criteria_results
 
-def _verify_m20s3_criteria() -> Dict[str, Any]:
+def _verify_m20s3_criteria() -> dict[str, Any]:
     """Verify M20S3 protocol implementation criteria"""
     logger.info("Verifying M20S3 protocol implementation criteria")
     
@@ -469,7 +468,7 @@ def _verify_m20s3_criteria() -> Dict[str, Any]:
     
     return criteria_results
 
-def generate_success_report(results: Dict[str, Any]) -> Dict[str, Any]:
+def generate_success_report(results: dict[str, Any]) -> dict[str, Any]:
     """Generate unified success criteria verification report"""
     logger.info("Generating success criteria verification report")
     
@@ -550,7 +549,7 @@ def generate_success_report(results: Dict[str, Any]) -> Dict[str, Any]:
             error_code=3
         )
 
-def write_success_report(report: Dict[str, Any], path: str) -> None:
+def write_success_report(report: dict[str, Any], path: str) -> None:
     """Write success criteria report to file with deterministic formatting"""
     logger.info(f"Writing success criteria report to: {path}")
     

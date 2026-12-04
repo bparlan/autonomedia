@@ -1,4 +1,3 @@
-import sys
 import os
 
 # Simple test of the validation workflow functionality
@@ -24,7 +23,7 @@ for file_path in files_to_check:
 # Check the validation_workflow.py content
 print("\n2. Checking validation_workflow.py structure:")
 if os.path.exists('scripts/checks/validation_workflow.py'):
-    with open('scripts/checks/validation_workflow.py', 'r') as f:
+    with open('scripts/checks/validation_workflow.py') as f:
         content = f.read()
     
     # Check for key components
@@ -67,7 +66,7 @@ else:
 # Check __init__.py
 print("\n4. Checking scripts/checks/__init__.py:")
 if os.path.exists('scripts/checks/__init__.py'):
-    with open('scripts/checks/__init__.py', 'r') as f:
+    with open('scripts/checks/__init__.py') as f:
         init_content = f.read()
     
     # Check for M20S3 modules

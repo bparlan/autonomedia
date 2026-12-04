@@ -6,8 +6,7 @@
 import json
 import os
 import subprocess
-import pytest
-from pathlib import Path
+
 
 def run_script(script_path, args=None, cwd=None):
     """Helper to run a script with given arguments."""
@@ -32,7 +31,7 @@ def test_check_directory_structure_execution():
     assert os.path.exists(report_path), f"Report file {report_path} was not created"
     
     # Report should be valid JSON with required fields
-    with open(report_path, "r") as f:
+    with open(report_path) as f:
         data = json.load(f)
     
     # Required fields from schema
@@ -75,7 +74,7 @@ def test_check_directory_structure_custom_output():
         assert os.path.exists(custom_report), f"Custom report {custom_report} was not created"
         
         # Should validate schema
-        with open(custom_report, "r") as f:
+        with open(custom_report) as f:
             data = json.load(f)
         
         # Should have compliance_score

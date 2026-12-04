@@ -12,6 +12,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
+
 class TestVI001CLIScriptExecution(unittest.TestCase):
     """Test VI-001: SCRIPT_EXECUTION - Check post-implementation behavior when core-AI integration binding script exists"""
 
@@ -70,7 +71,7 @@ class TestVI001CLIScriptExecution(unittest.TestCase):
 
             # Verify the output file contains valid JSON with expected schema
             import json
-            with open(output_file, 'r') as f:
+            with open(output_file) as f:
                 data = json.load(f)
 
             self.assertIn("validated_bindings", data)

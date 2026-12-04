@@ -1,35 +1,41 @@
 """Platform registry and browser provider wrapper."""
 import asyncio
+import json
 import logging
-import os
 import random
+from datetime import UTC
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
-from playwright.async_api import async_playwright, Browser, BrowserContext, Page
+from playwright.async_api import Page, async_playwright
 
 logger = logging.getLogger("autonomedia.platform")
 
 # Use existing handlers from the original codebase
-from autonomedia.platforms.mastodon.task_handler import MastodonHandler as MastodonHandlerOriginal
-from autonomedia.platforms.linkedin.task_handler import LinkedInHandler as LinkedInHandlerOriginal
+from autonomedia.platforms.linkedin.task_handler import (
+    LinkedInHandler as LinkedInHandlerOriginal,
+)
+from autonomedia.platforms.mastodon.task_handler import (
+    MastodonHandler as MastodonHandlerOriginal,
+)
 from autonomedia.platforms.x.task_handler import XHandler as XHandlerOriginal
+
 
 class PlatformHandler:
     """Abstract platform handler."""
 
-    def __init__(self, browser_data_dir: str, task_id: Optional[str] = None):
+    def __init__(self, browser_data_dir: str, task_id: str | None = None):
         self.browser_data_dir = browser_data_dir
         self.task_id = task_id
         self.platform = self.__class__.__name__.lower().replace("handler", "")
 
-    async def post(self, content: str, options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    async def post(self, content: str, options: dict[str, Any] | None = None) -> dict[str, Any]:
         raise NotImplementedError
 
     async def validate_auth(self) -> bool:
         raise NotImplementedError
 
-    async def get_rate_limit_status(self) -> Dict[str, Any]:
+    async def get_rate_limit_status(self) -> dict[str, Any]:
         return {"platform": self.platform, "remaining": None, "limit": None}
 
     async def random_delay(self, min_delay: float = 0.5, max_delay: float = 2.5):
@@ -41,8 +47,8 @@ class PlatformHandler:
         getattr(logger, level)(json.dumps(entry))
 
     def _now(self):
-        from datetime import datetime, timezone
-        return datetime.now(timezone.utc).isoformat()
+        from datetime import datetime
+        return datetime.now(UTC).isoformat()
 
     async def capture_screenshot(self, page: Page, path: str):
         await page.screenshot(path=path, type="png")
@@ -120,10 +126,10 @@ class PlatformRegistry:
             self.providers[name] = PlaywrightProvider(str(profile_dir), name)
         logger.info(f"Loaded platform handlers: {list(self.handlers.keys())}")
 
-    def get_handler_class(self, platform: str) -> Optional[Any]:
+    def get_handler_class(self, platform: str) -> Any | None:
         return self.handlers.get(platform.lower())
 
-    def get_provider(self, platform: str) -> Optional[PlaywrightProvider]:
+    def get_provider(self, platform: str) -> PlaywrightProvider | None:
         return self.providers.get(platform.lower())
 
     async def start_provider(self, platform: str) -> bool:
@@ -139,7 +145,7 @@ class PlatformRegistry:
         if provider:
             await provider.stop()
 
-    async def get_page(self, platform: str) -> Optional[Page]:
+    async def get_page(self, platform: str) -> Page | None:
         provider = self.get_provider(platform)
         return provider.page if provider else None
 

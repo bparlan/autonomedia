@@ -9,7 +9,7 @@ import json
 import os
 import sys
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any
 
 from scripts.checks.audit_trail_integration import integrate_audit_trails
 from scripts.checks.compliance_reporting import generate_automated_report
@@ -25,7 +25,7 @@ class WorkflowExecutionError(Exception):
         self.error_code = error_code
 
 
-WORKFLOW_STAGES: List[str] = [
+WORKFLOW_STAGES: list[str] = [
     'validate_success_criteria',
     'generate_compliance_report',
     'integrate_audit_trails',
@@ -33,7 +33,7 @@ WORKFLOW_STAGES: List[str] = [
 ]
 
 
-def write_workflow_state(state: Dict[str, Any], path: str) -> None:
+def write_workflow_state(state: dict[str, Any], path: str) -> None:
     """Write workflow state to file."""
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -45,7 +45,7 @@ def write_workflow_state(state: Dict[str, Any], path: str) -> None:
         raise WorkflowExecutionError(f"Failed to write workflow state to {path}: {e}")
 
 
-def manage_workflow_state(state: Dict[str, Any]) -> Dict[str, Any]:
+def manage_workflow_state(state: dict[str, Any]) -> dict[str, Any]:
     """Manage workflow execution state."""
     try:
         # Validate required fields
@@ -79,15 +79,15 @@ def manage_workflow_state(state: Dict[str, Any]) -> Dict[str, Any]:
         raise WorkflowExecutionError(f"Failed to manage workflow state: {e}")
 
 
-def execute_validation_workflow() -> Dict[str, Any]:
+def execute_validation_workflow() -> dict[str, Any]:
     """Execute deterministic validation workflow.
 
     Returns:
         Dict[str, Any]: Workflow execution results
     """
     workflow_id = f"validation_workflow_{datetime.now().isoformat()}"
-    executed_steps: List[str] = []
-    step_results: Dict[str, Any] = {}
+    executed_steps: list[str] = []
+    step_results: dict[str, Any] = {}
 
     try:
         executed_steps.append('validate_success_criteria')

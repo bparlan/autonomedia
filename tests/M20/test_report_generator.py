@@ -11,12 +11,11 @@ Generated from verification protocol VER-M20S3V
 # {Test Type: SCHEMA_CONTRACT}
 """
 
+import json
 import subprocess
 import unittest
-import json
-import os
 from pathlib import Path
-from typing import Dict, Any
+
 
 class TestVI004FilesystemStateContract(unittest.TestCase):
     """Test VI-004: FILESYSTEM_STATE_CONTRACT - Check post-implementation behavior for report generation"""
@@ -130,7 +129,7 @@ class TestVI004FilesystemStateContract(unittest.TestCase):
                 )
 
                 # Verify basic HTML structure
-                with open(html_file, 'r') as f:
+                with open(html_file) as f:
                     html_content = f.read()
 
                 self.assertIn("<html", html_content, "HTML report should contain HTML structure")
@@ -166,7 +165,7 @@ class TestVI004FilesystemStateContract(unittest.TestCase):
             )
 
             # Read HTML content and validate structure
-            with open(html_file, 'r') as f:
+            with open(html_file) as f:
                 html_content = f.read()
 
             # Validate HTML structure contains required sections

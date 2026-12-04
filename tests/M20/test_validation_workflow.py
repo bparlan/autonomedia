@@ -11,11 +11,11 @@ Generated from verification protocol VER-M20S3V
 # {Test Type: SCHEMA_CONTRACT}
 """
 
+import json
 import subprocess
 import unittest
-import json
 from pathlib import Path
-from typing import Dict, Any
+
 
 class TestVI005CLIScriptExecution(unittest.TestCase):
     """Test VI-005: SCRIPT_EXECUTION - Check post-implementation behavior when validation_workflow.py exists"""
@@ -80,7 +80,7 @@ class TestVI005CLIScriptExecution(unittest.TestCase):
             )
 
             # Verify the output file contains valid JSON with expected schema
-            with open(output_file, 'r') as f:
+            with open(output_file) as f:
                 data = json.load(f)
 
             # Verify required schema fields
@@ -129,7 +129,7 @@ class TestVI005CLIScriptExecution(unittest.TestCase):
         output_file = self.repo_root / "storage" / "data" / "validation_workflow_state.json"
 
         if output_file.exists():
-            with open(output_file, 'r') as f:
+            with open(output_file) as f:
                 data = json.load(f)
 
             # Schema validation for validation_workflow_state.json

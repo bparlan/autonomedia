@@ -12,12 +12,13 @@ Exit codes:
 3: Analysis failed
 """
 
-import json
 import argparse
 import ast
+import json
 import sys
 from datetime import datetime
 from pathlib import Path
+
 
 # Custom exception for import violations
 class CoreAIImportViolation(Exception):
@@ -62,7 +63,7 @@ def validate_core_ai_integrity(repo_root: str = ".") -> dict:
             continue
             
         try:
-            with open(py_file, 'r', encoding='utf-8') as f:
+            with open(py_file, encoding='utf-8') as f:
                 content = f.read()
                 
             tree = ast.parse(content)
@@ -92,7 +93,7 @@ def validate_core_ai_integrity(repo_root: str = ".") -> dict:
     for py_file in repo_path.rglob("*.py"):
         if any(ai_path in str(py_file) for ai_path in AI_ENGINE_PATHS):
             try:
-                with open(py_file, 'r', encoding='utf-8') as f:
+                with open(py_file, encoding='utf-8') as f:
                     content = f.read()
                     
                 tree = ast.parse(content)
@@ -154,7 +155,7 @@ def analyze_integration_bindings(root_dir: str = ".") -> dict:
     for py_file in repo_path.rglob("*.py"):
         if any(core_path in str(py_file) for core_path in CORE_INFRASTRUCTURE_PATHS):
             try:
-                with open(py_file, 'r', encoding='utf-8') as f:
+                with open(py_file, encoding='utf-8') as f:
                     content = f.read()
                     
                 tree = ast.parse(content)
@@ -184,7 +185,7 @@ def analyze_integration_bindings(root_dir: str = ".") -> dict:
     for py_file in repo_path.rglob("*.py"):
         if any(ai_path in str(py_file) for ai_path in AI_ENGINE_PATHS):
             try:
-                with open(py_file, 'r', encoding='utf-8') as f:
+                with open(py_file, encoding='utf-8') as f:
                     content = f.read()
                     
                 tree = ast.parse(content)
@@ -311,7 +312,7 @@ def main() -> int:
                     print(f"  - {violation['from_module']} -> {violation['to_module']}: {violation['violation_type']}")
                 return 2
             
-            print(f"SUCCESS: Core↔AI integration validated")
+            print("SUCCESS: Core↔AI integration validated")
             print(f"  - Validated bindings: {report['total_bindings']}")
             print(f"  - Violations: {len(report['violations'])}")
             print(f"  - Reports written to: {args.output}")
@@ -322,7 +323,7 @@ def main() -> int:
             write_integration_report(report, args.output)
             validate_output_schema(report)
             
-            print(f"Core↔AI integration validation completed")
+            print("Core↔AI integration validation completed")
             print(f"  - Validated bindings: {report['total_bindings']}")
             print(f"  - Violations: {len(report['violations'])}")
 

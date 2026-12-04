@@ -12,6 +12,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
+
 class TestVI003ScriptExecution(unittest.TestCase):
     """Test VI-003 SCRIPT_EXECUTION - Check post-implementation behavior when web-data integration binding script exists"""
 
@@ -74,7 +75,7 @@ class TestVI003ScriptExecution(unittest.TestCase):
 
             # Verify the output file contains valid JSON with expected schema
             import json
-            with open(output_file, 'r') as f:
+            with open(output_file) as f:
                 data = json.load(f)
 
             self.assertIn("validated_bindings", data)

@@ -1,79 +1,83 @@
-# scripts/ingest_content.py
-import asyncio
 import csv
 import json
 import re
 import sys
+import uuid
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-from src.autonomedia.database.client import DatabaseClient
-from src.autonomedia.database.schema import INIT_SCHEMA
+from src.autonomedia.core.database import get_pool, init_db
 
 
-async def ingest_csv(csv_path: Path):
+def ingest_csv(csv_path: Path):
     if not csv_path.exists():
-        
         return
 
-    pool = await DatabaseClient.get_pool()
-    
-    # Initialize Schema (Dropping old schema to apply the Assembly Line v2 schema)
-    async with pool.acquire() as conn:
-        await conn.execute("DROP TABLE IF EXISTS content;")
-        await conn.execute(INIT_SCHEMA)
-        
+    init_db()
+    conn = get_pool()
+
+    conn.execute("DROP TABLE IF EXISTS ideas;")
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS ideas (
+            id TEXT PRIMARY KEY,
+            topic TEXT NOT NULL,
+            type TEXT NOT NULL DEFAULT 'idea',
+            status TEXT NOT NULL DEFAULT 'pending_rewrite',
+            base_content TEXT,
+            source_idea TEXT,
+            link_url TEXT,
+            batch_id TEXT,
+            hashtags TEXT DEFAULT '[]',
+            mentions TEXT DEFAULT '{}',
+            ai_rewrites TEXT DEFAULT '[]',
+            prepared_content TEXT DEFAULT '{}',
+            platforms TEXT DEFAULT '[]',
+            scheduled_at TIMESTAMP,
+            error_log TEXT,
+            metadata TEXT DEFAULT '{}',
+            verification_status TEXT DEFAULT '{}',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            cooldown_hours REAL DEFAULT 168
+        );
+    """)
 
     with open(csv_path, encoding='utf-8') as f:
         reader = csv.DictReader(f)
-        count = 0
         for row in reader:
-            if count >= 5:
-                break
-            
-            if not row.get('id') or not row.get('post_text'):
+            if not row.get('post_text'):
                 continue
 
             post_text = row['post_text']
-            
-            # Extract Data from legacy flat text
             url_match = re.search(r'(https?://[^\s]+)', post_text)
             link_url = url_match.group(1) if url_match else ""
-            
+
             hashtags = list(set(re.findall(r'#(\w+)', post_text)))
             hashtags_formatted = [f"#{t}" for t in hashtags]
-            
+
             mentions_list = list(set(re.findall(r'@(\w+)', post_text)))
-mentions = {}
-if mentions_list:
-    mentions["default"] = [f"@{m}" for m in mentions_list]
-            
-            # Remove the URL line from the text to isolate the idea
+            mentions = {}
+            if mentions_list:
+                mentions["default"] = [f"@{m}" for m in mentions_list]
+
             source_idea = re.sub(r'⬇\s*https?://[^\s]+', '', post_text).strip()
 
-            async with pool.acquire() as conn:
-                await conn.execute("""
-    INSERT INTO content (
-        id,
-        topic,
-        type,
-        status,
-        source_idea,
-        link_url,
-        hashtags,
-        mentions
-    )
-                    VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)
-VALUES (
-    $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb
-)
-            
-            
-            count += 1
+            conn.execute("""
+                INSERT INTO ideas (
+                    id, topic, type, status, source_idea, link_url, hashtags, mentions
+                )
+                VALUES (?, ?, 'idea', 'pending_rewrite', ?, ?, ?, ?)
+            """, (
+                str(uuid.uuid4()),
+                source_idea[:50],  # Use first 50 chars as topic
+                source_idea,
+                link_url,
+                json.dumps(hashtags_formatted),
+                json.dumps(mentions)
+            ))
+    conn.commit()
 
-    await DatabaseClient.close()
 
 if __name__ == "__main__":
     csv_file = Path("docs/autonomedia-db-content-1.csv")
-    asyncio.run(ingest_csv(csv_file))
+    ingest_csv(csv_file)

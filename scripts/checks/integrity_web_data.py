@@ -6,13 +6,13 @@ This script analyzes imports between web application (src/web/templates/) and
 data registry (storage/data/) to ensure proper integration boundaries are maintained.
 """
 
-import os
-import sys
-import json
 import argparse
 import ast
-from pathlib import Path
+import json
+import sys
 from datetime import datetime
+from pathlib import Path
+
 
 # Custom exception for import violations
 class WebDataRegistryViolation(Exception):
@@ -62,7 +62,7 @@ def analyze_web_data_integration(root_dir: str = "."):
     # Analyze web application files for data registry imports (violations)
     for web_file in web_files:
         try:
-            with open(web_file, "r") as f:
+            with open(web_file) as f:
                 content = f.read()
                 tree = ast.parse(content)
             
@@ -113,7 +113,7 @@ def analyze_web_data_integration(root_dir: str = "."):
     # Analyze data registry files for web application imports (should be valid)
     for data_file in data_files:
         try:
-            with open(data_file, "r") as f:
+            with open(data_file) as f:
                 content = f.read()
                 tree = ast.parse(content)
             

@@ -12,6 +12,7 @@ import json
 import unittest
 from pathlib import Path
 
+
 class TestVI004SchemaValidation(unittest.TestCase):
     """Test VI-004: SCHEMA_CONTRACT - Check post-implementation behavior when platform isolation report exists"""
 
@@ -29,7 +30,7 @@ class TestVI004SchemaValidation(unittest.TestCase):
 
         if self.report_file.exists():
             # Test actual schema validation behavior
-            with open(self.report_file, 'r') as f:
+            with open(self.report_file) as f:
                 data = json.load(f)
 
             self.assertIn("fully_isolated_platforms", data)

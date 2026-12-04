@@ -1,7 +1,10 @@
 """Wrapper to use existing MastodonHandler."""
 import logging
 from typing import Any
-from autonomedia.platforms.mastodon.task_handler import MastodonHandler as OriginalHandler
+
+from autonomedia.platforms.mastodon.task_handler import (
+    MastodonHandler as OriginalHandler,
+)
 
 logger = logging.getLogger("autonomedia.handlers.mastodon")
 

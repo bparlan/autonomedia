@@ -3,12 +3,10 @@
 # {Requirement IDs: NFR-DETERMINISM}
 # Test Type: IMPLEMENTATION_CHECK
 
-import json
+import hashlib
 import os
 import subprocess
-import hashlib
-import pytest
-from pathlib import Path
+
 
 def get_file_checksum(file_path):
     """Calculate SHA-256 checksum of a file."""

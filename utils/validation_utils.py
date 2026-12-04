@@ -4,10 +4,11 @@ Validation utilities for OMP test generation
 Provides schema validation and testing infrastructure utilities
 """
 import json
-import sys
 from pathlib import Path
-from typing import Any, Dict, List, Union
-def validate_json_schema(data: Dict[str, Any], schema: Dict[str, Any]) -> bool:
+from typing import Any
+
+
+def validate_json_schema(data: dict[str, Any], schema: dict[str, Any]) -> bool:
     """Validate JSON data against a JSON schema
     
     Args:
@@ -54,7 +55,7 @@ def validate_json_schema(data: Dict[str, Any], schema: Dict[str, Any]) -> bool:
                     return False
     
     return True
-def validate_json_file(file_path: Path, schema: Dict[str, Any]) -> bool:
+def validate_json_file(file_path: Path, schema: dict[str, Any]) -> bool:
     """Validate JSON file content against a schema
     
     Args:
@@ -68,13 +69,13 @@ def validate_json_file(file_path: Path, schema: Dict[str, Any]) -> bool:
         if not file_path.exists():
             return False
         
-        with open(file_path, 'r') as f:
+        with open(file_path) as f:
             data = json.load(f)
         
         return validate_json_schema(data, schema)
     except (json.JSONDecodeError, FileNotFoundError):
         return False
-def validate_test_structure(test_file: Path) -> Dict[str, Union[bool, List[str]]]:
+def validate_test_structure(test_file: Path) -> dict[str, bool | list[str]]:
     """Validate basic test file structure and requirements
     
     Args:
@@ -146,7 +147,7 @@ def sanitize_test_content(content: str) -> str:
     content = re.sub(r'exit\s*\(\s*1\s*\)', 'sys.exit(127)', content)
     
     return content
-def batch_validate_test_directory(directory_path: Path) -> Dict[str, Any]:
+def batch_validate_test_directory(directory_path: Path) -> dict[str, Any]:
     """Validate all test files in a directory
     
     Args:

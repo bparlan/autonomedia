@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<style>/* Base theme-toggle + SVG controls.
+   Injected first into head so each theme's own stylesheets override these. */
+.theme-toggle {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid var(--border, #d1d5db);
+  border-radius: 50%;
+  background: var(--card-bg, #ffffff);
+  color: var(--fg, #1f2937);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+.theme-toggle:hover {
+  transform: scale(1.08);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.svg-container {
+  position: relative;
+  margin: 1rem 0;
+  border: 1px solid var(--border, #d1d5db);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--card-bg, #ffffff);
+}
+.svg-container svg { max-width: 100%; height: auto; display: block; }
+.svg-fullscreen {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 2rem;
+  height: 2rem;
+  border: none;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #ffffff;
+  font-size: 1rem;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.svg-fullscreen:hover { opacity: 1; }
+.svg-zoom-controls {
+  position: absolute;
+  bottom: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  gap: 0.25rem;
+  z-index: 5;
+}
+.svg-zoom-controls button {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border, #d1d5db);
+  border-radius: 4px;
+  background: var(--card-bg, #ffffff);
+  color: var(--fg, #1f2937);
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+}
+.svg-container:fullscreen {
+  background: var(--bg, #ffffff);
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.svg-container:fullscreen svg { max-width: 90vw; max-height: 90vh; }
+</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autonomedia Agentic Infrastructure Report</title>
+<style>
+/* Minimal Pitch / Fundraising Deck: gradient accents, traction bars, large type */
+:root {
+  --bg: #ffffff;
+  --fg: #0f172a;
+  --muted: #64748b;
+  --border: #e2e8f0;
+  --card-bg: #f8fafc;
+  --ok: #10b981;
+  --warn: #f59e0b;
+  --bad: #ef4444;
+  --info: #3b82f6;
+  --gradient: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+  --stat-bg: #f1f5f9;
+  --code-bg: #f1f5f9;
+}
+html[data-theme="dark"] {
+  --bg: #020617;
+  --fg: #f8fafc;
+  --muted: #94a3b8;
+  --border: #1e293b;
+  --card-bg: #0f172a;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --info: #60a5fa;
+  --gradient: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+  --stat-bg: #0f172a;
+  --code-bg: #0f172a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #020617;
+    --fg: #f8fafc;
+    --muted: #94a3b8;
+    --border: #1e293b;
+    --card-bg: #0f172a;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --info: #60a5fa;
+    --gradient: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+    --stat-bg: #0f172a;
+    --code-bg: #0f172a;
+  }
+}
+* { box-sizing: border-box; }
+html {
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+body {
+  margin: 0;
+  padding: 0;
+  color: var(--fg);
+  background: var(--bg);
+  line-height: 1.6;
+}
+.wrap {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+.page {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2rem;
+}
+@media (min-width: 768px) {
+  .page { grid-template-columns: 280px 1fr; }
+}
+/* --- Sidebar TOC --- */
+.sidebar {
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 1rem;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 0.8125rem;
+}
+.sidebar h2 {
+  margin: 0 0 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  border-bottom: 2px solid var(--border);
+  padding-bottom: 0.5rem;
+}
+.sidebar ul { list-style: none; padding: 0; margin: 0; }
+.sidebar li { margin: 0.35rem 0; }
+.sidebar a {
+  color: var(--fg);
+  text-decoration: none;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  display: block;
+  font-weight: 500;
+}
+.sidebar a:hover { background: var(--border); }
+.sidebar a.active { background: var(--gradient); color: #fff; }
+/* --- Header --- */
+.header {
+  grid-column: 1 / -1;
+  margin-bottom: 2rem;
+}
+.header-deck {
+  background: var(--gradient);
+  color: #fff;
+  padding: 2.5rem;
+  border-radius: 16px;
+  margin-bottom: 1rem;
+}
+.header-deck h1 {
+  margin: 0 0 0.75rem;
+  font-size: 2.25rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.header-deck p {
+  margin: 0;
+  font-size: 1.125rem;
+  opacity: 0.95;
+  line-height: 1.5;
+}
+.subtitle {
+  color: var(--muted);
+  font-size: 1rem;
+  margin: 0;
+}
+/* --- Stats / Traction bars --- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+  grid-column: 1 / -1;
+}
+.stat {
+  background: var(--stat-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.25rem 1.5rem;
+  text-align: center;
+}
+.stat .n {
+  font-size: 2rem;
+  font-weight: 800;
+  display: block;
+}
+.stat .l {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.n-ok { color: var(--ok); }
+.n-warn { color: var(--warn); }
+.n-bad { color: var(--bad); }
+.n-info { color: var(--info); }
+/* Traction bar */
+.traction-bar {
+  width: 100%;
+  height: 8px;
+  background: var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-top: 0.5rem;
+}
+.traction-fill {
+  height: 100%;
+  background: var(--gradient);
+  border-radius: 4px;
+}
+/* --- Cards --- */
+.card {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.5rem 1.75rem;
+  margin: 1rem 0;
+  border-left: 4px solid var(--info);
+}
+.card.ok { border-left-color: var(--ok); }
+.card.warn { border-left-color: var(--warn); }
+.card.bad { border-left-color: var(--bad); }
+.card.info { border-left-color: var(--info); }
+.card h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  color: var(--fg);
+}
+.card p { margin: 0; color: var(--fg); }
+/* --- Decisions --- */
+.decisions-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 0.9375rem;
+}
+.decisions-table th,
+.decisions-table td {
+  border: 1px solid var(--border);
+  padding: 0.75rem;
+  text-align: left;
+  vertical-align: top;
+}
+.decisions-table th {
+  background: var(--stat-bg);
+  color: var(--muted);
+  font-weight: 600;
+}
+/* --- Details --- */
+.details-grid {
+  display: grid;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.detail {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.5rem;
+}
+.detail h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+/* --- Meta --- */
+.meta {
+  grid-column: 1 / -1;
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+/* --- Tables --- */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 0.9375rem;
+}
+th, td {
+  border: 1px solid var(--border);
+  padding: 0.75rem;
+  text-align: left;
+}
+th { background: var(--stat-bg); color: var(--muted); font-weight: 600; }
+/* --- Code --- */
+pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem;
+  overflow-x: auto;
+  font-size: 0.9em;
+  margin: 1rem 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+/* --- Theme toggle --- */
+.theme-toggle {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card-bg);
+  color: var(--fg);
+  font-size: 1.25rem;
+  cursor: pointer;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.theme-toggle:hover { background: var(--border); }
+/* --- SVG --- */
+.svg-container {
+  position: relative;
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--card-bg);
+}
+.svg-container svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.svg-fullscreen {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 2rem;
+  height: 2rem;
+  border: none;
+  border-radius: 4px;
+  background: rgba(0,0,0,0.3);
+  color: white;
+  font-size: 1rem;
+  cursor: pointer;
+  opacity: 0.7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.svg-fullscreen:hover { opacity: 1; }
+/* --- TOC --- */
+.toc-entry a { color: var(--fg); text-decoration: none; }
+.toc-entry a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <button id="theme-toggle" aria-label="Toggle theme" class="theme-toggle">🌓</button>
+  <div class="header">
+    <div class="header-deck">
+      <h1>Autonomedia Agentic Infrastructure Report</h1>
+      <p class="sub">Adapting the Solo-Developer SDD Framework &amp; Agentic Infrastructure Specification for Pure Python</p>
+    </div>
+  </div>
+  <div class="page">
+    <aside class="sidebar">
+      <h2>Contents</h2><div class="toc-entry"><a href="#hermetic-python-toolchain-setup">Hermetic Python Toolchain Setup</a></div><div class="toc-entry"><a href="#zero-install-ephemeral-linting">Zero-Install Ephemeral Linting</a></div><div class="toc-entry"><a href="#static-test-validity-&amp;-leak-prevention">Static Test Validity &amp; Leak Prevention</a></div><div class="toc-entry"><a href="#symbol-level-graph-scope-enforcement">Symbol-Level Graph Scope Enforcement</a></div><div class="toc-entry"><a href="#mutation-testing-oracle-integration">Mutation Testing Oracle Integration</a></div><div class="toc-entry"><a href="#durable-state-&amp;-work-ledger-alignment">Durable State &amp; Work Ledger Alignment</a></div><div class="toc-entry"><a href="#infrastructure-alignment-overview">Infrastructure Alignment Overview</a></div>
+    </aside>
+    <main>
+      <div class="grid" role="region" aria-label="Summary statistics">
+        <div class="grid" role="region" aria-label="Summary statistics"><div class="stat ok"><span class="n n-ok">9</span><span class="l">OK</span></div><div class="stat warn"><span class="n n-warn">1</span><span class="l">Warn</span></div><div class="stat bad"><span class="n n-bad">0</span><span class="l">Bad</span></div><div class="stat info"><span class="n n-info">4</span><span class="l">Info</span></div></div>
+      </div>
+      <h2>Major Decisions</h2><table class="decisions-table"><thead><tr><th>#</th><th>Decision</th><th>Rationale</th></tr></thead><tbody><tr><td>1</td><td>Pure Python Translation</td><td>Discarded TypeScript/Node polyglot tooling (biome, vitest, tsc, stryker) in favor of Python-native equivalents (ruff, pytest, mypy, mutmut).</td></tr><tr><td>2</td><td>Symbol-Level Graph Gating</td><td>Upgraded graph scope verification to traverse DECLARES, IMPORTS, and CALLS symbol relationships rather than crude file path matching.</td></tr><tr><td>3</td><td>Hermetic Worktree Lifecycle</td><td>Adopted isolated git worktrees under .omp/worktrees/ for feature increments, preventing working tree dirt and enabling parallel task execution.</td></tr></tbody></table>
+      <h2>Findings</h2><div class="card ok"><h3 id="hermetic-python-toolchain-setup">Hermetic Python Toolchain Setup</h3><p>Configured .mise.toml with Python 3.12.13, uv, and just. Bound automatic virtual environment creation to .venv and verified local python environment readiness.</p></div><div class="card ok"><h3 id="zero-install-ephemeral-linting">Zero-Install Ephemeral Linting</h3><p>Shifted static analysis gate to uvx ruff check for zero-state footprint while maintaining type safety via mypy with explicit exclusions (.omp/worktrees/, .omp/graph/, .venv).</p></div><div class="card ok"><h3 id="static-test-validity-leak-prevention">Static Test Validity &amp; Leak Prevention</h3><p>Integrated pytest --collect-only into the validation gate and configured pytest-sanitizer in pytest.ini to strip raw UUIDs and ISO timestamps from test failure diffs.</p></div><div class="card ok"><h3 id="symbol-level-graph-scope-enforcement">Symbol-Level Graph Scope Enforcement</h3><p>Migrated verify-scope.py Cypher queries from File-&gt;File to 1-hop Symbol reachability (File-&gt;Symbol-&gt;(IMPORTS|CALLS)-&gt;Symbol-&gt;File) per Spec §5.3, backed by LadybugDB.</p></div><div class="card ok"><h3 id="mutation-testing-oracle-integration">Mutation Testing Oracle Integration</h3><p>Added the mutate justfile recipe wrapping mutmut for pure Python mutation coverage and verification against vacuous green tests.</p></div><div class="card ok"><h3 id="durable-state-work-ledger-alignment">Durable State &amp; Work Ledger Alignment</h3><p>Confirmed .omp/run_state.json and .omp/work_ledger.json fully track increment execution lifecycle, allowlists, and test commands natively.</p></div>
+      <h2>Details</h2><div class="card"><h3 id="infrastructure-alignment-overview">Infrastructure Alignment Overview</h3><p>Throughout this session, key sections of the Solo-Developer Agentic Infrastructure Specification were evaluated and systematically mapped to Autonomedia&#x27;s Python codebase. Tooling was streamlined, type and lint exclusions were hardened, graph boundary verification was elevated to symbol level, and state tracking was verified.</p></div>
+      
+      <p class="meta">Autonomedia Agentic Infrastructure Evaluation Report - 2026-12-02</p>
+    </main>
+  </div>
+</div>
+<script>(function() {
+  /* ---------- theme toggle ---------- */
+  const toggle = document.getElementById('theme-toggle');
+  if (toggle) {
+    const root = document.documentElement;
+
+    const loadTheme = function() {
+      const saved = localStorage.getItem('reporter-theme');
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const theme = saved || (prefersDark ? 'dark' : 'light');
+      root.setAttribute('data-theme', theme);
+    };
+
+    const saveTheme = function(theme) {
+      localStorage.setItem('reporter-theme', theme);
+    };
+
+    loadTheme();
+
+    toggle.addEventListener('click', function() {
+      const current = root.getAttribute('data-theme');
+      const next = current === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      saveTheme(next);
+    });
+  }
+
+  /* ---------- SVG controls ---------- */
+  (function wrapSvg() {
+    document.querySelectorAll('svg').forEach(function(svg) {
+      if (svg.closest('.svg-container')) return;
+      const container = document.createElement('div');
+      container.className = 'svg-container';
+      svg.parentNode.insertBefore(container, svg);
+      container.appendChild(svg);
+
+      const btn = document.createElement('button');
+      btn.className = 'svg-fullscreen';
+      btn.innerHTML = '⤢';
+      btn.setAttribute('aria-label', 'Expand diagram');
+      btn.title = 'Expand diagram';
+      btn.addEventListener('click', function() {
+        if (document.fullscreenElement) {
+          document.exitFullscreen();
+        } else {
+          container.requestFullscreen().catch(function(err) {
+            console.warn('Fullscreen unavailable:', err);
+          });
+        }
+      });
+      container.appendChild(btn);
+    });
+  })();
+
+  (function panZoom() {
+    document.querySelectorAll('.svg-container svg').forEach(function(svg) {
+      if (svg.closest('.svg-pan-zoom')) return;
+
+      let scale = 1;
+      let translateX = 0;
+      let translateY = 0;
+      let isDragging = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+
+      function applyTransform() {
+        svg.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+      }
+
+      function clamp(value, min, max) {
+        return Math.max(min, Math.min(max, value));
+      }
+
+      svg.addEventListener('wheel', function(e) {
+        e.preventDefault();
+        const delta = e.deltaY > 0 ? 0.9 : 1.1;
+        scale = clamp(scale * delta, 0.2, 10);
+        applyTransform();
+      }, { passive: false });
+
+      svg.addEventListener('mousedown', function(e) {
+        isDragging = true;
+        dragStartX = e.clientX - translateX;
+        dragStartY = e.clientY - translateY;
+        svg.style.cursor = 'grabbing';
+      });
+
+      document.addEventListener('mousemove', function(e) {
+        if (!isDragging) return;
+        translateX = clamp(e.clientX - dragStartX, -500, 500);
+        translateY = clamp(e.clientY - dragStartY, -500, 500);
+        applyTransform();
+      });
+
+      document.addEventListener('mouseup', function() {
+        isDragging = false;
+        svg.style.cursor = 'grab';
+      });
+
+      svg.addEventListener('dblclick', function() {
+        scale = 1;
+        translateX = 0;
+        translateY = 0;
+        applyTransform();
+      });
+
+      const controls = document.createElement('div');
+      controls.className = 'svg-zoom-controls';
+
+      const zoomIn = document.createElement('button');
+      zoomIn.innerHTML = '＋';
+      zoomIn.title = 'Zoom in';
+      zoomIn.addEventListener('click', function() {
+        scale = clamp(scale * 1.2, 0.2, 10);
+        applyTransform();
+      });
+
+      const zoomOut = document.createElement('button');
+      zoomOut.innerHTML = '－';
+      zoomOut.title = 'Zoom out';
+      zoomOut.addEventListener('click', function() {
+        scale = clamp(scale / 1.2, 0.2, 10);
+        applyTransform();
+      });
+
+      const reset = document.createElement('button');
+      reset.innerHTML = '⟳';
+      reset.title = 'Reset zoom';
+      reset.addEventListener('click', function() {
+        scale = 1;
+        translateX = 0;
+        translateY = 0;
+        applyTransform();
+      });
+
+      controls.appendChild(zoomIn);
+      controls.appendChild(zoomOut);
+      controls.appendChild(reset);
+
+      const container = svg.closest('.svg-container');
+      if (container) {
+        container.classList.add('svg-pan-zoom');
+        container.appendChild(controls);
+      }
+    });
+  })();
+})();
+</script>
+</body>
+</html>

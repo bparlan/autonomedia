@@ -154,7 +154,7 @@ async def post_linkedin(content: str, options: dict, task_id: str = None):
         raw_hashtags = options.get("hashtags", [])
 
         # Extract and preserve strong hook (first line)
-        hook = extract_first_line(content)
+        _hook = extract_first_line(content)
 
         # Extract article link from content if not provided
         if not article_link:
@@ -297,59 +297,6 @@ def format_linkedin_tags(hashtags: list[str]) -> str:
     ]
 
     return " ".join(f"#{tag}" for tag in formatted_tags)
-def extract_first_line(text: str) -> str:
-    """Extract the first line as strong hook."""
-    lines = text.split("\n", 1)
-    return lines[0].strip() if lines else text
-
-
-async def batch_post_linkedin(contents: list[dict], task_id: str = None):
-    """
-    Post multiple content items to LinkedIn with randomized delays between posts.
-    
-    Args:
-        contents: List of dicts with 'content' and optional 'options'
-        task_id: Optional task identifier for logging
-    
-    Returns:
-        List of results for each post
-    """
-    results = []
-
-    log_event(f"Starting batch post with {len(contents)} items", task_id)
-
-    for idx, content_item in enumerate(contents, 1):
-        content = content_item.get("content", "")
-        options = content_item.get("options", {})
-
-        log_event(
-            f"Processing batch item {idx}/{len(contents)}",
-            task_id,
-            item_idx=idx
-        )
-
-        try:
-            result = await post_linkedin(content, options, task_id)
-            results.append({
-                "status": "success",
-                "content": content,
-                "result": result
-            })
-        except Exception as e:
-            log_event(
-                f"Batch item {idx} failed: {str(e)}",
-                task_id,
-                level="error",
-                item_idx=idx
-            )
-            results.append({
-                "status": "failed",
-                "content": content,
-                "error": str(e),
-                "item_idx": idx
-            })
-
-
 async def batch_post_linkedin(contents: list[dict], task_id: str = None):
     """
     Post multiple content items to LinkedIn with randomized delays between posts.

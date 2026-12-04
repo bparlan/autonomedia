@@ -5,8 +5,10 @@ This test verifies that the fixtures created for the M20S2 verification protocol
 exactly match the requirements specified in the VER-M20S2V.md document.
 """
 
-import pytest
 from pathlib import Path
+
+import pytest
+
 
 @pytest.fixture
 def storage_data_directory():

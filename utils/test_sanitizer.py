@@ -4,8 +4,9 @@ Test sanitizer utilities for OMP test generation
 Provides pre-flight validation and sanitization for generated test scripts
 """
 import re
-import sys
 from pathlib import Path
+
+
 def sanitize_test_output():
     """Pre-flight test sanitization - removes binary existence traps from test scripts
     

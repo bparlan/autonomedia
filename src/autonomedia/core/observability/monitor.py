@@ -1,7 +1,7 @@
 import logging
 
-from src.autonomedia.core.observability.telegram import notifier
 from src.autonomedia.core.database import get_pool
+from src.autonomedia.core.observability.telegram import notifier
 
 logger = logging.getLogger("passive_health_monitor")
 

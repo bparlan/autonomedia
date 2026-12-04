@@ -6,15 +6,16 @@ Implements unified audit trail integration for M20 as specified in FR-AUDIT_TRAI
 Integrates all verification audit trails into unified log with deterministic logging.
 """
 
+import argparse
+import hashlib
 import json
 import os
 import sys
-import argparse
+import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import List, Dict, Any
-import hashlib
-import uuid
+from typing import Any
+
 
 class AuditTrailError(Exception):
     """Raised when audit trail integration fails."""
@@ -42,7 +43,7 @@ def generate_timestamp() -> str:
     """Generate ISO-8601 compliant timestamp."""
     return datetime.utcnow().isoformat() + "Z"
 
-def calculate_integrity_hash(entry_data: Dict[str, Any]) -> str:
+def calculate_integrity_hash(entry_data: dict[str, Any]) -> str:
     """Calculate SHA-256 integrity hash for audit trail entry.
     
     Args:
@@ -54,7 +55,7 @@ def calculate_integrity_hash(entry_data: Dict[str, Any]) -> str:
     entry_json = json.dumps(entry_data, sort_keys=True).encode()
     return hashlib.sha256(entry_json).hexdigest()
 
-def validate_trail_entry(entry: Dict[str, Any]) -> bool:
+def validate_trail_entry(entry: dict[str, Any]) -> bool:
     """Validate audit trail entry against expected schema.
     
     Args:
@@ -123,7 +124,7 @@ def validate_trail_entry(entry: Dict[str, Any]) -> bool:
     except (KeyError, ValueError, TypeError):
         return False
 
-def integrate_audit_trails(source_paths: List[str]) -> List[Dict[str, Any]]:
+def integrate_audit_trails(source_paths: list[str]) -> list[dict[str, Any]]:
     """Integrate multiple audit trails into unified format.
     
     Args:
@@ -151,7 +152,7 @@ def integrate_audit_trails(source_paths: List[str]) -> List[Dict[str, Any]]:
         if source_path_obj.is_file():
             # Single file - read and validate
             try:
-                with open(source_path_obj, 'r') as f:
+                with open(source_path_obj) as f:
                     for line in f:
                         line = line.strip()
                         if not line:
@@ -184,7 +185,7 @@ def integrate_audit_trails(source_paths: List[str]) -> List[Dict[str, Any]]:
             # Directory - process all JSONL files
             for jsonl_file in source_path_obj.glob("*.jsonl"):
                 try:
-                    with open(jsonl_file, 'r') as f:
+                    with open(jsonl_file) as f:
                         for line in f:
                             line = line.strip()
                             if not line:
@@ -218,7 +219,7 @@ def integrate_audit_trails(source_paths: List[str]) -> List[Dict[str, Any]]:
     
     return integrated_trails
 
-def write_audit_trail_entry(entry: Dict[str, Any], path: str) -> None:
+def write_audit_trail_entry(entry: dict[str, Any], path: str) -> None:
     """Write audit trail entry to JSONL file.
     
     Args:
@@ -244,7 +245,7 @@ def write_audit_trail_entry(entry: Dict[str, Any], path: str) -> None:
     except Exception as e:
         raise AuditTrailError(f"Failed to write audit trail entry to {path}: {e}")
 
-def validate_trail_integrity(trail_entry: Dict[str, Any]) -> bool:
+def validate_trail_integrity(trail_entry: dict[str, Any]) -> bool:
     """Validate audit trail entry integrity.
     
     Args:
@@ -290,7 +291,7 @@ def main() -> None:
         
         # Validate output file integrity
         if os.path.exists(args.output):
-            with open(args.output, 'r') as f:
+            with open(args.output) as f:
                 for line_num, line in enumerate(f, 1):
                     line = line.strip()
                     if not line:

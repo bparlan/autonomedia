@@ -6,14 +6,13 @@ This script runs the integration binding validation multiple times and compares 
 to ensure deterministic behavior. It generates binding matrices and performs determinism checks.
 """
 
-import os
-import sys
-import json
 import argparse
 import hashlib
-import ast
-from pathlib import Path
+import json
+import os
+import sys
 from datetime import datetime
+
 
 # Custom exception for determinism violations
 class DeterminismViolation(Exception):
@@ -91,7 +90,7 @@ def generate_binding_matrix():
             
             # Read the generated report for binding results
             if result.returncode == 0 and os.path.exists(output_file):
-                with open(output_file, "r") as f:
+                with open(output_file) as f:
                     report_data = json.load(f)
                 
                 binding_matrix["binding_results"][script_name] = {
@@ -155,10 +154,10 @@ def compare_matrices(matrix_file1, matrix_file2):
     
     # Load and compare matrices for detailed differences
     try:
-        with open(matrix_file1, "r") as f:
+        with open(matrix_file1) as f:
             matrix1_data = json.load(f)
         
-        with open(matrix_file2, "r") as f:
+        with open(matrix_file2) as f:
             matrix2_data = json.load(f)
         
         # Compare key fields

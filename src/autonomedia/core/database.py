@@ -1,14 +1,10 @@
 """Async/Sync database operations for the minimal posting system using SQLite."""
-import asyncpg
 
 import json
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
 import sqlite3
 import uuid
+from typing import Any
 
-
-from src.autonomedia.database.client import DatabaseClient
 from src.autonomedia.database.schema import INIT_SCHEMA
 
 __all__ = [
@@ -32,31 +28,58 @@ COLUMNS_STR = (
     "error_log, metadata"
 )
 
-async def get_pool() -> asyncpg.Pool:
-    return await DatabaseClient.get_pool()
+
+class DatabaseClient:
+    _conn: sqlite3.Connection | None = None
+
+    @classmethod
+    def get_pool(cls) -> sqlite3.Connection:
+        if cls._conn is None:
+            db_path = "autonomedia.db"
+            cls._conn = sqlite3.connect(db_path)
+            cls._conn.row_factory = sqlite3.Row
+            cls._conn.execute("PRAGMA foreign_keys = ON")
+            cursor = cls._conn.cursor()
+            cursor.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name='ideas';"
+            )
+            if not cursor.fetchone():
+                cursor.executescript(INIT_SCHEMA)
+            cls._conn.commit()
+        return cls._conn
+
+    @classmethod
+    def close(cls) -> None:
+        if cls._conn is not None:
+            cls._conn.close()
+            cls._conn = None
 
 
-async def init_db() -> asyncpg.Pool:
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        await conn.execute(INIT_SCHEMA)
-    return pool
+def get_pool() -> sqlite3.Connection:
+    return DatabaseClient.get_pool()
 
-async def store_idea(topic: str, base_content: str, platforms: List[str], cooldown_hours: float = 168) -> str:
+
+def init_db() -> sqlite3.Connection:
+    conn = get_pool()
+    conn.executescript(INIT_SCHEMA)
+    conn.commit()
+    return conn
+
+
+def store_idea(
+    topic: str,
+    base_content: str,
+    platforms: list[str],
+    cooldown_hours: float = 168.0,
+) -> str:
     """Store a new idea and return its ID."""
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        idea_id = str(uuid.uuid4())
-        await conn.execute(
-            """
-            INSERT INTO content (id, topic, base_content, platforms, cooldown_hours, type, status)
-            VALUES ($1, $2, $3, $4, $5, 'idea', 'pending_rewrite')
-            """,
-            idea_id,
-            topic,
-            base_content,
-            json.dumps(platforms),
-            cooldown_hours,
+    idea_id = str(uuid.uuid4())
+    conn = get_pool()
+    conn.execute(
+        """
+        INSERT INTO ideas (
+            id, topic, base_content, platforms, cooldown_hours, type, status
         )
         VALUES (?, ?, ?, ?, ?, 'idea', 'pending_rewrite')
         """,
@@ -66,119 +89,107 @@ async def store_idea(topic: str, base_content: str, platforms: List[str], cooldo
     return idea_id
 
 
-async def get_idea(idea_id: str) -> Optional[Dict[str, Any]]:
+def get_idea(idea_id: str) -> dict[str, Any] | None:
     """Retrieve idea by ID."""
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            SELECT id, topic, base_content, status, platforms, verification_status,
-                   created_at, cooldown_hours, type, source_idea, link_url, batch_id,
-                   hashtags, mentions, ai_rewrites, prepared_content, scheduled_at,
-                   error_log, metadata
-            FROM content
-            WHERE id = $1
-            """,
-            idea_id,
-        )
-        if not row:
-            return None
-        return dict(row)
+    conn = get_pool()
+    cursor = conn.execute(
+        f"""
+        SELECT {COLUMNS_STR}
+        FROM ideas
+        WHERE id = ?
+        """,
+        (idea_id,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        return None
+    return dict(row)
 
-async def update_idea_status(idea_id: str, status: str, verification_status: Optional[Dict] = None) -> None:
+
+def update_idea_status(
+    idea_id: str, status: str, verification_status: dict | None = None
+) -> None:
     """Update idea status and optionally verification_status."""
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        if verification_status is not None:
-            await conn.execute(
-                """
-                UPDATE content
-                SET status = $2, verification_status = $3
-                WHERE id = $1
-                """,
-                idea_id,
-                status,
-                json.dumps(verification_status),
-            )
-        else:
-            await conn.execute(
-                """
-                UPDATE content
-                SET status = $2
-                WHERE id = $1
-                """,
-                idea_id,
-                status,
-            )
-
-async def set_verification(idea_id: str, platform: str, verified: bool, verified_at: Optional[datetime] = None) -> None:
-    """Set verification status for a platform."""
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        raw = await conn.fetchval(
-            "SELECT verification_status FROM content WHERE id = $1", idea_id
-        )
-        current = json.loads(raw) if raw else {}
-        current[platform] = {
-            "verified": verified,
-            "verified_at": verified_at.isoformat() if verified_at else None,
-        }
-        await conn.execute(
-            "UPDATE content SET verification_status = $2 WHERE id = $1",
-            idea_id,
-            json.dumps(current),
-        )
-        if verified:
-            await conn.execute(
-                """
-                UPDATE content
-                SET status = 'ready_to_post'
-                WHERE id = $1 AND status = 'pending_rewrite'
-                """,
-                idea_id,
-            )
-
-
-async def get_ready_ideas() -> List[Dict[str, Any]]:
-    """Get ideas that are ready_to_post (at least one platform verified)."""
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
+    conn = get_pool()
+    if verification_status is not None:
+        conn.execute(
             """
-            SELECT id, topic, base_content, platforms, verification_status, cooldown_hours
-            FROM content
-            WHERE status = 'ready_to_post'
-            """
-        )
-        ideas = []
-        for row in rows:
-            verifications = (
-                json.loads(row["verification_status"])
-                if row["verification_status"]
-                else {}
-            )
-            if any(v.get("verified", False) for v in verifications.values()):
-                ideas.append(dict(row))
-        return ideas
-
-async def record_post(idea_id: str, platform: str, success: bool, url: Optional[str] = None, error: Optional[str] = None) -> None:
-    """Record a posting attempt."""
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        await conn.execute(
-            """
-            INSERT INTO post_history (content_id, platform, status, error_log, published_url)
-            VALUES ($1, $2, $3, $4, $5)
-            ON CONFLICT (content_id, platform) DO UPDATE
-            SET status = EXCLUDED.status,
-                error_log = EXCLUDED.error_log,
-                published_url = EXCLUDED.published_url
+            UPDATE ideas
+            SET status = ?, verification_status = ?
+            WHERE id = ?
             """,
-            idea_id,
-            platform,
-            "success" if success else "failed",
-            error,
-            url,
+            (status, json.dumps(verification_status), idea_id),
+        )
+    else:
+        conn.execute(
+            """
+            UPDATE ideas
+            SET status = ?
+            WHERE id = ?
+            """,
+            (status, idea_id),
+        )
+    conn.commit()
+
+
+def set_verification(idea_id: str, platform: str, verified: bool) -> None:
+    """Set verification status for a platform."""
+    conn = get_pool()
+    cursor = conn.execute(
+        "SELECT verification_status FROM ideas WHERE id = ?", (idea_id,)
+    )
+    row = cursor.fetchone()
+    if not row:
+        return
+
+    v_status = json.loads(row["verification_status"] or "{}")
+    v_status[platform] = verified
+
+    conn.execute(
+        """
+        UPDATE ideas
+        SET verification_status = ?
+        WHERE id = ?
+        """,
+        (json.dumps(v_status), idea_id),
+    )
+    conn.commit()
+
+
+def get_ready_ideas() -> list[dict[str, Any]]:
+    """Get ideas that are ready_to_post (at least one platform verified)."""
+    conn = get_pool()
+    cursor = conn.execute(
+        f"""
+        SELECT {COLUMNS_STR}
+        FROM ideas
+        WHERE status = 'pending_rewrite' OR status = 'ready_to_post'
+        """
+    )
+    rows = cursor.fetchall()
+    results = []
+    for row in rows:
+        idea = dict(row)
+        v_status = json.loads(idea.get("verification_status") or "{}")
+        if any(v_status.values()) and idea["status"] == "pending_rewrite":
+            idea["status"] = "ready_to_post"
+        results.append(idea)
+    return results
+
+
+def record_post(
+    idea_id: str,
+    platform: str,
+    success: bool,
+    error: str | None = None,
+    url: str | None = None,
+) -> None:
+    """Record a posting attempt."""
+    conn = get_pool()
+    conn.execute(
+        """
+        INSERT INTO post_history (
+            idea_id, platform, status, error_log, published_url
         )
         VALUES (?, ?, ?, ?, ?)
         """,
@@ -187,22 +198,26 @@ async def record_post(idea_id: str, platform: str, success: bool, url: Optional[
     conn.commit()
 
 
-async def mark_posted(idea_id: str, platform: str, url: str) -> None:
-    """Mark an idea as posted for a platform (update cooldown)."""
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE content SET status = 'posted' WHERE id = $1",
-            idea_id,
+def mark_posted(idea_id: str, platform: str, url: str) -> None:
+    """Mark an idea as posted for a platform."""
+    conn = get_pool()
+    conn.execute(
+        """
+        UPDATE ideas
+        SET status = 'posted'
+        WHERE id = ?
+        """,
+        (idea_id,),
+    )
+    conn.execute(
+        """
+        INSERT INTO post_history (
+            idea_id, platform, status, published_url
         )
-        await conn.execute(
-            """
-            INSERT INTO post_history (content_id, platform, status, published_url)
-            VALUES ($1, $2, 'posted', $3)
-            ON CONFLICT (content_id, platform) DO UPDATE
-            SET status = 'posted', published_url = EXCLUDED.published_url
-            """,
-            idea_id,
-            platform,
-            url,
-        )
+        VALUES (?, ?, 'posted', ?)
+        ON CONFLICT(idea_id, platform)
+        DO UPDATE SET status = 'posted', published_url = ?
+        """,
+        (idea_id, platform, url, url),
+    )
+    conn.commit()

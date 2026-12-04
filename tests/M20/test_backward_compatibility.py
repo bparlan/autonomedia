@@ -4,8 +4,7 @@
 # Test Type: INTEGRITY_TEST
 
 import subprocess
-import os
-import pytest
+
 
 def test_backward_compatibility():
     """Test that existing test suite passes after reorganization."""

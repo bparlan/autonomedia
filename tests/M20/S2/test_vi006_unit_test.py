@@ -7,10 +7,10 @@ Generated from verification protocol VER-M20S2V
 # {Requirement ID: FR-INTEGRITY_RUNTIME_DETERMINISM}
 # {Test Type: UNIT_TEST}
 """
-import os
-import sys
 import unittest
 from pathlib import Path
+
+
 class TestVI006UnitTest(unittest.TestCase):
     """Test suite for VI-006 UNIT_TEST: Test unit test script compliance"""
 

@@ -1,0 +1,26 @@
+{
+  "repository": "autonomedia",
+  "description": "Clean project root-level file and folder analysis, excluding hidden infrastructure directories.",
+  "files": {
+    ".gitignore": "Unified, deduplicated Git ignore patterns covering Python caches, virtual environments, build artifacts, and runtime files.",
+    ".pre-commit-config.yaml": "Pre-commit hook configurations for code formatting, linting, and quality checks.",
+    "AGENTS.md": "Universal agent guidelines, safety protocols, language standards, and tool usage rules.",
+    "README.md": "Project overview, high-level architecture, and quickstart guide for Autonomedia.",
+    "justfile": "Command runner script containing task automation recipes for development, testing, and deployment.",
+    "pyproject.toml": "Python project metadata, dependencies, build system configuration, and tool settings (uv compatible).",
+    "pytest.ini": "Pytest test runner configuration and default test flags.",
+    "uv.lock": "Lockfile for exact package versions managed by uv."
+  },
+  "directories": {
+    "_archive": "Historical or deprecated code backups (e.g., old v1 README and scripts).",
+    "docs": "Central documentation hub (specifications, framework design, roadmaps, playbooks, architecture maps, diagrams, skeletons).",
+    "milestones": "Milestone tracking records, active implementation plans, and archived milestone artifacts (M18, M20).",
+    "plans": "Active architectural plans, drift reports, consolidation guides, and concepts briefs.",
+    "scripts": "Executable utilities, platform management tools, database migrations/seeders, checks, monitoring, and re-authentication scripts.",
+    "snapshot": "Full preserved snapshot of the pre-consolidation autonomedia-snapshot codebase kept as a read-only historical reference.",
+    "src": "Main application source code package (autonomedia, core database, web application, and compat shims).",
+    "storage": "Persistent application storage, logs, exports, and data files.",
+    "tests": "Comprehensive test suites including unit, integration, end-to-end (e2e), AI analysis, and milestone-specific test modules (M20).",
+    "utils": "Shared utility modules (sanitizers, validation helpers)."
+  }
+}

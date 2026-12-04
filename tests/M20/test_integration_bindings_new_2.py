@@ -20,7 +20,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime
+
 
 # Custom exceptions for integration binding validation
 class CoreAIImportViolation(Exception):
@@ -103,7 +103,7 @@ def test_vi_001_core_ai_binding_validation():
     print(f"✓ Output file {output_file} was created")
 
     # Load and validate JSON schema
-    with open(output_file, "r") as f:
+    with open(output_file) as f:
         data = json.load(f)
 
     # Core-AI integration binding schema validation
@@ -131,8 +131,8 @@ def test_vi_001_core_ai_binding_validation():
         assert field in data, f"Schema field {field} missing"
         assert isinstance(data[field], field_type), f"Field {field} must be {field_type}"
 
-    print(f"✓ Integration report schema compliance verified")
-    print(f"VI-001 SATISFIED")
+    print("✓ Integration report schema compliance verified")
+    print("VI-001 SATISFIED")
     print()
 def test_vi_002_platform_core_binding_validation():
     """Test VI-002: FR-INTEGRITY_PLATFORM_CORE_BINDING - Platform adapters ↔ core infrastructure integration validation."""
@@ -154,7 +154,7 @@ def test_vi_002_platform_core_binding_validation():
     print(f"✓ Output file {output_file} was created")
 
     # Load and validate JSON schema
-    with open(output_file, "r") as f:
+    with open(output_file) as f:
         data = json.load(f)
 
     # Platform-core integration binding schema validation
@@ -182,8 +182,8 @@ def test_vi_002_platform_core_binding_validation():
         assert field in data, f"Schema field {field} missing"
         assert isinstance(data[field], field_types), f"Field {field} must be {field_types}"
 
-    print(f"✓ Integration report schema compliance verified")
-    print(f"VI-002 SATISFIED")
+    print("✓ Integration report schema compliance verified")
+    print("VI-002 SATISFIED")
     print()
 def test_vi_003_web_data_binding_validation():
     """Test VI-003: FR-INTEGRITY_WEB_DATA_BINDING - Web application ↔ data registry integration validation."""
@@ -205,7 +205,7 @@ def test_vi_003_web_data_binding_validation():
     print(f"✓ Output file {output_file} was created")
 
     # Load and validate JSON schema
-    with open(output_file, "r") as f:
+    with open(output_file) as f:
         data = json.load(f)
 
     # Web-data integration binding schema validation
@@ -232,8 +232,8 @@ def test_vi_003_web_data_binding_validation():
         assert field in data, f"Schema field {field} missing"
         assert isinstance(data[field], field_type), f"Field {field} must be {field_type}"
 
-    print(f"✓ Integration report schema compliance verified")
-    print(f"VI-003 SATISFIED")
+    print("✓ Integration report schema compliance verified")
+    print("VI-003 SATISFIED")
     print()
 def test_vi_004_platform_isolation_validation():
     """Test VI-004: FR-INTEGRITY_PLATFORM_ISOLATION - Platform isolation schema validation."""
@@ -251,7 +251,7 @@ def test_vi_004_platform_isolation_validation():
     print(f"✓ Output file {output_file} was created")
 
     # Load and validate JSON schema (VI-004 Expected evidence: Valid platform_isolation_report.json schema)
-    with open(output_file, "r") as f:
+    with open(output_file) as f:
         data = json.load(f)
 
     # Platform isolation schema validation
@@ -279,8 +279,8 @@ def test_vi_004_platform_isolation_validation():
         assert field in data, f"Schema field {field} missing"
         assert isinstance(data[field], field_types), f"Field {field} must be {field_types}"
 
-    print(f"✓ Platform isolation report schema compliance verified")
-    print(f"VI-004 SATISFIED")
+    print("✓ Platform isolation report schema compliance verified")
+    print("VI-004 SATISFIED")
     print()
 def test_vi_005_runtime_determinism_validation():
     """Test VI-005: FR-INTEGRITY_RUNTIME_DETERMINISM - Runtime determinism validation."""
@@ -302,12 +302,12 @@ def test_vi_005_runtime_determinism_validation():
     result2 = run_script("scripts/checks/integrity_runtime_determinism.py", output_file=output_file2)
     assert result2.returncode == 0, f"Second determinism matrix generation failed: {result2.stderr}"
 
-    print(f"✓ Runtime determinism validation scripts executed successfully")
+    print("✓ Runtime determinism validation scripts executed successfully")
     print(f"  - Matrix 1: {output_file1}")
     print(f"  - Matrix 2: {output_file2}")
 
     # Load both matrices
-    with open(output_file1, "r") as f1, open(output_file2, "r") as f2:
+    with open(output_file1) as f1, open(output_file2) as f2:
         data1 = json.load(f1)
         data2 = json.load(f2)
 
@@ -319,8 +319,8 @@ def test_vi_005_runtime_determinism_validation():
     # Verify matrices are identical after removing timestamps (VI-005 Expected evidence: checksum_match=true)
     assert data1_clean == data2_clean, "Output of integrity_runtime_determinism.py is not deterministic"
 
-    print(f"✓ Binding matrices are deterministic (checksum_match=true)")
-    print(f"VI-005 SATISFIED")
+    print("✓ Binding matrices are deterministic (checksum_match=true)")
+    print("VI-005 SATISFIED")
     print()
     print("All 5 verification items (VI-001 to VI-005) have been validated successfully!")
     print("=" * 80)

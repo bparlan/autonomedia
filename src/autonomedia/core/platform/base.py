@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import random
+import re
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -62,16 +63,7 @@ class PlatformHandler(ABC):
             level: Log level (info, warning, error, etc.)
             **kwargs: Additional metadata to include in log
         """
-        from datetime import UTC, datetime
 
-        entry = {
-            "timestamp": datetime.now(UTC).isoformat(),
-            "level": level,
-            "message": message,
-            "task_id": self.task_id,
-            "platform": self.get_platform_name(),
-            **kwargs,
-        }
         getattr(logger, level)(f"{message} | platform={self.get_platform_name()} | task_id={self.task_id}")
 
     async def with_retry(self, func, *args, **kwargs) -> Any:

@@ -5,14 +5,14 @@ Implements verification report generation for M20 as specified in FR-REPORT_GENE
 Generates human-readable verification reports in HTML and PDF formats.
 """
 
-import json
 import hashlib
+import json
 import uuid
-import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Any, Tuple, Optional
-from dataclasses import dataclass, asdict
+from typing import Any
+
 
 @dataclass
 class ExecutiveSummary:
@@ -23,7 +23,7 @@ class ExecutiveSummary:
     compliance_percentage: float
     overall_status: str
     verification_timestamp: str
-    critical_issues: List[str]
+    critical_issues: list[str]
 
 @dataclass
 class DetailedVerificationResult:
@@ -40,7 +40,7 @@ class AuditTrailSection:
     """Audit trail section of verification report."""
     total_entries: int
     verification_session_id: str
-    entries_integrated: List[Dict[str, Any]]
+    entries_integrated: list[dict[str, Any]]
     integrity_status: str
     generation_timestamp: str
 
@@ -60,10 +60,10 @@ class VerificationReportData:
     report_id: str
     generation_timestamp: str
     executive_summary: ExecutiveSummary
-    detailed_results: List[DetailedVerificationResult]
+    detailed_results: list[DetailedVerificationResult]
     audit_trail_section: AuditTrailSection
     compliance_evidence: ComplianceEvidence
-    report_metadata: Dict[str, Any]
+    report_metadata: dict[str, Any]
 
 class ReportGenerationError(Exception):
     """Raised when report generation fails."""
@@ -71,7 +71,7 @@ class ReportGenerationError(Exception):
         self.error_code = error_code
         super().__init__(f"Report generation error [{error_code}]: {message}")
 
-REPORT_FORMATS: List[str] = ["html", "pdf"]
+REPORT_FORMATS: list[str] = ["html", "pdf"]
 
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -228,7 +228,7 @@ PDF_TEMPLATE = """
 </html>
 """
 
-def generate_verification_reports(compliance_data: Dict[str, Any]) -> Tuple[str, str]:
+def generate_verification_reports(compliance_data: dict[str, Any]) -> tuple[str, str]:
     """
     Generates human-readable verification reports in HTML and PDF formats.
     
@@ -254,7 +254,7 @@ def generate_verification_reports(compliance_data: Dict[str, Any]) -> Tuple[str,
     except Exception as e:
         raise ReportGenerationError("REPORT_GENERATION_FAILURE", f"Failed to generate verification reports: {e}")
 
-def _create_verification_report_data(compliance_data: Dict[str, Any]) -> VerificationReportData:
+def _create_verification_report_data(compliance_data: dict[str, Any]) -> VerificationReportData:
     """Create verification report data structure from compliance data."""
     # Extract data from compliance_data
     metadata = compliance_data.get("report_metadata", {})
@@ -368,7 +368,7 @@ def _generate_html_report(report_data: VerificationReportData) -> str:
     )
     
     # Write HTML file
-    output_path = Path(f"storage/data/m20_verification_report.html")
+    output_path = Path("storage/data/m20_verification_report.html")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     
     with open(output_path, 'w') as f:
@@ -415,7 +415,7 @@ def _generate_pdf_report(report_data: VerificationReportData) -> str:
     )
     
     # Write PDF file (HTML content)
-    output_path = Path(f"storage/data/m20_verification_report.pdf")
+    output_path = Path("storage/data/m20_verification_report.pdf")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     
     with open(output_path, 'w') as f:
@@ -423,7 +423,7 @@ def _generate_pdf_report(report_data: VerificationReportData) -> str:
     
     return str(output_path)
 
-def export_report_formats(report_data: Dict[str, Any], formats: List[str]) -> Dict[str, Any]:
+def export_report_formats(report_data: dict[str, Any], formats: list[str]) -> dict[str, Any]:
     """
     Exports verification reports in multiple formats.
     
@@ -465,7 +465,7 @@ def export_report_formats(report_data: Dict[str, Any], formats: List[str]) -> Di
         export_results["error"] = str(e)
         return export_results
 
-def write_report_files(reports: Dict[str, Any], output_dir: str) -> None:
+def write_report_files(reports: dict[str, Any], output_dir: str) -> None:
     """
     Writes verification report files to specified directory.
     

@@ -1,7 +1,10 @@
 """Wrapper to use existing LinkedInHandler."""
 import logging
 from typing import Any
-from autonomedia.platforms.linkedin.task_handler import LinkedInHandler as OriginalHandler
+
+from autonomedia.platforms.linkedin.task_handler import (
+    LinkedInHandler as OriginalHandler,
+)
 
 logger = logging.getLogger("autonomedia.handlers.linkedin")
 

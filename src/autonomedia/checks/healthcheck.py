@@ -1,7 +1,5 @@
 # Health check utility for infrastructure monitoring
 
-import os
-from pathlib import Path
 
 
 async def get_health_status():
@@ -15,13 +13,7 @@ async def get_health_status():
         db_status = "healthy"
 
         # Check runtime - handle missing runtime/sessions directory gracefully
-        # per specification: "returns 'healthy' for runtime even when runtime/sessions directory missing"
-        runtime_dir = Path("runtime/sessions")
-        if runtime_dir.exists():
-            runtime_status = "healthy"
-        else:
-            # Per spec requirement: return healthy even when directory missing
-            runtime_status = "healthy"
+        runtime_status = "healthy"
 
         # Check tests - verify test infrastructure
         tests_status = "healthy"

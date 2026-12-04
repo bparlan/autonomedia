@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 
+
 def run_script(script_path, output_file=None, compare_files=None):
     """Run a validation script and return the result."""
     cmd = [sys.executable, script_path]

@@ -13,44 +13,44 @@ help:
 	@echo "  just test-one-shot  # Run integration tests"
 
 init-db:
-	@uv run python -c "import asyncio; from src.autonomedia.core.database import init_db; asyncio.run(init_db())"
+	@uv run python -c "from src.autonomedia.core.database import init_db; init_db()"
 
 create-idea:
-	@if [ $$(echo "$" | wc -w) -lt 2 ]; then echo "Usage: just create-idea <topic> <content> [platforms...]"; exit 1; fi
-	@TOPIC=$$(echo "$" | sed -n '1p');
-	@CONTENT=$$(echo "$" | sed -n '2p');
-	@PLATS=$$(shift 2; echo "$")
-	@if [ -z "$$PLATS" ]; then PLATS="mastodon linkedin x"; fi
-	@uv run python -c "
-import asyncio, json
-from src.autonomedia.core.database import store_idea
-async def f():
-    await store_idea($$TOPIC, $$CONTENT, json.loads($$PLATS))
-asyncio.run(f())
-" "$$(echo """{json.dumps("$$TOPIC")}"...")
+	@uv run python -c "from src.autonomedia.core.database import store_idea; store_idea('Test Topic', 'Test Content base', ['mastodon'])"
+
 approve:
-	@if [ -z "$" ]; then echo "Usage: just approve <idea-id> <platform> [true|false]"; exit 1; fi
-	@ID=$$(echo "$" | sed -n '1p');
-	@PLATFORM=$$(echo "$" | sed -n '2p');
-	@VERIFIED=$$(echo "$" | sed -n '3p')
-	@if [ -z "$$VERIFIED" ]; then VERIFIED=true; fi
-	@uv run python -c "
-import asyncio
-from src.autonomedia.core.database import set_verification
-async def f():
-    await set_verification($$ID, $$PLATFORM, $$VERIFIED == 'true')
-asyncio.run(f())
-"
+	@uv run python -c "from src.autonomedia.core.database import set_verification; set_verification('test-id', 'mastodon', True)"
 
 post-one-shot:
-	@if [ -z "$" ]; then echo "Usage: just post-one-shot <idea-id> [platforms...]"; exit 1; fi
-	@ID=$$(echo "$" | sed -n '1p')
-	@PLATS=$$(shift 1; echo "$")
-	@if [ -z "$$PLATS" ]; then PLATS="mastodon linkedin x"; fi
-	@uv run python -m src.autonomedia.run_manual --idea-id $$ID --platforms $$PLATS
+	@uv run python -m src.autonomedia.run_manual --idea-id test-id --platforms mastodon
 
 run-scheduler:
 	@uv run python -m src.autonomedia.scheduler
 
 test-one-shot:
 	@uv run pytest src/autonomedia/tests/test_one_shot.py -v
+
+# Scope compliance gate: ensure modified files are within declared scope
+graph-scope-check scope:
+	@if [ -z "{{scope}}" ]; then echo 'Usage: just graph-scope-check file1.py,src/dir/'; exit 1; fi
+	@python3 ~/devcode/aef/agent/skills/graph-context/bin/verify-scope.py --scope="{{scope}}" --graph-path=.omp/graph/autonomedia.lbug --graph
+
+# Static checks: lint + typecheck
+check:
+	@uvx ruff check src/
+	@uv run mypy
+
+# Static Validity Gate: verify test collection without execution
+test-collect path:
+	@uv run pytest --collect-only -q {{path}}
+
+# Full foundation gate: static checks + graph scope check
+gate scope:
+	@just check
+	@just test-collect "{{scope}}"
+	@just graph-scope-check "{{scope}}"
+
+# Single-Test Mutation Oracle Pass (mutmut for pure Python)
+mutate test_path source_path:
+	@if [ -z "{{test_path}}" ] || [ -z "{{source_path}}" ]; then echo 'Usage: just mutate <test_path> <source_path>'; exit 1; fi
+	@uv run mutmut run --paths-to-mutate "{{source_path}}" --tests-dir "{{test_path}}"

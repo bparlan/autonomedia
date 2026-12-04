@@ -4,13 +4,13 @@ Implements FR-COMPLIANCE_CHECK: Static analysis of Python import statements to v
 Implements FR-SCHEMA_COMPLIANCE: JSON schema validation for binding matrix output.
 """
 
-import os
-import sys
-import json
 import argparse
 import ast
-from pathlib import Path
+import json
+import sys
 from datetime import datetime
+from pathlib import Path
+
 
 class LayerBoundaryError(Exception):
     """Raised when invalid cross-layer import detected."""
@@ -75,7 +75,7 @@ def analyze_imports(root_dir: str = "."):
     for py_file in root_path.rglob("*.py"):
         if str(py_file).startswith(str(root_path)):
             try:
-                with open(py_file, "r") as f:
+                with open(py_file) as f:
                     content = f.read()
                     tree = ast.parse(content)
                     
@@ -185,13 +185,13 @@ def main():
         write_report(report, args.output)
         
         # Print validation summary
-        print(f"Validation Summary:")
+        print("Validation Summary:")
         print(f"  Total files analyzed: {report['summary']['total_files_analyzed']}")
         print(f"  Valid imports: {report['summary']['valid_imports']}")
         print(f"  Invalid imports: {report['summary']['invalid_imports']}")
         print(f"  Overall compliance score: {((report['summary']['valid_imports'] / max(report['summary']['total_files_analyzed'], 1)) * 100):.1f}%")
         
-        print(f"✓ All imports are valid")
+        print("✓ All imports are valid")
         
         return 0
         

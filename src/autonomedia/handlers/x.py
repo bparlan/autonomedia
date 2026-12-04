@@ -1,6 +1,7 @@
 """Wrapper to use existing XHandler."""
 import logging
 from typing import Any
+
 from autonomedia.platforms.x.task_handler import XHandler as OriginalHandler
 
 logger = logging.getLogger("autonomedia.handlers.x")

@@ -23,9 +23,10 @@ def get_settings():
     if settings is None:
         settings = _get_settings()
     return settings
-
-
 logger = logging.getLogger("linkedin_handler")
+
+JITTER_FACTOR = 0.1
+
 
 
 class LinkedInHandler(PlatformHandler):
@@ -198,7 +199,7 @@ class LinkedInHandler(PlatformHandler):
             # Check if we're logged in by looking for LinkedIn-specific elements
             # TODO: Implement actual LinkedIn-specific login validation
             # For now, we'll attempt to extract any auth token from page
-            page_content = await browser.page.content()
+            _page_content = await browser.page.content()
             
             # Try to find any token in the page (this is a simulation)
             # In production, this would use LinkedIn's actual authentication flow

@@ -12,10 +12,9 @@ The fixtures support testing:
 - Runtime determinism validation (VI-005)
 """
 
-import json
-import pytest
 from pathlib import Path
-from typing import Dict, Any, List
+
+import pytest
 
 # Test fixture data that matches the expected structure from VER-M20S2V.md
 

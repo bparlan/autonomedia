@@ -4,16 +4,20 @@ Simple test to verify FR-VALIDATION_WORKFLOW implementation.
 This tests the validation workflow functionality as specified in the requirements.
 """
 
+import json
 import os
 import sys
-import json
 from pathlib import Path
 
 # Add the project root to the Python path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from scripts.checks.success_criteria_protocol import verify_m20_criteria
-from scripts.checks.validation_workflow import execute_validation_workflow, WorkflowExecutionError
+from scripts.checks.validation_workflow import (
+    WorkflowExecutionError,
+    execute_validation_workflow,
+)
+
 
 def test_success_criteria_protocol():
     """Test FR-SUCCESS_CRITERIA_PROTOCOL - success criteria verification"""
@@ -21,7 +25,7 @@ def test_success_criteria_protocol():
     
     try:
         results = verify_m20_criteria()
-        print(f"✓ verify_m20_criteria() returned:")
+        print("✓ verify_m20_criteria() returned:")
         print(f"  - verified_criteria: {results.get('verified_criteria', [])}")
         print(f"  - overall_success: {results.get('overall_success', False)}")
         print(f"  - compliance_score: {results.get('compliance_score', 0.0)}")
@@ -37,7 +41,7 @@ def test_validation_workflow_execution():
     try:
         # Test execute_validation_workflow()
         workflow_results = execute_validation_workflow()
-        print(f"✓ execute_validation_workflow() returned:")
+        print("✓ execute_validation_workflow() returned:")
         print(f"  - workflow_id: {workflow_results.get('workflow_id', 'N/A')}")
         print(f"  - workflow_status: {workflow_results.get('workflow_status', 'N/A')}")
         print(f"  - executed_steps: {len(workflow_results.get('executed_steps', []))} steps")
@@ -45,7 +49,7 @@ def test_validation_workflow_execution():
         # Test manage_workflow_state()
         from scripts.checks.validation_workflow import manage_workflow_state
         managed_state = manage_workflow_state(workflow_results)
-        print(f"✓ manage_workflow_state() executed successfully")
+        print("✓ manage_workflow_state() executed successfully")
         
         # Test write_workflow_state()
         from scripts.checks.validation_workflow import write_workflow_state
@@ -91,24 +95,24 @@ def test_cli_interface():
             cwd='.'
         )
         
-        print(f"✓ CLI execution completed")
+        print("✓ CLI execution completed")
         print(f"  - Exit code: {result.returncode}")
         
         if result.returncode == 0:
-            print(f"  ✓ CLI succeeded (exit code 0)")
+            print("  ✓ CLI succeeded (exit code 0)")
             
             # Check if output file was created
             if os.path.exists('storage/data/validation_workflow_state.json'):
-                with open('storage/data/validation_workflow_state.json', 'r') as f:
+                with open('storage/data/validation_workflow_state.json') as f:
                     state = json.load(f)
                 print(f"  ✓ Output file created with workflow_id: {state.get('workflow_id', 'N/A')}")
             else:
-                print(f"  ✗ Output file not created")
+                print("  ✗ Output file not created")
                 
         elif result.returncode == 2:
-            print(f"  ⚠ CLI validation failed (exit code 2)")
+            print("  ⚠ CLI validation failed (exit code 2)")
         elif result.returncode == 3:
-            print(f"  ⚠ CLI workflow corruption (exit code 3)")
+            print("  ⚠ CLI workflow corruption (exit code 3)")
         else:
             print(f"  ✗ CLI exited with unexpected code ({result.returncode})")
             print(f"  - stderr: {result.stderr[:200]}...")

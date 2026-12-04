@@ -2,15 +2,13 @@
 
 import asyncio
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 
-import structlog
+from src.autonomedia.core.database import get_pool
 
 logger = logging.getLogger("posting_routine")
-structlog.configure(processors=[structlog.processors.JSONRenderer()])
-logger = structlog.get_logger()
 
-from src.autonomedia.core.database import get_pool
 # Default TTL for verified content (12 hours)
 DEFAULT_TTL_HOURS = 12
 # Priority TTL override (24 hours)
@@ -54,31 +52,26 @@ async def _get_verified_content(platform: str) -> list:
     Returns:
         List of content rows that are verified and ready to post
     """
+    from src.autonomedia.core.database import get_pool
     from src.autonomedia.core.utils.verification import (
         get_verified_at_timestamp,
         is_platform_verified,
         parse_verification_status,
     )
 
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            """
-            SELECT *
-            FROM content
-            WHERE status = 'ready_to_post'
-            AND (verification_status -> $1 ->> 'verified')::boolean IS TRUE
-            ORDER BY (verification_status -> $1 ->> 'verified_at') DESC NULLS LAST
-        """,
-            platform,
-        )
+    pool = get_pool()
+    rows = pool.execute("SELECT * FROM ideas WHERE status = 'ready_to_post'").fetchall()
 
     verified_items = []
     now = datetime.now(UTC)
 
-        for row in rows:
-            verification_status = parse_verification_status(
-                row.get("verification_status")
+    for row in rows:
+        verification_status = parse_verification_status(row.get("verification_status"))
+        if not is_platform_verified(verification_status, platform):
+            log_event(
+                "Skipping non-verified item",
+                level="warning",
+                content_id=row["id"],
             )
             continue
 
@@ -90,11 +83,9 @@ async def _get_verified_content(platform: str) -> list:
             except (json.JSONDecodeError, TypeError):
                 platform_data = {}
 
-            expires_at_str = (
-                platform_data.get("expires_at")
-                if isinstance(platform_data, dict)
-                else None
-            )
+        expires_at_str = (
+            platform_data.get("expires_at") if isinstance(platform_data, dict) else None
+        )
 
         # Check expiration
         should_skip = False
@@ -171,7 +162,8 @@ async def _get_last_posted_at(platform: str) -> datetime | None:
 
 async def posting_routine(dry_run: bool = False, max_items: int = 2):
     """
-    Daily posting routine that processes verified content using the unified platform abstraction layer.
+    Daily posting routine that processes verified content using the
+    unified platform abstraction layer.
 
     Args:
         dry_run: If True, skip actual publishing and log intent only
@@ -224,7 +216,8 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
                         items_to_post.append(verified_items[1])
                 else:
                     log_event(
-                        f"Skipping second item - less than {SECOND_POST_MIN_HOURS} hours since last post",
+                        f"Skipping second item - less than "
+                        f"{SECOND_POST_MIN_HOURS} hours since last post",
                         hours_since_last=(now - last_posted).total_seconds() / 3600,
                         platform=platform,
                     )

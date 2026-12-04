@@ -1,3 +1,8 @@
+"""PostingSecretary worker.
+
+Polls approved ideas, generates AI rewrites, stages prepared content.
+"""
+
 import asyncio
 import json
 
@@ -7,15 +12,16 @@ from src.autonomedia.ai.moderation import ModerationAdapter
 from src.autonomedia.ai.rewriting.context import RewriteContext
 from src.autonomedia.ai.rewriting.gemini import GeminiProvider
 from src.autonomedia.content.transforms.entity_normalizer import EntityNormalizer
-from src.autonomedia.core.utils.verification import (
-    is_platform_verified,
-    parse_verification_status,
-)
-from src.autonomedia.core.database import get_pool
+from src.autonomedia.core.database import get_pool, record_post
 
 # Structured JSON logging as per Autonomedia guidelines
 structlog.configure(processors=[structlog.processors.JSONRenderer()])
 logger = structlog.get_logger()
+
+
+APPROVE_QUERY = (
+    "SELECT id, topic, base_content, platforms FROM ideas WHERE status = 'approved'"
+)
 
 
 class PostingSecretary:
@@ -31,19 +37,56 @@ class PostingSecretary:
             await self.process_verified_content()
             await asyncio.sleep(self.interval)
 
-    async def process_verified_content(self):
-        """Process ready_to_post items with verified status per platform.
-        """
-        pool = await get_pool()
-        async with pool.acquire() as conn:
-            # Fetch ready_to_post items with verification status
-            rows = await conn.fetch("""
-                        )
-
     async def process_new_ideas(self):
-        """Process approved content through AI rewriting.
-        """
+        pool = get_pool()
+        rows = pool.execute(APPROVE_QUERY).fetchall()
+
+        for row in rows:
+            idea_id = row["id"]
+            topic = row["topic"]
+            base_content = row["base_content"]
+            platforms = json.loads(row["platforms"] or "[]")
+
+            for platform in platforms:
+                context = RewriteContext(source_idea=base_content, platform=platform)
+                try:
+                    rewrite = await self.provider.rewrite(
+                        context, f"Rewrite '{topic}' for {platform}"
                     )
+                    normalized = self.normalizer.normalize_text(rewrite, platform)
+                    ModerationAdapter.validate(platform, normalized)
+
+                    pool.execute(
+                        """
+                        UPDATE ideas SET status = 'prepared'
+                        WHERE id = ? AND status = 'approved'
+                        """,
+                        (idea_id,),
+                    )
+                    pool.commit()
+                    record_post(
+                        idea_id,
+                        platform,
+                        success=False,
+                        error="staged_prepared",
+                        url=None,
+                    )
+                    logger.info(
+                        "idea_prepared",
+                        idea_id=idea_id,
+                        platform=platform,
+                    )
+                except Exception as e:
+                    logger.error(
+                        "idea_rewrite_failed",
+                        idea_id=idea_id,
+                        platform=platform,
+                        error=str(e),
+                    )
+
+    async def process_verified_content(self):
+        pass
+
 
 if __name__ == "__main__":
     secretary = PostingSecretary()

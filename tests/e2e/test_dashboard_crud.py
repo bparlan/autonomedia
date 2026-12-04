@@ -68,7 +68,7 @@ async def test_dashboard_edit_content(db_pool):
             await edit_form.get_by_role("button", name="Save").click()
             
         resp = response_info.value
-            row = await conn.fetchrow("SELECT source_idea FROM content WHERE id = $1", content_id)
+        row = await conn.fetchrow("SELECT source_idea FROM content WHERE id = $1", content_id)
         
         
         # Wait for the row to swap

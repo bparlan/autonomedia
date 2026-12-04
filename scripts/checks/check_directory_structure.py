@@ -17,12 +17,12 @@ Exit codes:
 
 import argparse
 import json
-import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Any
-from jsonschema import validate, ValidationError
+from typing import Any
+
+from jsonschema import ValidationError, validate
 
 # FR-DIR_AUDIT_SCRIPT - Directory Structure Audit Script Implementation
 FR_DIR_AUDIT_SCRIPT = True
@@ -132,7 +132,7 @@ def determine_file_layer(file_path: Path, repo_root: Path) -> str:
     except ValueError:
         return "UNKNOWN"
 
-def scan_repository(root: str = ".") -> Dict[str, Any]:
+def scan_repository(root: str = ".") -> dict[str, Any]:
     """Walk the repository tree and classify files by layer."""
     repo_root = Path(root).resolve()
     scan_results = {
@@ -168,7 +168,7 @@ def scan_repository(root: str = ".") -> Dict[str, Any]:
     
     return scan_results
 
-def generate_compliance_report(scan_results: Dict[str, Any]) -> Dict[str, Any]:
+def generate_compliance_report(scan_results: dict[str, Any]) -> dict[str, Any]:
     """Generate a compliance report from scan results."""
     total_files = len(scan_results["files"])
     valid_files = sum(len(files) for files in scan_results["layers"].values())
@@ -183,7 +183,7 @@ def generate_compliance_report(scan_results: Dict[str, Any]) -> Dict[str, Any]:
         "layers": scan_results["layers"]
     }
 
-def write_report(report: Dict[str, Any], path: str = "storage/data/compliance_report.json") -> None:
+def write_report(report: dict[str, Any], path: str = "storage/data/compliance_report.json") -> None:
     """Write the compliance report with schema validation."""
     try:
         validate(instance=report, schema=COMPLIANCE_REPORT_SCHEMA)

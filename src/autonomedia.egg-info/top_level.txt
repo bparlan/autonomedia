@@ -1,3 +1,2 @@
 autonomedia
-database
 web

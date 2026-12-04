@@ -12,6 +12,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
+
 class TestVI005ScriptExecution(unittest.TestCase):
     """Test VI-005 SCRIPT_EXECUTION - Check post-implementation behavior when runtime determinism script exists"""
 
@@ -75,7 +76,7 @@ class TestVI005ScriptExecution(unittest.TestCase):
 
             # Verify the output file contains valid JSON with expected schema
             import json
-            with open(output_file, 'r') as f:
+            with open(output_file) as f:
                 data = json.load(f)
 
             self.assertIn("checksum_match", data)

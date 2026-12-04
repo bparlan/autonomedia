@@ -63,7 +63,6 @@ src/autonomedia/core/storage/analysis_storage.py
 src/autonomedia/core/utils/__init__.py
 src/autonomedia/core/utils/verification.py
 src/autonomedia/database/__init__.py
-src/autonomedia/database/client.py
 src/autonomedia/database/schema.py
 src/autonomedia/handlers/linkedin.py
 src/autonomedia/handlers/mastodon.py
@@ -83,9 +82,6 @@ src/autonomedia/platforms/x/__init__.py
 src/autonomedia/platforms/x/task_handler.py
 src/autonomedia/salvage/__init__.py
 src/autonomedia/tests/test_one_shot.py
-src/database/__init__.py
-src/database/client.py
-src/database/schema.py
 src/web/app.py
 tests/test_ai_analysis.py
 tests/test_determinism_debug.py

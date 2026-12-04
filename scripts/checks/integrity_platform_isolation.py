@@ -6,13 +6,13 @@ This script analyzes imports between platform adapters (src/autonomedia/platform
 to ensure proper isolation between different platform modules.
 """
 
-import os
-import sys
-import json
 import argparse
 import ast
-from pathlib import Path
+import json
+import sys
 from datetime import datetime
+from pathlib import Path
+
 
 # Custom exception for import violations
 class CrossPlatformImportViolation(Exception):
@@ -71,7 +71,7 @@ def analyze_platform_isolation(root_dir: str = "."):
         
         for platform_file in platform_files_list:
             try:
-                with open(platform_file, "r") as f:
+                with open(platform_file) as f:
                     content = f.read()
                     tree = ast.parse(content)
                 

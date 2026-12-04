@@ -1,4 +1,4 @@
 from .base import RewriteProvider
 from .gemini import GeminiAIClient
 
-__all__ = ["RewriteProvider", "GeminiProvider"]
+__all__ = ["RewriteProvider", "GeminiAIClient"]

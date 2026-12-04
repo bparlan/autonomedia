@@ -10,6 +10,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
+
 class TestIntegrationBindingValidation(unittest.TestCase):
     """Test suite for integration binding validation across all layers"""
 
@@ -66,7 +67,7 @@ class TestIntegrationBindingValidation(unittest.TestCase):
                             f"Output file {output_file} should exist after successful script execution")
 
             # Verify the output file contains valid JSON with expected schema
-            with open(output_file, 'r') as f:
+            with open(output_file) as f:
                 data = json.load(f)
             
             self.assertIn("validated_bindings", data)
@@ -93,7 +94,7 @@ class TestIntegrationBindingValidation(unittest.TestCase):
                             f"Output file {output_file} should exist after successful script execution")
 
             # Verify the output file contains valid JSON with expected schema
-            with open(output_file, 'r') as f:
+            with open(output_file) as f:
                 data = json.load(f)
             
             self.assertIn("validated_bindings", data)
@@ -120,7 +121,7 @@ class TestIntegrationBindingValidation(unittest.TestCase):
                             f"Output file {output_file} should exist after successful script execution")
 
             # Verify the output file contains valid JSON with expected schema
-            with open(output_file, 'r') as f:
+            with open(output_file) as f:
                 data = json.load(f)
             
             self.assertIn("validated_bindings", data)
@@ -133,7 +134,7 @@ class TestIntegrationBindingValidation(unittest.TestCase):
         
         if report_file.exists():
             # Test schema validation - report file should exist and contain valid JSON
-            with open(report_file, 'r') as f:
+            with open(report_file) as f:
                 data = json.load(f)
 
             self.assertIn("fully_isolated_platforms", data)
@@ -188,10 +189,10 @@ class TestIntegrationBindingValidation(unittest.TestCase):
                            f"Second matrix file {matrix2_file} should exist")
 
             # Verify both matrix files contain valid JSON with expected schema
-            with open(matrix1_file, 'r') as f:
+            with open(matrix1_file) as f:
                 matrix1_data = json.load(f)
             
-            with open(matrix2_file, 'r') as f:
+            with open(matrix2_file) as f:
                 matrix2_data = json.load(f)
 
             self.assertIn("validated_bindings", matrix1_data)
@@ -219,7 +220,7 @@ class TestIntegrationBindingValidation(unittest.TestCase):
                            f"Determinism report {comparison_file} should exist")
 
             # Verify determinism report contains valid JSON with expected schema
-            with open(comparison_file, 'r') as f:
+            with open(comparison_file) as f:
                 determinism_data = json.load(f)
 
             self.assertIn("checksum_match", determinism_data)

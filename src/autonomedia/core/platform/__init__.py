@@ -9,7 +9,7 @@ import asyncio
 import logging
 import random
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from autonomedia.core.platform.base import PlatformHandler
 
@@ -114,11 +114,9 @@ async def normalize_content(content: str, options: dict[str, Any] | None = None)
     # Extract summary if requested and original content is longer than title
     if options.get("extract_summary", True) and len(original_content) > 300:
         max_summary_length = options.get("max_summary_length", 3000)
+        summary = original_content[:max_summary_length].strip()
         if summary:
             content = f"{title}\n\n{summary}" if "title" in locals() else content
-            # Do not append summary again (bug fix)
-            # content should now be "title\n\nsummary"
-
     # Platform-specific normalization
     if platform == "linkedin":
         # Remove trailing period from title if present
@@ -179,7 +177,6 @@ async def post(content: str, options: dict[str, Any] | None = None) -> dict[str,
     platform_name = options.get("platform")
     browser_data_dir = options.get("browser_data_dir", "./runtime/browser_profiles")
     task_id = options.get("task_id")
-    auth_token = options.get("auth_token")
 
     # Normalize content first
     normalized_content = await normalize_content(content, options)

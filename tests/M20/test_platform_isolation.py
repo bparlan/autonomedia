@@ -3,9 +3,9 @@
 # {Requirement IDs: NFR-PLATFORM_ISOLATION}
 # Test Type: INTEGRITY_TEST
 
-import subprocess
 import os
-import pytest
+import subprocess
+
 
 def test_platform_isolation():
     """Test that platform adapters remain isolated."""
@@ -61,7 +61,7 @@ def test_platform_adapter_structure():
         assert os.path.exists(init_file), f"Platform {platform_dir} should have __init__.py"
         
         # Check platform structure by reading __init__.py
-        with open(init_file, "r") as f:
+        with open(init_file) as f:
             content = f.read()
             # Should not import other platforms
             assert "from src.autonomedia.platforms.linkedin" not in content, \

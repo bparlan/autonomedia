@@ -5,7 +5,9 @@
 
 import json
 import os
+
 import pytest
+
 
 def test_reorg_audit_log_format():
     """Verify storage/data/reorg_audit_log.jsonl is a valid JSONL audit trail."""
@@ -19,7 +21,7 @@ def test_reorg_audit_log_format():
     assert os.path.getsize(log_path) > 0, "Audit log file is empty"
     
     # Read and validate each line
-    with open(log_path, "r") as f:
+    with open(log_path) as f:
         for line_num, line in enumerate(f, 1):
             line = line.strip()
             
@@ -57,7 +59,7 @@ def test_audit_log_content():
     
     # Read all entries
     entries = []
-    with open(log_path, "r") as f:
+    with open(log_path) as f:
         for line in f:
             line = line.strip()
             if line:

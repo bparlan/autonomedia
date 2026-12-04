@@ -7,6 +7,7 @@ Provides routing for API endpoints including /api/health.
 """
 
 from fastapi import APIRouter
+
 from .health import get_health_status
 
 # Create API router

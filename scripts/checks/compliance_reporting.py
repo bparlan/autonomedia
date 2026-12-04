@@ -5,14 +5,14 @@ Implements automated compliance reporting for M20 as specified in FR-AUTOMATED_C
 Generates unified compliance reports aggregating results from all M20 verification components.
 """
 
-import json
 import hashlib
+import json
 import uuid
-import sys
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Any, Optional
-from dataclasses import dataclass, asdict
+from typing import Any
+
 
 @dataclass
 class ReportMetadata:
@@ -28,8 +28,8 @@ class ReportMetadata:
 class LayerVerificationResult:
     """Verification result for a specific layer of M20 compliance."""
     layer_name: str
-    criteria_verified: List[str]
-    criteria_failed: List[str]
+    criteria_verified: list[str]
+    criteria_failed: list[str]
     layer_compliance_score: float
     verification_timestamp: str
 
@@ -38,8 +38,8 @@ class OverallComplianceAssessment:
     """Overall compliance assessment summary."""
     overall_score: float
     overall_status: str
-    critical_failures: List[str]
-    recommendations: List[str]
+    critical_failures: list[str]
+    recommendations: list[str]
     assessment_timestamp: str
 
 @dataclass
@@ -54,9 +54,9 @@ class AuditTrailReference:
 class AutomatedComplianceReport:
     """Unified schema for all M20 compliance reports."""
     report_metadata: ReportMetadata
-    layer_verification_results: List[LayerVerificationResult]
+    layer_verification_results: list[LayerVerificationResult]
     overall_compliance_assessment: OverallComplianceAssessment
-    audit_trail_reference: List[AuditTrailReference]
+    audit_trail_reference: list[AuditTrailReference]
     report_version: str
     deterministic_hash: str
 
@@ -66,7 +66,7 @@ class ComplianceReportError(Exception):
         self.error_code = error_code
         super().__init__(f"Compliance report error [{error_code}]: {message}")
 
-COMPLIANCE_REPORT_TEMPLATES: Dict[str, str] = {
+COMPLIANCE_REPORT_TEMPLATES: dict[str, str] = {
     "layer_template": """
     {
         "layer_name": "{layer_name}",
@@ -88,7 +88,7 @@ COMPLIANCE_REPORT_TEMPLATES: Dict[str, str] = {
     """
 }
 
-def generate_automated_report(criteria_results: Dict[str, Any]) -> Dict[str, Any]:
+def generate_automated_report(criteria_results: dict[str, Any]) -> dict[str, Any]:
     """
     Generates automated compliance reports aggregating results from all M20 verification components.
     
@@ -133,7 +133,7 @@ def generate_automated_report(criteria_results: Dict[str, Any]) -> Dict[str, Any
     except Exception as e:
         raise ComplianceReportError("REPORT_GENERATION_FAILURE", f"Failed to generate automated compliance report: {e}")
 
-def _calculate_layer_results(verified_criteria: List[str], failed_criteria: List[str]) -> List[LayerVerificationResult]:
+def _calculate_layer_results(verified_criteria: list[str], failed_criteria: list[str]) -> list[LayerVerificationResult]:
     """Calculate verification results by layer (M20S1, M20S2, M20S3)."""
     layer_mapping = {
         "M20S1": [c for c in verified_criteria if c in ["3_LAYER_PATTERN_AUDIT", "DIRECTORY_STRUCTURE_VALIDATION", "INTEGRITY_AI_BINDING", "INTEGRITY_PLATFORM_CORE_BINDING", "INTEGRITY_WEB_DATA_BINDING", "PLATFORM_ISOLATION", "RUNTIME_DETERMINISM"]],
@@ -156,7 +156,7 @@ def _calculate_layer_results(verified_criteria: List[str], failed_criteria: List
     
     return layer_results
 
-def _generate_report_metadata(criteria_results: Dict[str, Any], verified: List[str], failed: List[str]) -> ReportMetadata:
+def _generate_report_metadata(criteria_results: dict[str, Any], verified: list[str], failed: list[str]) -> ReportMetadata:
     """Generate report metadata from criteria results."""
     total_evaluated = len(verified) + len(failed)
     passed_count = len(verified)
@@ -171,7 +171,7 @@ def _generate_report_metadata(criteria_results: Dict[str, Any], verified: List[s
         compliance_percentage=compliance_percentage
     )
 
-def _generate_compliance_assessment(verified: List[str], failed: List[str], criteria_results: Dict[str, Any]) -> OverallComplianceAssessment:
+def _generate_compliance_assessment(verified: list[str], failed: list[str], criteria_results: dict[str, Any]) -> OverallComplianceAssessment:
     """Generate overall compliance assessment."""
     overall_score = criteria_results.get("compliance_score", 0.0)
     critical_failures = list(criteria_results.get("criteria_failed", {}).keys())
@@ -184,7 +184,7 @@ def _generate_compliance_assessment(verified: List[str], failed: List[str], crit
         assessment_timestamp=datetime.utcnow().isoformat()
     )
 
-def _generate_audit_trail_references(criteria_results: Dict[str, Any]) -> List[AuditTrailReference]:
+def _generate_audit_trail_references(criteria_results: dict[str, Any]) -> list[AuditTrailReference]:
     """Generate audit trail references."""
     session_id = criteria_results.get("verification_session_id", str(uuid.uuid4()))
     
@@ -203,8 +203,8 @@ def _generate_audit_trail_references(criteria_results: Dict[str, Any]) -> List[A
         )
     ]
 
-def _calculate_report_hash(metadata: ReportMetadata, layers: List[LayerVerificationResult], 
-                          assessment: OverallComplianceAssessment, audit_trail: List[AuditTrailReference]) -> str:
+def _calculate_report_hash(metadata: ReportMetadata, layers: list[LayerVerificationResult], 
+                          assessment: OverallComplianceAssessment, audit_trail: list[AuditTrailReference]) -> str:
     """Calculate deterministic hash for the report."""
     report_data = {
         "metadata": asdict(metadata),
@@ -215,7 +215,7 @@ def _calculate_report_hash(metadata: ReportMetadata, layers: List[LayerVerificat
     
     return hashlib.sha256(json.dumps(report_data, sort_keys=True).encode()).hexdigest()
 
-def validate_report_integrity(report: Dict[str, Any]) -> bool:
+def validate_report_integrity(report: dict[str, Any]) -> bool:
     """
     Validates the integrity of an automated compliance report.
     
@@ -248,7 +248,7 @@ def validate_report_integrity(report: Dict[str, Any]) -> bool:
     except Exception:
         return False
 
-def write_compliance_report(report: Dict[str, Any], path: str) -> None:
+def write_compliance_report(report: dict[str, Any], path: str) -> None:
     """
     Writes automated compliance report to specified path.
     

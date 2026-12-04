@@ -1,3 +1,2 @@
-# src/autonomedia/database/__init__.py
-from src.autonomedia.database.client import DatabaseClient
+__all__ = ["INIT_SCHEMA"]
 from src.autonomedia.database.schema import INIT_SCHEMA

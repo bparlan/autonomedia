@@ -1,0 +1,28 @@
+{
+  "spec_id": "SPEC-SOLO-DEV-AGENTIC-INFRASTRUCTURE",
+  "total_increments": 2,
+  "increments": [
+    {
+      "id": "INC-01",
+      "title": "Foundation substrate & graph scope gate for autonomedia",
+      "status": "VERIFIED",
+      "allowlist": [
+        ".mise.toml",
+        "justfile",
+        ".omp/run_state.json",
+        ".omp/work_ledger.json",
+        ".omp/graph/autonomedia.lbug"
+      ],
+      "test_command": "just graph-scope-check '.omp/run_state.json,.omp/work_ledger.json'"
+    },
+    {
+      "id": "INC-02",
+      "title": "Install mutmut mutation testing oracle",
+      "status": "VERIFIED",
+      "allowlist": [
+        "pyproject.toml"
+      ],
+      "test_command": "uv sync && uv run mutmut --version"
+    }
+  ]
+}

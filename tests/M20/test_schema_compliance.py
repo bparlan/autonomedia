@@ -5,7 +5,9 @@
 
 import json
 import os
+
 import pytest
+
 
 def test_compliance_report_schema():
     """Verify compliance_report.json schema compliance."""
@@ -15,7 +17,7 @@ def test_compliance_report_schema():
     assert os.path.exists(report_path), f"Compliance report not found at {report_path}"
     
     # Should be valid JSON
-    with open(report_path, "r") as f:
+    with open(report_path) as f:
         data = json.load(f)
     
     # Required fields from FR-SCHEMA_COMPLIANCE
@@ -41,7 +43,7 @@ def test_purge_report_schema():
     
     # Report should exist if scripts have been executed
     if os.path.exists(report_path):
-        with open(report_path, "r") as f:
+        with open(report_path) as f:
             data = json.load(f)
         
         # Required fields from FR-SCHEMA_COMPLIANCE
@@ -59,7 +61,7 @@ def test_integration_binding_matrix_schema():
     
     # Report should exist if scripts have been executed
     if os.path.exists(report_path):
-        with open(report_path, "r") as f:
+        with open(report_path) as f:
             data = json.load(f)
         
         # Required fields from FR-SCHEMA_COMPLIANCE
@@ -93,7 +95,7 @@ def test_reorg_audit_log_schema():
     assert os.path.exists(log_path), f"Audit log not found at {log_path}"
     
     # Read and validate each line
-    with open(log_path, "r") as f:
+    with open(log_path) as f:
         for line_num, line in enumerate(f, 1):
             line = line.strip()
             

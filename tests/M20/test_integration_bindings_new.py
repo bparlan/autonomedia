@@ -16,16 +16,12 @@ It validates all 6 verification items:
 # Test Type: INTEGRATION_TEST
 """
 
+import hashlib
 import json
 import os
 import subprocess
 import sys
-import pytest
-import hashlib
-import tempfile
-import shutil
-from pathlib import Path
-from datetime import datetime
+
 
 # Custom exceptions for integration binding validation
 class CoreAIImportViolation(Exception):
@@ -138,7 +134,7 @@ def test_core_ai_binding_validation():
     print(f"✓ Output file {output_file} was created")
 
     # Load and validate JSON schema
-    with open(output_file, "r") as f:
+    with open(output_file) as f:
         data = json.load(f)
 
     # Core-AI integration binding schema validation
@@ -166,8 +162,8 @@ def test_core_ai_binding_validation():
         assert field in data, f"Schema field {field} missing"
         assert isinstance(data[field], field_type), f"Field {field} must be {field_type}"
 
-    print(f"✓ Integration report schema compliance verified")
-    print(f"VER-M20S2-001 SATISFIED")
+    print("✓ Integration report schema compliance verified")
+    print("VER-M20S2-001 SATISFIED")
     print()
 def test_platform_core_binding_validation():
     """Test platform adapters ↔ core infrastructure integration validation (VER-M20S2-002)."""
@@ -189,7 +185,7 @@ def test_platform_core_binding_validation():
     print(f"✓ Output file {output_file} was created")
 
     # Load and validate JSON schema
-    with open(output_file, "r") as f:
+    with open(output_file) as f:
         data = json.load(f)
 
     # Platform-core integration binding schema validation
@@ -217,8 +213,8 @@ def test_platform_core_binding_validation():
         assert field in data, f"Schema field {field} missing"
         assert isinstance(data[field], field_types), f"Field {field} must be {field_types}"
 
-    print(f"✓ Integration report schema compliance verified")
-    print(f"VER-M20S2-002 SATISFIED")
+    print("✓ Integration report schema compliance verified")
+    print("VER-M20S2-002 SATISFIED")
     print()
 def test_web_data_binding_validation():
     """Test web application ↔ data registry integration validation (VER-M20S2-003)."""
@@ -240,7 +236,7 @@ def test_web_data_binding_validation():
     print(f"✓ Output file {output_file} was created")
 
     # Load and validate JSON schema
-    with open(output_file, "r") as f:
+    with open(output_file) as f:
         data = json.load(f)
 
     # Web-data integration binding schema validation
@@ -267,8 +263,8 @@ def test_web_data_binding_validation():
         assert field in data, f"Schema field {field} missing"
         assert isinstance(data[field], field_type), f"Field {field} must be {field_type}"
 
-    print(f"✓ Integration report schema compliance verified")
-    print(f"VER-M20S2-003 SATISFIED")
+    print("✓ Integration report schema compliance verified")
+    print("VER-M20S2-003 SATISFIED")
     print()
 def test_platform_isolation_validation():
     """Test cross-platform isolation validation (VER-M20S2-004)."""
@@ -290,7 +286,7 @@ def test_platform_isolation_validation():
     print(f"✓ Output file {output_file} was created")
 
     # Load and validate JSON schema
-    with open(output_file, "r") as f:
+    with open(output_file) as f:
         data = json.load(f)
 
     # Platform isolation report schema validation
@@ -318,8 +314,8 @@ def test_platform_isolation_validation():
         assert field in data, f"Schema field {field} missing"
         assert isinstance(data[field], field_types), f"Field {field} must be {field_types}"
 
-    print(f"✓ Isolation report schema compliance verified")
-    print(f"VER-M20S2-004 SATISFIED")
+    print("✓ Isolation report schema compliance verified")
+    print("VER-M20S2-004 SATISFIED")
     print()
 def test_runtime_determinism_validation():
     """Test runtime determinism validation (VER-M20S2-005)."""
@@ -359,7 +355,7 @@ def test_runtime_determinism_validation():
         print(f"✓ Determinism comparison successful (exit code: {comparison_result.returncode})")
         # Load and validate determinism report
         if os.path.exists(determinism_report):
-            with open(determinism_report, "r") as f:
+            with open(determinism_report) as f:
                 determinism_data = json.load(f)
 
             assert determinism_data["checksum_match"] == True, "Checksum should match"
@@ -368,16 +364,16 @@ def test_runtime_determinism_validation():
     else:
         # This is expected to fail currently due to timestamp differences
         print(f"⚠ Determinism comparison failed (exit code: {comparison_result.returncode}) - likely due to timestamp differences")
-        print(f"  Note: This is expected until the determinism script is fixed to handle timestamps correctly")
+        print("  Note: This is expected until the determinism script is fixed to handle timestamps correctly")
 
         # Even if the comparison fails, verify the matrix files were created correctly
         if os.path.exists(matrix_file_1) and os.path.exists(matrix_file_2):
-            print(f"✓ Matrix files were created successfully despite comparison failure")
+            print("✓ Matrix files were created successfully despite comparison failure")
             print(f"  - Matrix 1 checksum: {get_file_checksum(matrix_file_1)[:16]}...")
             print(f"  - Matrix 2 checksum: {get_file_checksum(matrix_file_2)[:16]}...")
 
-    print(f"VER-M20S2-005 SCRIPT_EXECUTION COMPLETED")
-    print(f"(Note: Determinism currently fails due to timestamp comparison in the script)")
+    print("VER-M20S2-005 SCRIPT_EXECUTION COMPLETED")
+    print("(Note: Determinism currently fails due to timestamp comparison in the script)")
     print()
 def test_unit_test_custom_exceptions():
     """Test custom exception classes are properly defined (VER-M20S2-006 UNIT_TEST)."""
@@ -408,8 +404,8 @@ def test_unit_test_custom_exceptions():
     assert str(determinism_violation) == "Test determinism violation"
     print(f"✓ DeterminismViolation: {determinism_violation}")
 
-    print(f"✓ All custom exception classes properly defined and functional")
-    print(f"VER-M20S2-006 UNIT_TEST SATISFIED")
+    print("✓ All custom exception classes properly defined and functional")
+    print("VER-M20S2-006 UNIT_TEST SATISFIED")
     print()
 def test_json_schema_compliance():
     """Test JSON schema compliance for existing reports (VER-M20S2-006 UNIT_TEST)."""
@@ -457,7 +453,7 @@ def test_json_schema_compliance():
 
     for file_path, schema, description in test_files:
         if os.path.exists(file_path):
-            with open(file_path, "r") as f:
+            with open(file_path) as f:
                 try:
                     data = json.load(f)
                     print(f"✓ {description} report {file_path} loaded successfully")
@@ -487,8 +483,8 @@ def test_json_schema_compliance():
         else:
             print(f"⚠ {description} report {file_path} does not exist (may not have been generated yet)")
 
-    print(f"✓ JSON schema compliance validation completed")
-    print(f"VER-M20S2-006 SCHEMA_COMPLIANCE COMPLETED")
+    print("✓ JSON schema compliance validation completed")
+    print("VER-M20S2-006 SCHEMA_COMPLIANCE COMPLETED")
     print()
 def test_environment_variable_handling():
     """Test that scripts handle environment variables correctly."""
@@ -503,7 +499,7 @@ def test_environment_variable_handling():
 
         # The script should handle REPO_ROOT or use default
         if result.returncode == 0:
-            print(f"✓ Script executed successfully with REPO_ROOT environment variable")
+            print("✓ Script executed successfully with REPO_ROOT environment variable")
         else:
             print(f"⚠ Script execution with REPO_ROOT failed (may be expected): {result.stderr}")
 
@@ -511,7 +507,7 @@ def test_environment_variable_handling():
         if os.path.exists("storage/data/test_env_output.json"):
             os.remove("storage/data/test_env_output.json")
 
-    print(f"✓ Environment variable handling test completed")
+    print("✓ Environment variable handling test completed")
     print()
 def test_error_handling():
     """Test error handling for invalid script parameters."""
@@ -530,7 +526,7 @@ def test_error_handling():
         else:
             print(f"⚠ Script should have failed without --validate flag but exited with: {result.returncode}")
 
-    print(f"✓ Error handling test completed")
+    print("✓ Error handling test completed")
     print()
 if __name__ == "__main__":
     # Run all tests

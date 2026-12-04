@@ -4,10 +4,9 @@ Comprehensive test to verify FR-VALIDATION_WORKFLOW implementation.
 This script tests the validation workflow functionality as specified in the requirements.
 """
 
+import json
 import os
 import sys
-import json
-import tempfile
 from pathlib import Path
 
 # Add the project root to the Python path
@@ -79,11 +78,11 @@ def test_validation_workflow_module():
     
     try:
         from scripts.checks.validation_workflow import (
+            WORKFLOW_STAGES,
+            WorkflowExecutionError,
             execute_validation_workflow,
             manage_workflow_state,
             write_workflow_state,
-            WorkflowExecutionError,
-            WORKFLOW_STAGES
         )
         
         print("   ✓ Successfully imported all required components from validation_workflow.py")
@@ -92,7 +91,7 @@ def test_validation_workflow_module():
         if isinstance(WORKFLOW_STAGES, list) and len(WORKFLOW_STAGES) > 0:
             print(f"   ✓ WORKFLOW_STAGES is defined with {len(WORKFLOW_STAGES)} stages: {WORKFLOW_STAGES}")
         else:
-            print(f"   ✗ WORKFLOW_STAGES is not properly defined")
+            print("   ✗ WORKFLOW_STAGES is not properly defined")
             return False
         
         # Test that WorkflowExecutionError is a subclass of Exception
@@ -117,10 +116,10 @@ def test_functionality():
     
     try:
         from scripts.checks.validation_workflow import (
+            WorkflowExecutionError,
             execute_validation_workflow,
             manage_workflow_state,
             write_workflow_state,
-            WorkflowExecutionError
         )
         
         # Test execute_validation_workflow()
@@ -154,7 +153,7 @@ def test_functionality():
             print(f"   ✓ write_workflow_state() wrote to {output_path}")
             
             # Read and verify the file
-            with open(output_path, 'r') as f:
+            with open(output_path) as f:
                 content = json.load(f)
             
             if content == managed_state:

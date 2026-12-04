@@ -8,11 +8,11 @@ Generated from verification protocol VER-M20S3V
 # {Test Type: CLI_INTEGRATION_TEST}
 """
 
+import json
 import subprocess
 import unittest
-import json
 from pathlib import Path
-from typing import Dict, Any
+
 
 class TestVI002CLIScriptExecution(unittest.TestCase):
     """Test VI-002: SCRIPT_EXECUTION - Check post-implementation behavior when compliance_reporting.py exists"""
@@ -91,7 +91,7 @@ class TestVI002CLIScriptExecution(unittest.TestCase):
             )
 
             # Verify the output file contains valid JSON with expected schema
-            with open(output_file, 'r') as f:
+            with open(output_file) as f:
                 data = json.load(f)
 
             # Verify required schema fields
@@ -144,7 +144,7 @@ class TestVI002CLIScriptExecution(unittest.TestCase):
         output_file = self.repo_root / "storage" / "data" / "automated_compliance_report.json"
 
         if output_file.exists():
-            with open(output_file, 'r') as f:
+            with open(output_file) as f:
                 data = json.load(f)
 
             # Schema validation for automated_compliance_report.json

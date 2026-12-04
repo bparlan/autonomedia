@@ -8,15 +8,12 @@ Generated from VER-M20S3V verification protocol
 """
 
 import json
+import os
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
-from datetime import datetime
-from typing import Dict, Any, List
-import subprocess
-import hashlib
-import tempfile
-import os
-import sys
 
 
 class TestSuccessCriteriaProtocol(unittest.TestCase):
@@ -83,7 +80,7 @@ class TestSuccessCriteriaProtocol(unittest.TestCase):
                          f"Script should execute successfully: {result.stderr}")
         
         # Test script is Python 3 compatible
-        with open(self.success_criteria_protocol_path, 'r') as f:
+        with open(self.success_criteria_protocol_path) as f:
             content = f.read()
             self.assertTrue(content.startswith("#!/usr/bin/env python3"),
                            "Script must use Python 3 shebang")
@@ -109,7 +106,7 @@ class TestSuccessCriteriaProtocol(unittest.TestCase):
                        f"Output file should be created: {output_path}")
         
         # Verify output contains valid JSON
-        with open(output_path, 'r') as f:
+        with open(output_path) as f:
             try:
                 data = json.load(f)
                 self.assertIsInstance(data, dict,
@@ -162,7 +159,7 @@ class TestSuccessCriteriaProtocol(unittest.TestCase):
                        f"Output file should exist: {output_path}")
         
         # Load and validate schema
-        with open(output_path, 'r') as f:
+        with open(output_path) as f:
             data = json.load(f)
         
         # Validate required fields exist and have correct types
@@ -329,7 +326,7 @@ class TestSuccessCriteriaProtocol(unittest.TestCase):
             )
             
             if output_path.exists():
-                with open(output_path, 'r') as f:
+                with open(output_path) as f:
                     data = json.load(f)
                     results.append(data)
                 output_path.unlink()
@@ -373,7 +370,7 @@ class TestSuccessCriteriaProtocol(unittest.TestCase):
                           "write_success_report() should create output file")
             
             # Verify file contains correct JSON content
-            with open(test_output_path, 'r') as f:
+            with open(test_output_path) as f:
                 loaded_data = json.load(f)
             
             self.assertEqual(loaded_data, test_report,

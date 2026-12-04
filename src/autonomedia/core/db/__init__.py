@@ -1,5 +1,5 @@
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 # Assuming a database URL is configured, e.g., from environment variables or a config file.
 # For testing, we use an SQLite in-memory database.

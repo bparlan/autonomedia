@@ -177,8 +177,8 @@ class XHandler(PlatformHandler):
     async def post(self, content: str, options: dict[str, Any] | None = None) -> dict[str, Any]:
         """Post content to X (Twitter) with retry logic for rate limits."""
         options = options or {}
-        batch_mode = options.get("batch_mode", False) # Keeping these for signature compatibility, though not directly used in retry logic here
-        max_delay = options.get("max_delay", 10.0)
+        _batch_mode = options.get("batch_mode", False)
+        _max_delay = options.get("max_delay", 10.0)
 
         # Normalize content, extract hashtags, and format tweet
         content = await self.normalize_content(content)

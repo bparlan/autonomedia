@@ -8,7 +8,6 @@ Unit tests for dashboard component logic and state management.
 Tests error handling, data fetching, and UI state transitions.
 """
 
-import pytest
 
 
 class TestDashboardStateManagement:

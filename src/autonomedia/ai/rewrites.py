@@ -4,11 +4,9 @@ If no Gemini API key is present, fall back to simple templating.
 Preserves whitelisted mentions/hashtags from mention_registry.json.
 """
 import json
+import logging
 import os
-import random
-import re
 from pathlib import Path
-from typing import Dict, List
 
 # Load whitelist contacts
 WHITELIST_PATH = Path(__file__).parent.parent / "content" / "mention_registry.json"
@@ -49,24 +47,19 @@ def _apply_whitelist(text: str) -> str:
 def deterministic_rewrite(base_content: str, platform: str, reference_link: str | None = None) -> str:
     """Simple deterministic rewriter for a platform."""
     if platform == "mastodon":
-        # Keep first 200 chars as title, rest as body, max 500 total
         title = base_content[:200].strip()
         if title.endswith("."):
             title = title[:-1]
         body = base_content[200:].strip()
-        if not body:
-            body = """
-        # Combine title + body, preserve reference link
         out = title
         if body:
-            out = out + " " + body if out else body
+            out = out + " " + body
         if reference_link:
             out = out + " " + reference_link
         if len(out) > 500:
             out = out[:497] + "..."
         return out
     elif platform == "linkedin":
-        # Title + summary
         title = base_content[:200].strip()
         if title.endswith("."):
             title = title[:-1]
@@ -75,16 +68,11 @@ def deterministic_rewrite(base_content: str, platform: str, reference_link: str 
             summary = summary[:2497] + "..."
         out = title
         if summary:
-            out = out + "
-
-""" + summary + """"
+            out = out + " " + summary
         if reference_link:
-            out = out + "
-
-""" + reference_link + """"
+            out = out + " " + reference_link
         return out
     elif platform == "x":
-        # Keep up to 280 chars, include reference link at end if fits
         out = base_content.strip()
         if reference_link:
             spacer = " " if out else ""
@@ -113,8 +101,7 @@ def rewrite_for_platform(base_content: str, platform: str, reference_link: str |
 Base content:
 {base_content}"""
             if reference_link:
-                prompt += f"
-Reference link: {reference_link}"
+                prompt += f"\nReference link: {reference_link}"
             response = client.models.generate_content(
                 model="gemini-2.0-flash",
                 contents=prompt,

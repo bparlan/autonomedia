@@ -7,7 +7,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from src.autonomedia.core.database import get_pool
+from src.autonomedia.core.error_resolver import ErrorResolver
 from src.autonomedia.core.logger import log_post_event
+
+error_resolver = ErrorResolver()
+
 
 # Add project root to sys.path
 sys.path.append(str(Path(__file__).resolve().parents[2]))
@@ -18,7 +22,6 @@ logger = logging.getLogger("worker")
 
 MAX_RETRIES = 3
 
-from src.autonomedia.core.error_resolver import ErrorResolver
 
 # Platform Registry - using async handlers from platform modules
 PLATFORM_HANDLERS = {}
@@ -51,7 +54,7 @@ async def execute_task(task):
         return
 
     # Legacy Halt check
-    if await is_platform_halted(platform):
+    if is_platform_halted(platform):
         logger.info(f"Skipping {task_id}: Platform {platform} is HALTED.")
         return
 
@@ -120,12 +123,14 @@ async def worker(name, queue, stop_event):
 
                 try:
                     os.makedirs("storage/screenshots", exist_ok=True)
-                    # Assuming we have some way to trigger browser screenshot if context exists,
-                    # but spec says 'deterministic path resolution'
-                    with open(f"storage/screenshots/{task_id}.png", "wb") as f:
-                        f.write(b"placeholder")
-                    with open(f"storage/dom/{task_id}.html", "w") as f:
-                        f.write("<html></html>")
+
+                    def _write_artifact():
+                        with open(f"storage/screenshots/{task_id}.png", "wb") as f:
+                            f.write(b"placeholder")
+                        with open(f"storage/dom/{task_id}.html", "w") as f:
+                            f.write("<html></html>")
+
+                    await asyncio.to_thread(_write_artifact)
                 except Exception as artifact_err:
                     logger.error(f"Artifact capture failed: {artifact_err}")
 

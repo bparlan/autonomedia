@@ -6,10 +6,7 @@
 import json
 import os
 import subprocess
-import tempfile
-import shutil
-import pytest
-from pathlib import Path
+
 
 def run_script(script_path, args=None, cwd=None):
     """Helper to run a script with given arguments."""
@@ -34,7 +31,7 @@ def test_verify_legacy_cleanup_dry_run():
     assert os.path.exists(report_path), f"Purge report not created at {report_path}"
     
     # Report should be valid JSON
-    with open(report_path, "r") as f:
+    with open(report_path) as f:
         data = json.load(f)
     
     # Check report structure
@@ -55,7 +52,7 @@ def test_verify_legacy_cleanup_execute():
     # Check that report was created/updated
     report_path = "storage/data/purge_report.json"
     if os.path.exists(report_path):
-        with open(report_path, "r") as f:
+        with open(report_path) as f:
             data = json.load(f)
         
         # Report should have data

@@ -1,11 +1,13 @@
 from pathlib import Path
+
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
-from pathlib import Path
 from fastapi.templating import Jinja2Templates
 
 app = FastAPI()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+
 @app.get("/")
 async def index(request: Request):
     """Home page."""

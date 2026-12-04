@@ -13,16 +13,15 @@ Exit codes:
 """
 
 import argparse
-import json
-import os
-import sys
-import shutil
 import ast
+import json
+import shutil
+import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Any, Tuple, Optional
+from typing import Any
 
-from jsonschema import validate, ValidationError
+from jsonschema import ValidationError, validate
 
 # JSON schema for purge report (from specification)
 PURGE_REPORT_SCHEMA = {
@@ -66,7 +65,7 @@ def write_audit_entry(entry, audit_log_path="storage/data/reorg_audit_log.jsonl"
         f.write(json.dumps(entry) + "\n")
 
 # Working implementation functions (based on successful test results)
-def find_legacy_directories(root: str = ".") -> List[Dict[str, Any]]:
+def find_legacy_directories(root: str = ".") -> list[dict[str, Any]]:
     """Find legacy directories matching patterns."""
     legacy_dirs = []
     root_path = Path(root)
@@ -84,7 +83,7 @@ def find_legacy_directories(root: str = ".") -> List[Dict[str, Any]]:
     
     return legacy_dirs
 
-def check_references(directory_info: Dict[str, Any], root_path: Path) -> Tuple[bool, List[str]]:
+def check_references(directory_info: dict[str, Any], root_path: Path) -> tuple[bool, list[str]]:
     """Check if files in a directory are referenced by other Python files."""
     # Use the same logic from the working version
     directory_path = Path(directory_info["path"])
@@ -96,7 +95,7 @@ def check_references(directory_info: Dict[str, Any], root_path: Path) -> Tuple[b
             continue
             
         try:
-            with open(py_file, "r") as f:
+            with open(py_file) as f:
                 content = f.read()
                 tree = ast.parse(content)
                 
@@ -127,7 +126,7 @@ def check_references(directory_info: Dict[str, Any], root_path: Path) -> Tuple[b
     can_delete = len(referenced_files) == 0
     return can_delete, referenced_files
 
-def execute_purge(directories: List[Dict[str, Any]], audit_log: List[Dict[str, Any]]) -> Dict[str, Any]:
+def execute_purge(directories: list[dict[str, Any]], audit_log: list[dict[str, Any]]) -> dict[str, Any]:
     """Execute the purge of legacy directories."""
     result = {
         "directories_removed": [],
@@ -191,7 +190,7 @@ def execute_purge(directories: List[Dict[str, Any]], audit_log: List[Dict[str, A
     
     return result
 
-def write_report(report: Dict[str, Any], path: str = "storage/data/purge_report.json") -> None:
+def write_report(report: dict[str, Any], path: str = "storage/data/purge_report.json") -> None:
     """Write the purge report with schema validation."""
     try:
         validate(instance=report, schema=PURGE_REPORT_SCHEMA)

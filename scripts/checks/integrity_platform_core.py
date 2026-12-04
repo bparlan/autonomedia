@@ -12,12 +12,13 @@ Exit codes:
 3: Analysis failed
 """
 
-import sys
-import json
 import argparse
 import ast
+import json
+import sys
 from datetime import datetime
 from pathlib import Path
+
 
 # Custom exception for import violations
 class PlatformCoreIsolationViolation(Exception):
@@ -62,7 +63,7 @@ def validate_platform_core_integrity(repo_root: str = ".") -> dict:
             continue
 
         try:
-            with open(py_file, 'r', encoding='utf-8') as f:
+            with open(py_file, encoding='utf-8') as f:
                 content = f.read()
 
             tree = ast.parse(content)
@@ -95,7 +96,7 @@ def validate_platform_core_integrity(repo_root: str = ".") -> dict:
             continue
 
         try:
-            with open(py_file, 'r', encoding='utf-8') as f:
+            with open(py_file, encoding='utf-8') as f:
                 content = f.read()
 
             tree = ast.parse(content)
@@ -149,7 +150,7 @@ def check_isolation_violations(repo_root: str = ".") -> list:
             continue
 
         try:
-            with open(py_file, 'r', encoding='utf-8') as f:
+            with open(py_file, encoding='utf-8') as f:
                 content = f.read()
 
             tree = ast.parse(content)
@@ -191,7 +192,7 @@ def generate_isolation_report(report: dict, output_path: str) -> None:
         with open(output_path, 'w', encoding='utf-8') as f:
             json.dump(report, f, indent=2, default=str)
 
-    except (OSError, IOError) as e:
+    except OSError as e:
         print(f"Error writing isolation report to {output_path}: {e}")
         raise
 
@@ -273,7 +274,7 @@ def main() -> int:
                     print(f"  - {violation['from_module']} -> {violation['to_module']}: {violation['violation_type']}")
                 return 2
 
-            print(f"SUCCESS: Platform-core isolation validated")
+            print("SUCCESS: Platform-core isolation validated")
             print(f"  - Validated bindings: {report['total_bindings']}")
             print(f"  - Isolation violations: {len(report['violations'])}")
             print(f"  - Reports written to: {args.output}")
@@ -284,7 +285,7 @@ def main() -> int:
             generate_isolation_report(report, args.output)
             validate_output_schema(report)
 
-            print(f"Platform-core isolation validation completed")
+            print("Platform-core isolation validation completed")
             print(f"  - Validated bindings: {report['total_bindings']}")
             print(f"  - Isolation violations: {len(report['violations'])}")
 

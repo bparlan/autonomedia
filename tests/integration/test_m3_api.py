@@ -4,10 +4,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-
-from src.autonomedia.core.db import get_db
 from src.autonomedia.web.main import app
 from src.autonomedia.web.models import Base, Comment, Content, Like, User
+
+from src.autonomedia.core.db import get_db
 
 # Database setup for testing
 SQLALCHEMY_DATABASE_URL = "sqlite:///./test.db"

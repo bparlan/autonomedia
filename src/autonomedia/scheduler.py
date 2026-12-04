@@ -2,16 +2,25 @@
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone, timedelta
-from typing import Dict, List
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from src.autonomedia.core.database import get_ready_ideas, mark_posted, update_idea_status, set_verification
 from src.autonomedia.ai.rewrites import rewrite_for_platform
-from src.autonomedia.platforms.mastodon.task_handler import MastodonHandler as MastodonHandlerOriginal
-from src.autonomedia.platforms.linkedin.task_handler import LinkedInHandler as LinkedInHandlerOriginal
+from src.autonomedia.core.database import (
+    get_ready_ideas,
+    mark_posted,
+    update_idea_status,
+)
+from src.autonomedia.platforms.linkedin.task_handler import (
+    LinkedInHandler as LinkedInHandlerOriginal,
+)
+from src.autonomedia.platforms.mastodon.task_handler import (
+    MastodonHandler as MastodonHandlerOriginal,
+)
 from src.autonomedia.platforms.x.task_handler import XHandler as XHandlerOriginal
 
 logger = logging.getLogger("autonomedia.scheduler")
+
 
 # Handler registry
 HANDLERS = {
@@ -20,7 +29,7 @@ HANDLERS = {
     "x": XHandlerOriginal,
 }
 
-async def generate_platform_rewrites(idea_id: str, base_content: str, platforms: List[str], reference_link: str | None = None) -> Dict[str, str]:
+async def generate_platform_rewrites(idea_id: str, base_content: str, platforms: list[str], reference_link: str | None = None) -> dict[str, str]:
     """Generate platform-specific rewrites for an idea."""
     rewrites = {}
     for platform in platforms:
@@ -33,7 +42,7 @@ async def process_ready_ideas():
     while True:
         try:
             ideas = await get_ready_ideas()
-            logger.info(f"Found {len(ideas)} ready ideas"")
+            logger.info(f"Found {len(ideas)} ready ideas")
             for idea in ideas:
                 await process_idea(idea)
             await asyncio.sleep(60)  # Check every minute
@@ -41,7 +50,7 @@ async def process_ready_ideas():
             logger.exception(f"Error in scheduler loop: {e}")
             await asyncio.sleep(60)
 
-async def process_idea(idea: Dict[str, Any]):
+async def process_idea(idea: dict[str, Any]):
     """Process a single idea for all platforms."""
     idea_id = idea["id"]
     platforms = json.loads(idea["platforms"]) if isinstance(idea["platforms"], str) else idea["platforms"]
@@ -57,7 +66,7 @@ async def process_idea(idea: Dict[str, Any]):
         last_posted = None
         if "last_posted" in idea.get("metadata", {}) and platform in idea["metadata"]["last_posted"]:
             last_posted = datetime.fromisoformat(idea["metadata"]["last_posted"][platform])
-        if last_posted and datetime.now(timezone.utc) - last_posted < timedelta(hours=cooldown_hours):
+        if last_posted and datetime.now(UTC) - last_posted < timedelta(hours=cooldown_hours):
             logger.info(f"Idea {idea_id} on platform {platform} still in cooldown")
             continue
         # Generate rewrite
