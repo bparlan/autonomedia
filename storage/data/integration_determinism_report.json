@@ -3,8 +3,8 @@
   "determinism_compliant": false,
   "matrix1_path": "storage/data/integration_binding_matrix_1.json",
   "matrix2_path": "storage/data/integration_binding_matrix_2.json",
-  "comparison_time": "2026-11-27T09:29:43.818783Z",
+  "comparison_time": "2026-12-04T15:27:15.015747Z",
   "differences": [],
   "checksum1": "ecfd8a21d385a0f3cedc1fb607acb1eece46cedfa1c2b04a53973deb2067deab",
-  "checksum2": "ad860470500a02642a14e2498dda4c9b433fc17e6d96a9adb870308cffc4280b"
+  "checksum2": "d41ca2495fa934bebdf65cbb5e7d55befff30e8e1c9f1e83775ae0d99002a7d2"
 }

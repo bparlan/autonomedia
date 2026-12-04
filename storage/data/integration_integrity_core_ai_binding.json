@@ -2,26 +2,26 @@
   "validated_bindings": [],
   "violations": [
     {
-      "from_module": "snapshot/tests/ai/test_rewrite_pipeline.py",
-      "to_module": "src.autonomedia.ai.rewriting.context",
-      "violation_type": "cross_layer_import",
-      "severity": "HIGH"
-    },
-    {
-      "from_module": "snapshot/src/autonomedia/ai/planner.py",
-      "to_module": "src.autonomedia.ai.rewriting.context",
-      "violation_type": "cross_layer_import",
-      "severity": "HIGH"
-    },
-    {
-      "from_module": "snapshot/src/autonomedia/ai/analysis.py",
-      "to_module": "src.autonomedia.ai.rewriting.gemini",
-      "violation_type": "cross_layer_import",
-      "severity": "HIGH"
-    },
-    {
       "from_module": "tests/ai/test_rewrite_pipeline.py",
       "to_module": "src.autonomedia.ai.rewriting.context",
+      "violation_type": "cross_layer_import",
+      "severity": "HIGH"
+    },
+    {
+      "from_module": ".omp/worktrees/inc-inc-01/tests/ai/test_rewrite_pipeline.py",
+      "to_module": "src.autonomedia.ai.rewriting.context",
+      "violation_type": "cross_layer_import",
+      "severity": "HIGH"
+    },
+    {
+      "from_module": ".omp/worktrees/inc-inc-01/src/autonomedia/ai/planner.py",
+      "to_module": "src.autonomedia.ai.rewriting.context",
+      "violation_type": "cross_layer_import",
+      "severity": "HIGH"
+    },
+    {
+      "from_module": ".omp/worktrees/inc-inc-01/src/autonomedia/ai/analysis.py",
+      "to_module": "src.autonomedia.ai.rewriting.gemini",
       "violation_type": "cross_layer_import",
       "severity": "HIGH"
     },
@@ -32,12 +32,30 @@
       "severity": "HIGH"
     },
     {
+      "from_module": "src/autonomedia/ai/planner.py",
+      "to_module": "src.autonomedia.ai.rewriting.gemini",
+      "violation_type": "cross_layer_import",
+      "severity": "HIGH"
+    },
+    {
       "from_module": "src/autonomedia/ai/analysis.py",
+      "to_module": "src.autonomedia.ai.rewriting.gemini",
+      "violation_type": "cross_layer_import",
+      "severity": "HIGH"
+    },
+    {
+      "from_module": "src/autonomedia/agents/posting_secretary/worker.py",
+      "to_module": "src.autonomedia.ai.rewriting.context",
+      "violation_type": "cross_layer_import",
+      "severity": "HIGH"
+    },
+    {
+      "from_module": "src/autonomedia/agents/posting_secretary/worker.py",
       "to_module": "src.autonomedia.ai.rewriting.gemini",
       "violation_type": "cross_layer_import",
       "severity": "HIGH"
     }
   ],
   "total_bindings": 0,
-  "generated_at": "2026-11-27T09:30:42.102265"
+  "generated_at": "2026-12-04T15:27:35.396164"
 }

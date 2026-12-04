@@ -1,43 +1,61 @@
 {
   "validated_bindings": [
     {
-      "from_module": "snapshot/tests/integration/test_platform_abstraction_verification.py",
+      "from_module": "tests/integration/test_platform_abstraction_verification.py",
       "to_module": "src.autonomedia.platforms.linkedin.task_handler",
       "binding_type": "interface",
       "valid": true
     },
     {
-      "from_module": "snapshot/tests/integration/test_platform_abstraction_verification.py",
+      "from_module": "tests/integration/test_platform_abstraction_verification.py",
       "to_module": "src.autonomedia.platforms.mastodon.task_handler",
       "binding_type": "interface",
       "valid": true
     },
     {
-      "from_module": "snapshot/tests/integration/test_platform_abstraction_verification.py",
+      "from_module": "tests/integration/test_platform_abstraction_verification.py",
       "to_module": "src.autonomedia.platforms.x.task_handler",
       "binding_type": "interface",
       "valid": true
     },
     {
-      "from_module": "snapshot/src/autonomedia/apps/worker/posting_executor.py",
-      "to_module": "src.autonomedia.platforms.mastodon.task_handler",
-      "binding_type": "interface",
-      "valid": true
-    },
-    {
-      "from_module": "tests/integration/test_platform_abstraction_verification.py",
+      "from_module": ".omp/worktrees/inc-inc-01/tests/integration/test_platform_abstraction_verification.py",
       "to_module": "src.autonomedia.platforms.linkedin.task_handler",
       "binding_type": "interface",
       "valid": true
     },
     {
-      "from_module": "tests/integration/test_platform_abstraction_verification.py",
+      "from_module": ".omp/worktrees/inc-inc-01/tests/integration/test_platform_abstraction_verification.py",
       "to_module": "src.autonomedia.platforms.mastodon.task_handler",
       "binding_type": "interface",
       "valid": true
     },
     {
-      "from_module": "tests/integration/test_platform_abstraction_verification.py",
+      "from_module": ".omp/worktrees/inc-inc-01/tests/integration/test_platform_abstraction_verification.py",
+      "to_module": "src.autonomedia.platforms.x.task_handler",
+      "binding_type": "interface",
+      "valid": true
+    },
+    {
+      "from_module": ".omp/worktrees/inc-inc-01/src/autonomedia/apps/worker/posting_executor.py",
+      "to_module": "src.autonomedia.platforms.mastodon.task_handler",
+      "binding_type": "interface",
+      "valid": true
+    },
+    {
+      "from_module": "src/autonomedia/scheduler.py",
+      "to_module": "src.autonomedia.platforms.linkedin.task_handler",
+      "binding_type": "interface",
+      "valid": true
+    },
+    {
+      "from_module": "src/autonomedia/scheduler.py",
+      "to_module": "src.autonomedia.platforms.mastodon.task_handler",
+      "binding_type": "interface",
+      "valid": true
+    },
+    {
+      "from_module": "src/autonomedia/scheduler.py",
       "to_module": "src.autonomedia.platforms.x.task_handler",
       "binding_type": "interface",
       "valid": true
@@ -50,6 +68,6 @@
     }
   ],
   "violations": [],
-  "total_bindings": 8,
-  "generated_at": "2026-11-27T09:31:01.569171"
+  "total_bindings": 11,
+  "generated_at": "2026-12-04T15:27:14.662891"
 }
