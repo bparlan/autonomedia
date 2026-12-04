@@ -1,8 +1,46 @@
+from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from pathlib import Path
+from fastapi.templating import Jinja2Templates
 
 app = FastAPI()
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+@app.get("/")
+async def index(request: Request):
+    """Home page."""
+    return templates.TemplateResponse("index.html", {"request": request})
+
+
+@app.get("/content")
+async def content(request: Request):
+    """Content management page."""
+    return templates.TemplateResponse("content.html", {"request": request})
+
+
+@app.get("/platforms")
+async def platforms(request: Request):
+    """Platform status page."""
+    return templates.TemplateResponse("platforms.html", {"request": request})
+
+
+@app.get("/rewrites")
+async def rewrites(request: Request):
+    """AI rewrite management page."""
+    return templates.TemplateResponse("rewrites.html", {"request": request})
+
+
+@app.get("/registry")
+async def registry(request: Request):
+    """Registry management page."""
+    return templates.TemplateResponse("registry.html", {"request": request})
+
+
+@app.get("/review")
+async def review(request: Request):
+    """Review queue page."""
+    return templates.TemplateResponse("review.html", {"request": request})
+
 
 @app.get("/api/health")
 async def api_health():

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Platforms - AutoNMedia{% endblock %}
+{% block content %}
+<h2>Platform Status</h2>
+<table>
+    <thead>
+        <tr>
+            <th>Platform</th>
+            <th>Status</th>
+            <th>Failure Count</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for platform in platforms %}
+        <tr>
+            <td>{{ platform.platform_name }}</td>
+            <td>{{ platform.status }}</td>
+            <td>{{ platform.failure_count }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

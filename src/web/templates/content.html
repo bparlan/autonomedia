@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Content - AutoNMedia{% endblock %}
+{% block content %}
+<h2>Content Management</h2>
+<table>
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Topic</th>
+            <th>Status</th>
+            <th>Created</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for item in items %}
+        <tr>
+            {% include "partials/content_row.html" %}
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}
