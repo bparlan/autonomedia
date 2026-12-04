@@ -1,9 +1,10 @@
-"""Async database operations for the minimal posting system."""
+"""Async/Sync database operations for the minimal posting system using SQLite."""
 import asyncpg
 
 import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+import sqlite3
 import uuid
 
 
@@ -24,6 +25,12 @@ __all__ = [
     "update_idea_status",
 ]
 
+COLUMNS_STR = (
+    "id, topic, base_content, status, platforms, verification_status, "
+    "created_at, cooldown_hours, type, source_idea, link_url, batch_id, "
+    "hashtags, mentions, ai_rewrites, prepared_content, scheduled_at, "
+    "error_log, metadata"
+)
 
 async def get_pool() -> asyncpg.Pool:
     return await DatabaseClient.get_pool()
@@ -51,7 +58,12 @@ async def store_idea(topic: str, base_content: str, platforms: List[str], cooldo
             json.dumps(platforms),
             cooldown_hours,
         )
-        return idea_id
+        VALUES (?, ?, ?, ?, ?, 'idea', 'pending_rewrite')
+        """,
+        (idea_id, topic, base_content, json.dumps(platforms), cooldown_hours),
+    )
+    conn.commit()
+    return idea_id
 
 
 async def get_idea(idea_id: str) -> Optional[Dict[str, Any]]:
@@ -168,6 +180,11 @@ async def record_post(idea_id: str, platform: str, success: bool, url: Optional[
             error,
             url,
         )
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (idea_id, platform, "success" if success else "failed", error, url),
+    )
+    conn.commit()
 
 
 async def mark_posted(idea_id: str, platform: str, url: str) -> None:

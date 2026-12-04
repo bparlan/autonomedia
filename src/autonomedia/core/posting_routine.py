@@ -1,16 +1,12 @@
-# src/autonomedia/core/posting_routine.py
-"""
-Daily Posting Routine with Randomized Intervals (M15S1) - Updated with Platform Abstraction Layer
-"""
+"""Daily Posting Routine with Randomized Intervals (M15S1) - SQLite edition."""
 
 import asyncio
 import json
-import random
 from datetime import UTC, datetime, timedelta
 
 import structlog
 
-# Structured JSON logging
+logger = logging.getLogger("posting_routine")
 structlog.configure(processors=[structlog.processors.JSONRenderer()])
 logger = structlog.get_logger()
 
@@ -32,8 +28,8 @@ def log_event(message: str, level: str = "info", **kwargs):
         "timestamp": datetime.now(UTC).isoformat(),
         "level": level,
         "message": message,
-        **kwargs,
     }
+    entry.update(kwargs)
     logger.info(json.dumps(entry))
 
 
@@ -41,13 +37,9 @@ async def _apply_randomized_delay(
     min_minutes: int = MIN_DELAY_MINUTES, max_minutes: int = MAX_DELAY_MINUTES
 ):
     """Apply random delay between min_minutes and max_minutes before posting."""
+    import random
+
     delay_seconds = random.randint(min_minutes * 60, max_minutes * 60)
-    log_event(
-        "Applying randomized delay",
-        delay_seconds=delay_seconds,
-        min_minutes=min_minutes,
-        max_minutes=max_minutes,
-    )
     await asyncio.sleep(delay_seconds)
 
 
@@ -81,26 +73,22 @@ async def _get_verified_content(platform: str) -> list:
             platform,
         )
 
-        verified_items = []
-        now = datetime.now(UTC)
+    verified_items = []
+    now = datetime.now(UTC)
 
         for row in rows:
             verification_status = parse_verification_status(
                 row.get("verification_status")
             )
-            if not is_platform_verified(verification_status, platform):
-                log_event(
-                    "Skipping non-verified item", level="warning", content_id=row["id"]
-                )
-                continue
+            continue
 
-            # Get platform-specific data for expiration check
-            platform_data = verification_status.get(platform, {})
-            if isinstance(platform_data, str):
-                try:
-                    platform_data = json.loads(platform_data)
-                except (json.JSONDecodeError, TypeError):
-                    platform_data = {}
+        # Get platform-specific data for expiration check
+        platform_data = verification_status.get(platform, {})
+        if isinstance(platform_data, str):
+            try:
+                platform_data = json.loads(platform_data)
+            except (json.JSONDecodeError, TypeError):
+                platform_data = {}
 
             expires_at_str = (
                 platform_data.get("expires_at")
@@ -108,57 +96,56 @@ async def _get_verified_content(platform: str) -> list:
                 else None
             )
 
-            # Check expiration
-            should_skip = False
-            if expires_at_str:
-                try:
-                    # Handle both 'Z' suffix and timezone-aware formats
-                    if isinstance(expires_at_str, str):
-                        if expires_at_str.endswith("Z"):
-                            expires_at = datetime.fromisoformat(
-                                expires_at_str.replace("Z", "+00:00")
-                            )
-                        else:
-                            expires_at = datetime.fromisoformat(expires_at_str)
-                    else:
-                        expires_at = expires_at_str
-
-                    metadata = row.get("metadata", {}) or {}
-                    if isinstance(metadata, str):
-                        try:
-                            metadata = json.loads(metadata)
-                        except (json.JSONDecodeError, TypeError):
-                            metadata = {}
-                    is_priority = metadata.get("priority", False)
-
-                    if now > expires_at and not is_priority:
-                        log_event(
-                            "Skipping expired item",
-                            level="warning",
-                            content_id=row["id"],
+        # Check expiration
+        should_skip = False
+        if expires_at_str:
+            try:
+                if isinstance(expires_at_str, str):
+                    if expires_at_str.endswith("Z"):
+                        expires_at = datetime.fromisoformat(
+                            expires_at_str.replace("Z", "+00:00")
                         )
-                        should_skip = True
-                except (ValueError, TypeError, AttributeError) as e:
+                    else:
+                        expires_at = datetime.fromisoformat(expires_at_str)
+                else:
+                    expires_at = expires_at_str
+
+                metadata = row.get("metadata", {}) or {}
+                if isinstance(metadata, str):
+                    try:
+                        metadata = json.loads(metadata)
+                    except (json.JSONDecodeError, TypeError):
+                        metadata = {}
+                is_priority = metadata.get("priority", False)
+
+                if now > expires_at and not is_priority:
                     log_event(
-                        "Malformed expires_at, skipping",
+                        "Skipping expired item",
                         level="warning",
                         content_id=row["id"],
-                        error=str(e),
                     )
                     should_skip = True
+            except (ValueError, TypeError, AttributeError) as e:
+                log_event(
+                    "Malformed expires_at, skipping",
+                    level="warning",
+                    content_id=row["id"],
+                    error=str(e),
+                )
+                should_skip = True
 
-            if not should_skip:
-                verified_items.append(row)
+        if not should_skip:
+            verified_items.append(row)
 
-        # Sort by verified_at descending (most recent first)
-        verified_items.sort(
-            key=lambda item: get_verified_at_timestamp(
-                parse_verification_status(item.get("verification_status")), platform
-            ),
-            reverse=True,
-        )
+    # Sort by verified_at descending (most recent first)
+    verified_items.sort(
+        key=lambda item: get_verified_at_timestamp(
+            parse_verification_status(item.get("verification_status")), platform
+        ),
+        reverse=True,
+    )
 
-        return verified_items
+    return verified_items
 
 
 async def _get_last_posted_at(platform: str) -> datetime | None:
@@ -171,18 +158,15 @@ async def _get_last_posted_at(platform: str) -> datetime | None:
     Returns:
         Most recent created_at from post_history, or None if never posted
     """
-    from src.autonomedia.core.database import get_pool
-
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            SELECT MAX(created_at) as last_posted FROM post_history 
-            WHERE platform = $1 AND status = 'published'
-        """,
-            platform,
-        )
-        return row["last_posted"] if row and row["last_posted"] else None
+    pool = get_pool()
+    row = pool.execute(
+        """
+        SELECT MAX(created_at) as last_posted FROM post_history
+        WHERE platform = ? AND status = 'published'
+    """,
+        (platform,),
+    ).fetchone()
+    return row["last_posted"] if row and row["last_posted"] else None
 
 
 async def posting_routine(dry_run: bool = False, max_items: int = 2):
@@ -199,7 +183,7 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
     from src.autonomedia.core.platform import get_supported_platforms
 
     platforms = get_supported_platforms()
-    
+
     if not platforms:
         log_event("No platforms are available for posting", level="warning")
         return
@@ -222,7 +206,7 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
                 platform=platform,
             )
             continue
-        
+
         # Check last posted time for second item logic
         last_posted = await _get_last_posted_at(platform=platform)
         now = datetime.now(UTC)
@@ -256,7 +240,7 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
         if len(items_to_post) > 0 and not dry_run:
             await _apply_randomized_delay()
 
-        pool = await get_pool()
+        pool = get_pool()
         for item in items_to_post:
             task_id = item["id"]
             prepared_content = item.get("prepared_content", {})
@@ -286,11 +270,11 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
                     platform=platform,
                 )
                 continue
-            
+
             try:
                 # Use unified platform API
                 from src.autonomedia.core.platform import post as unified_post
-                
+
                 # Prepare options for unified platform API
                 post_options = {
                     "platform": platform,
@@ -302,20 +286,21 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
                 result = await unified_post(content=content, options=post_options)
 
                 if result["status"] == "success":
-                    async with pool.acquire() as conn:
-                        await conn.execute(
-                            """
-                            INSERT INTO post_history (
-                                content_id, platform, status, published_url
-                            ) VALUES ($1, $2, 'published', $3)
-                            ON CONFLICT (content_id, platform)
-                            DO UPDATE
-                            SET status = 'published', published_url = $3, error_log = NULL
-                            """,
-                            task_id,
-                            platform,
-                            result.get("result", {}).get("url", ""),
-                        )
+                    url = result.get("result", {}).get("url", "")
+                    pool.execute(
+                        """
+                        INSERT INTO post_history (
+                            idea_id, platform, status, published_url
+                        ) VALUES (?, ?, 'published', ?)
+                        ON CONFLICT (idea_id, platform)
+                        DO UPDATE
+                        SET status = 'published',
+                            published_url = ?,
+                            error_log = NULL
+                        """,
+                        (task_id, platform, url, url),
+                    )
+                    pool.commit()
 
                     log_event(
                         f"Content posted successfully to {platform}",
@@ -324,28 +309,27 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
                         result=result,
                     )
                 else:
+                    error = result.get("error", "Unknown error")
                     log_event(
                         f"Failed to post content to {platform}",
                         level="error",
                         task_id=task_id,
                         platform=platform,
-                        error=result.get("error", "Unknown error"),
+                        error=error,
                     )
 
-                    async with pool.acquire() as conn:
-                        await conn.execute(
-                            """
-                            INSERT INTO post_history (
-                                content_id, platform, status, error_log
-                            ) VALUES ($1, $2, 'error', $3)
-                            ON CONFLICT (content_id, platform)
-                            DO UPDATE
-                            SET status = 'error', error_log = $3
-                            """,
-                            task_id,
-                            platform,
-                            result.get("error", "Unknown error"),
-                        )
+                    pool.execute(
+                        """
+                        INSERT INTO post_history (
+                            idea_id, platform, status, error_log
+                        ) VALUES (?, ?, 'error', ?)
+                        ON CONFLICT (idea_id, platform)
+                        DO UPDATE
+                        SET status = 'error', error_log = ?
+                        """,
+                        (task_id, platform, error, error),
+                    )
+                    pool.commit()
 
             except Exception as e:
                 log_event(
@@ -356,20 +340,18 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
                     error=str(e),
                 )
 
-                async with pool.acquire() as conn:
-                    await conn.execute(
-                        """
-                        INSERT INTO post_history (
-                            content_id, platform, status, error_log
-                        ) VALUES ($1, $2, 'error', $3)
-                        ON CONFLICT (content_id, platform)
-                        DO UPDATE
-                        SET status = 'error', error_log = $3
-                        """,
-                        task_id,
-                        platform,
-                        str(e),
-                    )
+                pool.execute(
+                    """
+                    INSERT INTO post_history (
+                        idea_id, platform, status, error_log
+                    ) VALUES (?, ?, 'error', ?)
+                    ON CONFLICT (idea_id, platform)
+                    DO UPDATE
+                    SET status = 'error', error_log = ?
+                    """,
+                    (task_id, platform, str(e), str(e)),
+                )
+                pool.commit()
 
 
 if __name__ == "__main__":
@@ -377,13 +359,7 @@ if __name__ == "__main__":
 
     dry_run = "--dry-run" in sys.argv
     max_items = 2
-
-    # Parse max_items from command line
-    for i, arg in enumerate(sys.argv):
-        if arg == "--max-items" and i + 1 < len(sys.argv):
-            try:
-                max_items = int(sys.argv[i + 1])
-            except ValueError:
-                pass
-    
+    for arg in sys.argv[1:]:
+        if arg.startswith("--max-items="):
+            max_items = int(arg.split("=", 1)[1])
     asyncio.run(posting_routine(dry_run=dry_run, max_items=max_items))

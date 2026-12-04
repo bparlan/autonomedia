@@ -24,13 +24,13 @@ from src.autonomedia.core.error_resolver import ErrorResolver
 PLATFORM_HANDLERS = {}
 
 
-async def is_platform_halted(platform):
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        status = await conn.fetchval(
-            "SELECT status FROM platform_health WHERE platform_name = $1", platform
-        )
-        return status == "halted"
+def is_platform_halted(platform):
+    pool = get_pool()
+    row = pool.execute(
+        "SELECT status FROM platform_health WHERE platform_name = ?", (platform,)
+    ).fetchone()
+    status = row["status"] if row else None
+    return status == "halted"
 
 
 async def execute_task(task):
@@ -42,14 +42,13 @@ async def execute_task(task):
     task_id = task_dict.get("id")
 
     # Halt check
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        platform_rec = await conn.fetchrow(
-            "SELECT is_paused FROM platforms WHERE name = $1", platform
-        )
-        if platform_rec and platform_rec["is_paused"]:
-            logger.info(f"Skipping {task_id}: Platform {platform} is PAUSED.")
-            return
+    pool = get_pool()
+    row = pool.execute(
+        "SELECT is_paused FROM platforms WHERE name = ?", (platform,)
+    ).fetchone()
+    if row and row["is_paused"]:
+        logger.info(f"Skipping {task_id}: Platform {platform} is PAUSED.")
+        return
 
     # Legacy Halt check
     if await is_platform_halted(platform):
@@ -74,7 +73,6 @@ async def worker(name, queue, stop_event):
             continue
         except asyncio.CancelledError:
             break
-            continue
 
         task_id = task.get("id")
         platform = task.get("platform", "mastodon")
@@ -95,16 +93,15 @@ async def worker(name, queue, stop_event):
         for attempt in range(MAX_RETRIES):
             try:
                 await execute_task(task)
-
                 duration = (datetime.now() - start_time).total_seconds()
-                await log_post_event(task_id, platform, "success", duration=duration)
+                log_post_event(task_id, platform, "success", duration=duration)
 
                 # Mark as 'posted' in DB
-                pool = await get_pool()
-                async with pool.acquire() as conn:
-                    await conn.execute(
-                        "UPDATE content SET status = 'posted' WHERE id = $1", task_id
-                    )
+                pool = get_pool()
+                pool.execute(
+                    "UPDATE ideas SET status = 'posted' WHERE id = ?", (task_id,)
+                )
+                pool.commit()
 
                 logger.info(
                     json.dumps(
@@ -157,38 +154,39 @@ async def worker(name, queue, stop_event):
                 if attempt < MAX_RETRIES - 1:
                     await asyncio.sleep(2**attempt)  # Exponential backoff
                 else:
-                    duration = (datetime.now() - start_time).total_seconds()
-                    await log_post_event(
+                    log_post_event(
                         task_id,
                         platform,
                         "failed",
-                        error_log=last_error,
-                        duration=duration,
+                        error_log=str(e),
                     )
 
                     # Mark as 'failed' in DB
-                    pool = await get_pool()
-                    async with pool.acquire() as conn:
-                        await conn.execute(
-                            "UPDATE content SET status = 'failed', error_log = $1 WHERE id = $2",
-                            last_error,
-                            task_id,
+                    pool = get_pool()
+                    pool.execute(
+                        "UPDATE ideas SET status = 'failed', error_log = ? "
+                        "WHERE id = ?",
+                        (last_error, task_id),
+                    )
+                    pool.execute(
+                        "UPDATE platform_health SET failure_count = failure_count + 1 "
+                        "WHERE platform_name = ?",
+                        (platform,),
+                    )
+                    pool.commit()
+                    res = pool.execute(
+                        "SELECT failure_count FROM platform_health "
+                        "WHERE platform_name = ?",
+                        (platform,),
+                    ).fetchone()
+                    if res and res["failure_count"] >= 3:
+                        pool.execute(
+                            "UPDATE platform_health SET status = 'halted' "
+                            "WHERE platform_name = ?",
+                            (platform,),
                         )
-                        await conn.execute(
-                            "UPDATE platforms SET failure_count = failure_count + 1 WHERE name = $1",
-                            platform,
-                        )
-                        # Check circuit breaker
-                        res = await conn.fetchval(
-                            "SELECT failure_count FROM platforms WHERE name = $1",
-                            platform,
-                        )
-                        if res and res >= 3:
-                            await conn.execute(
-                                "UPDATE platforms SET is_paused = TRUE WHERE name = $1",
-                                platform,
-                            )
-                            logger.error(f"Circuit breaker triggered for {platform}")
+                        pool.commit()
+                        logger.error(f"Circuit breaker triggered for {platform}")
 
                     logger.error(
                         json.dumps(
@@ -219,26 +217,24 @@ async def poller(queue, stop_event):
     logger.info("Poller started")
     while not stop_event.is_set():
         try:
-            pool = await get_pool()
-            async with pool.acquire() as conn:
-                task = await conn.fetchrow("""
-                    UPDATE content 
-                    SET status = 'posting',
-                        attempt_count = attempt_count + 1,
-                        last_attempt_at = CURRENT_TIMESTAMP
-                    WHERE id = (
-                        SELECT id FROM content 
-                        WHERE status = 'ready_to_post' 
-                        ORDER BY created_at ASC 
-                        FOR UPDATE SKIP LOCKED 
-                        LIMIT 1
-                    )
-                    RETURNING *
-                """)
+            pool = get_pool()
+            row = pool.execute("""
+                UPDATE ideas
+                SET status = 'posting',
+                    attempt_count = attempt_count + 1,
+                    last_attempt_at = CURRENT_TIMESTAMP
+                WHERE id = (
+                    SELECT id FROM ideas
+                    WHERE status = 'ready_to_post'
+                    ORDER BY created_at ASC
+                    LIMIT 1
+                )
+                RETURNING *
+            """).fetchone()
 
-                if task:
-                    logger.info(f"Poller found task: {task['id']}")
-                    queue.put_nowait(task)
+            if row:
+                logger.info(f"Poller found task: {row['id']}")
+                queue.put_nowait(dict(row))
 
         except Exception as e:
             logger.error(f"Poller error: {e}")
@@ -250,29 +246,21 @@ async def main():
     queue = asyncio.Queue()
     stop_event = asyncio.Event()
 
-    # Signal handling
     loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
+    for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop_event.set)
 
-    # Start poller and worker
     poller_task = asyncio.create_task(poller(queue, stop_event))
-    worker_task = asyncio.create_task(worker("1", queue, stop_event))
+    workers = [
+        asyncio.create_task(worker(f"w-{i}", queue, stop_event)) for i in range(2)
+    ]
 
-    # Wait for stop event
-    await stop_event.wait()
-
-    # Graceful shutdown
-    logger.info("Shutdown signaled, cleaning up...")
-
-    # Cancel tasks
-    poller_task.cancel()
-    worker_task.cancel()
-
-    # Wait for cancellation
-    await asyncio.gather(poller_task, worker_task, return_exceptions=True)
-
-    logger.info("Worker system successfully shut down")
+    try:
+        await stop_event.wait()
+    finally:
+        stop_event.set()
+        await asyncio.gather(poller_task, *workers, return_exceptions=True)
+        logger.info("Worker system successfully shut down")
 
 
 if __name__ == "__main__":
