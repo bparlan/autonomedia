@@ -40,4 +40,22 @@ CREATE TABLE IF NOT EXISTS platform_health (
     last_check TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     failure_count INTEGER DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS platforms (
+    name TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL DEFAULT '',
+    is_paused INTEGER NOT NULL DEFAULT 0,
+    last_checked TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS posting_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    idea_id TEXT,
+    platform TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    screenshot_path TEXT,
+    error_log TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
 """

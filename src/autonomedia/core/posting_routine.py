@@ -60,7 +60,7 @@ async def _get_verified_content(platform: str) -> list:
     )
 
     pool = get_pool()
-    rows = pool.execute("SELECT * FROM ideas WHERE status = 'ready_to_post'").fetchall()
+    rows = pool.execute(f"SELECT * FROM ideas WHERE status = {READY_TO_POST!r}").fetchall()
 
     verified_items = []
     now = datetime.now(UTC)
@@ -153,7 +153,7 @@ async def _get_last_posted_at(platform: str) -> datetime | None:
     row = pool.execute(
         """
         SELECT MAX(created_at) as last_posted FROM post_history
-        WHERE platform = ? AND status = 'published'
+        WHERE platform = ? AND status = {PUBLISHED!r}
     """,
         (platform,),
     ).fetchone()
@@ -284,10 +284,10 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
                         """
                         INSERT INTO post_history (
                             idea_id, platform, status, published_url
-                        ) VALUES (?, ?, 'published', ?)
+                        ) VALUES (?, ?, {PUBLISHED!r}, ?)
                         ON CONFLICT (idea_id, platform)
                         DO UPDATE
-                        SET status = 'published',
+                        SET status = {PUBLISHED!r},
                             published_url = ?,
                             error_log = NULL
                         """,

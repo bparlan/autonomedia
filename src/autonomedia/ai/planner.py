@@ -17,7 +17,7 @@ async def process_rewrites():
     logger.info("Starting batch AI rewrite process...")
 
     pool = get_pool()
-    items = pool.execute("SELECT * FROM ideas WHERE status = 'rewriting'").fetchall()
+    items = pool.execute(f"SELECT * FROM ideas WHERE status = {REWRITING!r}").fetchall()
 
     if not items:
         logger.info("No items in 'rewriting' status found.")
@@ -84,7 +84,7 @@ async def process_rewrites():
             pool.execute(
                 """
                 UPDATE ideas
-                SET status = 'prepared', prepared_content = ?
+                SET status = {PREPARED!r}, prepared_content = ?
                 WHERE id = ?
             """,
                 (json.dumps(prepared_data), item["id"]),
@@ -98,7 +98,7 @@ async def process_rewrites():
             pool.execute(
                 """
                 UPDATE ideas
-                SET status = 'failed', error_log = ?
+                SET status = {FAILED!r}, error_log = ?
                 WHERE id = ?
             """,
                 (str(e), item["id"]),

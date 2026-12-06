@@ -4,13 +4,14 @@ import json
 import structlog
 
 from src.autonomedia.core.database import get_pool
+from src.autonomedia.core.status import FAILED, PUBLISHED, READY_TO_POST
 from src.autonomedia.platforms.mastodon.task_handler import MastodonHandler
 
 # Structured JSON logging
 structlog.configure(processors=[structlog.processors.JSONRenderer()])
 logger = structlog.get_logger()
 
-READY_QUERY = "SELECT * FROM ideas WHERE status = 'ready_to_post'"
+READY_QUERY = f"SELECT * FROM ideas WHERE status = {READY_TO_POST!r}"
 
 
 class PostingWorker:
@@ -79,12 +80,10 @@ class PostingWorker:
                                 """
                                 INSERT INTO post_history (
                                     idea_id, platform, status, published_url
-                                ) VALUES (?, ?, 'published', ?)
+                                ) VALUES (?, ?, {PUBLISHED!r}, ?)
                                 ON CONFLICT (idea_id, platform)
                                 DO UPDATE
-                                SET status = 'published',
-                                    published_url = ?,
-                                    error_log = NULL
+                                SET status = {PUBLISHED!r},
                                 """,
                                 (task_id, platform, url, url),
                             )
@@ -112,9 +111,9 @@ class PostingWorker:
                             """
                             INSERT INTO post_history (
                                 idea_id, platform, status, error_log
-                            ) VALUES (?, ?, 'failed', ?)
+                            ) VALUES (?, ?, {FAILED!r}, ?)
                             ON CONFLICT (idea_id, platform)
-                            DO UPDATE SET status = 'failed', error_log = ?
+                            DO UPDATE SET status = {FAILED!r}, error_log = ?
                             """,
                             (task_id, platform, str(e), str(e)),
                         )
@@ -122,7 +121,7 @@ class PostingWorker:
                         raise e
 
                 pool.execute(
-                    "UPDATE ideas SET status = 'published' WHERE id = ?",
+                    f"UPDATE ideas SET status = {PUBLISHED!r} WHERE id = ?",
                     (task_id,),
                 )
                 pool.commit()
@@ -130,7 +129,7 @@ class PostingWorker:
             except Exception as e:
                 logger.error("posting_failed", task_id=task_id, error=str(e))
                 pool.execute(
-                    "UPDATE ideas SET status = 'failed', error_log = ? WHERE id = ?",
+                    f"UPDATE ideas SET status = {FAILED!r}, error_log = ? WHERE id = ?",
                     (str(e), task_id),
                 )
                 pool.commit()

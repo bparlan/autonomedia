@@ -102,7 +102,7 @@ async def worker(name, queue, stop_event):
                 # Mark as 'posted' in DB
                 pool = get_pool()
                 pool.execute(
-                    "UPDATE ideas SET status = 'posted' WHERE id = ?", (task_id,)
+                    f"UPDATE ideas SET status = {POSTED!r} WHERE id = ?", (task_id,)
                 )
                 pool.commit()
 
@@ -169,7 +169,7 @@ async def worker(name, queue, stop_event):
                     # Mark as 'failed' in DB
                     pool = get_pool()
                     pool.execute(
-                        "UPDATE ideas SET status = 'failed', error_log = ? "
+                        f"UPDATE ideas SET status = {FAILED!r}, error_log = ? "
                         "WHERE id = ?",
                         (last_error, task_id),
                     )
@@ -230,7 +230,7 @@ async def poller(queue, stop_event):
                     last_attempt_at = CURRENT_TIMESTAMP
                 WHERE id = (
                     SELECT id FROM ideas
-                    WHERE status = 'ready_to_post'
+                    WHERE status = {READY_TO_POST!r}
                     ORDER BY created_at ASC
                     LIMIT 1
                 )

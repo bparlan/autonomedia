@@ -13,15 +13,14 @@ from src.autonomedia.ai.rewriting.context import RewriteContext
 from src.autonomedia.ai.rewriting.gemini import GeminiProvider
 from src.autonomedia.content.transforms.entity_normalizer import EntityNormalizer
 from src.autonomedia.core.database import get_pool, record_post
+from src.autonomedia.core.status import APPROVED, PREPARED
 
 # Structured JSON logging as per Autonomedia guidelines
 structlog.configure(processors=[structlog.processors.JSONRenderer()])
 logger = structlog.get_logger()
 
 
-APPROVE_QUERY = (
-    "SELECT id, topic, base_content, platforms FROM ideas WHERE status = 'approved'"
-)
+APPROVE_QUERY = f"SELECT id, topic, base_content, platforms FROM ideas WHERE status = {APPROVED!r}"
 
 
 class PostingSecretary:
@@ -57,10 +56,7 @@ class PostingSecretary:
                     ModerationAdapter.validate(platform, normalized)
 
                     pool.execute(
-                        """
-                        UPDATE ideas SET status = 'prepared'
-                        WHERE id = ? AND status = 'approved'
-                        """,
+                        f"UPDATE ideas SET status = {PREPARED!r} WHERE id = ? AND status = {APPROVED!r}",
                         (idea_id,),
                     )
                     pool.commit()

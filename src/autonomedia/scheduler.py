@@ -7,9 +7,9 @@ from typing import Any
 
 from src.autonomedia.ai.rewrites import rewrite_for_platform
 from src.autonomedia.core.database import (
-    get_ready_ideas,
-    mark_posted,
-    update_idea_status,
+    async_get_ready_ideas as get_ready_ideas,
+    async_mark_posted as mark_posted,
+    async_update_idea_status as update_idea_status,
 )
 from src.autonomedia.platforms.linkedin.task_handler import (
     LinkedInHandler as LinkedInHandlerOriginal,

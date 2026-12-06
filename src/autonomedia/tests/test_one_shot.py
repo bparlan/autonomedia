@@ -6,9 +6,9 @@ import pytest
 
 from src.autonomedia.ai.rewrites import rewrite_for_platform
 from src.autonomedia.core.database import (
-    init_db,
-    set_verification,
-    store_idea,
+    async_init_db as init_db,
+    async_set_verification as set_verification,
+    async_store_idea as store_idea,
 )
 from src.autonomedia.handlers.linkedin import LinkedInHandler
 from src.autonomedia.handlers.mastodon import MastodonHandler
