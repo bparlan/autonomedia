@@ -3,11 +3,147 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Autonomedia</title>
-    <link rel="stylesheet" href="/static/style.css">
+    <title>Autonomedia Control Dashboard</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --surface: #1e293b;
+            --border: #334155;
+            --fg: #f8fafc;
+            --muted: #94a3b8;
+            --accent: #38bdf8;
+            --success: #22c55e;
+            --error: #ef4444;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg);
+            color: var(--fg);
+            margin: 0;
+            padding: 2rem;
+        }
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 1rem;
+            margin-bottom: 2rem;
+        }
+        h1 { margin: 0; font-size: 1.5rem; color: var(--accent); }
+        .card {
+            background-color: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+        h2 { margin-top: 0; font-size: 1.1rem; color: var(--muted); border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 1rem;
+        }
+        .status-badge {
+            padding: 0.5rem 1rem;
+            border-radius: 6px;
+            font-weight: bold;
+            text-align: center;
+            background-color: var(--border);
+            font-size: 0.9rem;
+        }
+        .healthy { background-color: rgba(34, 197, 94, 0.2); color: var(--success); border: 1px solid var(--success); }
+        .unhealthy { background-color: rgba(239, 68, 68, 0.2); color: var(--error); border: 1px solid var(--error); }
+        .form-group {
+            margin-bottom: 1rem;
+        }
+        label { display: block; margin-bottom: 0.5rem; font-size: 0.9rem; color: var(--muted); }
+        input[type="text"], textarea {
+            width: 100%;
+            padding: 0.75rem;
+            background-color: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--fg);
+            box-sizing: border-box;
+            font-family: inherit;
+        }
+        button {
+            background-color: var(--accent);
+            color: var(--bg);
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        button:hover { opacity: 0.9; }
+        pre {
+            background-color: var(--bg);
+            padding: 1rem;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            overflow-x: auto;
+            font-size: 0.85rem;
+        }
+    </style>
 </head>
 <body>
-    <div id="root"></div>
+    <div class="container">
+        <header>
+            <h1>Autonomedia Control Dashboard</h1>
+            <div id="connection-status" class="status-badge healthy">Connected</div>
+        </header>
+
+        <div class="card">
+            <h2>System Health (/api/health)</h2>
+            <div id="health-grid" class="grid">
+                <div class="status-badge">Loading...</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Create Idea (/api/ideas)</h2>
+            <div class="form-group">
+                <label for="topic-input">Topic</label>
+                <input type="text" id="topic-input" placeholder="e.g. Launch announcement">
+            </div>
+            <div class="form-group">
+                <label for="content-input">Content</label>
+                <textarea id="content-input" rows="4" placeholder="Base content to rewrite per platform"></textarea>
+            </div>
+            <div class="form-group">
+                <label for="create-platforms-input">Target Platforms (comma-separated)</label>
+                <input type="text" id="create-platforms-input" placeholder="linkedin, mastodon, x">
+            </div>
+            <button id="create-btn">Create Idea</button>
+            <div style="margin-top: 1rem;">
+                <label>Create Output</label>
+                <pre id="create-output-pre">Ready.</pre>
+            </div>
+        </div>
+        <div class="card">
+            <h2>Preview Rewrites (Dry Run) (/api/post/{idea_id})</h2>
+            <div class="form-group">
+                <label for="idea-id-input">Idea ID</label>
+                <input type="text" id="idea-id-input" placeholder="e.g. test-idea-123 or UUID">
+            </div>
+            <div class="form-group">
+                <label>Target Platforms (comma-separated or leave blank for all)</label>
+                <input type="text" id="platforms-input" placeholder="linkedin, mastodon, x">
+            </div>
+            <button id="trigger-btn">Preview Rewrites (Dry Run)</button>
+            <div style="margin-top: 1rem;">
+                <label>Preview Output (dry-run, nothing posted online)</label>
+                <pre id="output-pre">Ready.</pre>
+            </div>
+        </div>
+    </div>
+
     <script src="/static/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Autonomedia Core Architecture",
+    "quality_profile": "showcase",
+    "output": "autonomedia-architecture.html",
+    "views": [
+      {
+        "id": "primary-path",
+        "label": "Primary posting path",
+        "focus": ["frontend", "api", "db", "platforms"],
+        "note": "From dashboard to AI rewrite and then post execution"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "frontend",
+      "type": "frontend",
+      "label": "Frontend & Dashboard",
+      "sublabel": "HTML/JS",
+      "pos": [40, 300],
+      "size": [130, 50]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "FastAPI Web App",
+      "sublabel": "POST /api/post",
+      "pos": [220, 300],
+      "size": [130, 50]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "SQLite Database",
+      "sublabel": "Ideas & Posts",
+      "pos": [400, 300],
+      "size": [130, 50]
+    },
+    {
+      "id": "platforms",
+      "type": "external",
+      "label": "Social Platforms",
+      "sublabel": "Mastodon, LinkedIn, X",
+      "pos": [40, 100],
+      "size": [130, 50]
+    },
+    {
+      "id": "api_to_platforms",
+      "type": "backend",
+      "label": "Platform Abstraction",
+      "sublabel": "Unified post() + Browser",
+      "pos": [220, 100],
+      "size": [130, 50]
+    },
+    {
+      "id": "ai",
+      "type": "backend",
+      "label": "AI Rewrites",
+      "sublabel": "Platform adaptation",
+      "pos": [400, 100],
+      "size": [140, 50]
+    }
+  ],
+  "boundaries": [],
+  "connections": [
+    {
+      "id": "dashboard-to-api",
+      "from": "frontend",
+      "to": "api"
+    },
+    {
+      "id": "api-to-db",
+      "from": "api",
+      "to": "db"
+    },
+    {
+      "id": "api-to-platforms",
+      "from": "api",
+      "to": "platforms"
+    },
+    {
+      "id": "api-to-ai",
+      "from": "api",
+      "to": "ai"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Entry Point",
+      "items": ["Dashboard UI at http://localhost:8000"]
+    },
+    {
+      "dot": "emerald",
+      "title": "Processing",
+      "items": ["AI rewrite + platform adaptation", "Async posting"]
+    },
+    {
+      "dot": "rose",
+      "title": "Output",
+      "items": ["Post recorded in SQLite post_history"]
+    }
+  ]
+}

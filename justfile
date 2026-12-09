@@ -11,6 +11,7 @@ help:
 	@echo "  just post-one-shot ID "PLATFORMS"    # Post idea once to platforms"
 	@echo "  just run-scheduler   # Start the background scheduler (runs forever)"
 	@echo "  just test-one-shot  # Run integration tests"
+	@echo "  just serve          # Start the web server and dashboard"
 
 init-db:
 	@uv run python -c "from src.autonomedia.core.database import init_db; init_db()"
@@ -30,6 +31,8 @@ run-scheduler:
 test-one-shot:
 	@uv run pytest src/autonomedia/tests/test_one_shot.py -v
 
+serve:
+	@uv run python -m src.autonomedia.web.main
 # Scope compliance gate: ensure modified files are within declared scope
 graph-scope-check scope:
 	@if [ -z "{{scope}}" ]; then echo 'Usage: just graph-scope-check file1.py,src/dir/'; exit 1; fi
