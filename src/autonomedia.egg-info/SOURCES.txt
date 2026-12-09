@@ -36,6 +36,8 @@ src/autonomedia/apps/worker/posting_executor.py
 src/autonomedia/browser/__init__.py
 src/autonomedia/browser/provider.py
 src/autonomedia/checks/healthcheck.py
+src/autonomedia/cli/__main__.py
+src/autonomedia/cli/main.py
 src/autonomedia/content/__init__.py
 src/autonomedia/content/ingestion/__init__.py
 src/autonomedia/content/scheduling/__init__.py
@@ -49,6 +51,7 @@ src/autonomedia/core/platform.py
 src/autonomedia/core/poller.py
 src/autonomedia/core/posting_routine.py
 src/autonomedia/core/security.py
+src/autonomedia/core/status.py
 src/autonomedia/core/worker.py
 src/autonomedia/core/analytics/__init__.py
 src/autonomedia/core/config/__init__.py
@@ -72,7 +75,6 @@ src/autonomedia/platforms/__init__.py
 src/autonomedia/platforms/bluesky/__init__.py
 src/autonomedia/platforms/facebook_pages/__init__.py
 src/autonomedia/platforms/linkedin/__init__.py
-src/autonomedia/platforms/linkedin/handler.py
 src/autonomedia/platforms/linkedin/task_handler.py
 src/autonomedia/platforms/mastodon/__init__.py
 src/autonomedia/platforms/mastodon/selectors.py
@@ -82,6 +84,9 @@ src/autonomedia/platforms/x/__init__.py
 src/autonomedia/platforms/x/task_handler.py
 src/autonomedia/salvage/__init__.py
 src/autonomedia/tests/test_one_shot.py
+src/autonomedia/web/app.py
+src/autonomedia/web/main.py
+src/autonomedia/web/routers/health.py
 src/web/app.py
 tests/test_ai_analysis.py
 tests/test_determinism_debug.py

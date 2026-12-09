@@ -8,6 +8,9 @@ Provides commands for:
 """
 
 import argparse
+import asyncio
+import sys
+
 from src.autonomedia.core.database import init_db
 from src.autonomedia.scheduler import process_ready_ideas
 

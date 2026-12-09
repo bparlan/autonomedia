@@ -5,9 +5,9 @@ Summary: Autonomous publishing runtime
 Requires-Python: >=3.12
 Requires-Dist: aiofiles>=25.1.0
 Requires-Dist: apscheduler>=3.11.2
-Requires-Dist: fastapi>=0.136.1
-Requires-Dist: google-genai>=1.0.0
-Requires-Dist: jinja2>=3.1.6
+Requires-Dist: fastapi>=0.111.0
+Requires-Dist: python-multipart>=0.0.20
+Requires-Dist: uvicorn>=0.47.0
 Requires-Dist: openai>=2.38.0
 Requires-Dist: pandas>=3.0.3
 Requires-Dist: playwright>=1.60.0
