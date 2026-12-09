@@ -9,6 +9,7 @@ from pathlib import Path
 from src.autonomedia.core.database import get_pool
 from src.autonomedia.core.error_resolver import ErrorResolver
 from src.autonomedia.core.logger import log_post_event
+from src.autonomedia.core.status import FAILED, HALTED, POSTED
 
 error_resolver = ErrorResolver()
 
@@ -33,7 +34,7 @@ def is_platform_halted(platform):
         "SELECT status FROM platform_health WHERE platform_name = ?", (platform,)
     ).fetchone()
     status = row["status"] if row else None
-    return status == "halted"
+    return status == HALTED
 
 
 async def execute_task(task):
@@ -97,7 +98,7 @@ async def worker(name, queue, stop_event):
             try:
                 await execute_task(task)
                 duration = (datetime.now() - start_time).total_seconds()
-                log_post_event(task_id, platform, "success", duration=duration)
+                log_post_event(task_id, platform, POSTED, duration=duration)
 
                 # Mark as 'posted' in DB
                 pool = get_pool()
@@ -186,9 +187,8 @@ async def worker(name, queue, stop_event):
                     ).fetchone()
                     if res and res["failure_count"] >= 3:
                         pool.execute(
-                            "UPDATE platform_health SET status = 'halted' "
-                            "WHERE platform_name = ?",
-                            (platform,),
+                            f"UPDATE platform_health SET status = {HALTED!r} "
+                            "WHERE platform_name = ?"
                         )
                         pool.commit()
                         logger.error(f"Circuit breaker triggered for {platform}")

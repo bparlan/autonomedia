@@ -77,6 +77,7 @@ def init_db() -> sqlite3.Connection:
     with _db_lock:
         conn = get_pool()
         conn.executescript(INIT_SCHEMA)
+        _migrate_schema(conn)
         conn.commit()
         return conn
 
@@ -96,8 +97,9 @@ def store_idea(
             INSERT INTO ideas (
                 id, topic, base_content, platforms, cooldown_hours, type, status
             )
-            VALUES (?, ?, ?, ?, ?, 'idea', {PENDING_REWRITE})
+            VALUES (?, ?, ?, ?, ?, 'idea', {PENDING_REWRITE!r})
             """,
+            (idea_id, topic, base_content, json.dumps(platforms), cooldown_hours),
         )
         conn.commit()
     return idea_id
@@ -263,3 +265,18 @@ async_get_ready_ideas = _to_async(get_ready_ideas)
 async_record_post = _to_async(record_post)
 async_mark_posted = _to_async(mark_posted)
 async_init_db = _to_async(init_db)
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Add new columns to existing tables if they don't exist yet."""
+    columns = {
+        "ideas": [
+            "attempt_count INTEGER DEFAULT 0",
+            "last_attempt_at TIMESTAMP",
+            "execution_duration REAL",
+        ],
+    }
+    for table, cols in columns.items():
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for col_def in cols:
+            col_name = col_def.split()[0]
+            if col_name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_def}")

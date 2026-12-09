@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 # Import the health status integration function
-from autonomedia.checks.healthcheck import _get_status_data
+from src.autonomedia.checks.healthcheck import _get_status_data
 
 # Create FastAPI app instance for the API endpoint
 app = FastAPI(
@@ -19,7 +19,6 @@ app = FastAPI(
     description="Infrastructure health monitoring endpoint for dashboard",
     version="1.0.0"
 )
-
 
 @app.get("/api/health")
 async def get_health_status() -> JSONResponse:
@@ -54,5 +53,4 @@ async def get_health_status() -> JSONResponse:
             },
             media_type="application/json"
         )
-
 

@@ -6,6 +6,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from src.autonomedia.core.database import get_pool
+from src.autonomedia.core.status import FAILED, PUBLISHED, READY_TO_POST
 
 logger = logging.getLogger("posting_routine")
 
@@ -13,6 +14,7 @@ logger = logging.getLogger("posting_routine")
 DEFAULT_TTL_HOURS = 12
 # Priority TTL override (24 hours)
 PRIORITY_TTL_HOURS = 24
+
 # Randomized delay range in minutes
 MIN_DELAY_MINUTES = 2
 MAX_DELAY_MINUTES = 10
@@ -60,7 +62,9 @@ async def _get_verified_content(platform: str) -> list:
     )
 
     pool = get_pool()
-    rows = pool.execute(f"SELECT * FROM ideas WHERE status = {READY_TO_POST!r}").fetchall()
+    rows = pool.execute(
+        f"SELECT * FROM ideas WHERE status = {READY_TO_POST!r}"
+    ).fetchall()
 
     verified_items = []
     now = datetime.now(UTC)
@@ -278,10 +282,10 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
                 # Call unified platform API
                 result = await unified_post(content=content, options=post_options)
 
-                if result["status"] == "success":
+                if result["status"] == PUBLISHED:
                     url = result.get("result", {}).get("url", "")
                     pool.execute(
-                        """
+                        f"""
                         INSERT INTO post_history (
                             idea_id, platform, status, published_url
                         ) VALUES (?, ?, {PUBLISHED!r}, ?)
@@ -312,13 +316,13 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
                     )
 
                     pool.execute(
-                        """
+                        f"""
                         INSERT INTO post_history (
                             idea_id, platform, status, error_log
-                        ) VALUES (?, ?, 'error', ?)
+                        ) VALUES (?, ?, {FAILED!r}, ?)
                         ON CONFLICT (idea_id, platform)
                         DO UPDATE
-                        SET status = 'error', error_log = ?
+                        SET status = {FAILED!r}, error_log = ?
                         """,
                         (task_id, platform, error, error),
                     )
@@ -334,18 +338,17 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
                 )
 
                 pool.execute(
-                    """
+                    f"""
                     INSERT INTO post_history (
                         idea_id, platform, status, error_log
-                    ) VALUES (?, ?, 'error', ?)
+                    ) VALUES (?, ?, {FAILED!r}, ?)
                     ON CONFLICT (idea_id, platform)
                     DO UPDATE
-                    SET status = 'error', error_log = ?
+                    SET status = {FAILED!r}, error_log = ?
                     """,
                     (task_id, platform, str(e), str(e)),
                 )
                 pool.commit()
-
 
 if __name__ == "__main__":
     import sys

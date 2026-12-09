@@ -5,13 +5,14 @@ from src.autonomedia.ai.rewriting.context import RewriteContext
 from src.autonomedia.ai.rewriting.gemini import GeminiProvider
 from src.autonomedia.content.transforms.entity_normalizer import EntityNormalizer
 from src.autonomedia.core.database import get_pool
+from src.autonomedia.core.status import REWRITING
 
 logger = logging.getLogger("ai_planner")
 
 
 async def process_rewrites():
     """
-    Background worker that processes all items with status 'rewriting'.
+    Background worker that processes all items with status REWRITING.
     This is intended to be called when the batch generation is triggered.
     """
     logger.info("Starting batch AI rewrite process...")
@@ -20,7 +21,7 @@ async def process_rewrites():
     items = pool.execute(f"SELECT * FROM ideas WHERE status = {REWRITING!r}").fetchall()
 
     if not items:
-        logger.info("No items in 'rewriting' status found.")
+        logger.info("No items in REWRITING status found.")
         return
 
     provider = GeminiProvider()

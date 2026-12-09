@@ -51,7 +51,7 @@ class PostingWorker:
                         "WHERE idea_id = ? AND platform = ?",
                         (task_id, platform),
                     ).fetchone()
-                    if history and history["status"] == "published":
+                    if history and history["status"] == PUBLISHED:
                         logger.info(
                             "skip_duplicate",
                             task_id=task_id,

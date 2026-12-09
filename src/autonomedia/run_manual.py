@@ -11,9 +11,9 @@ from src.autonomedia.core.database import (
     store_idea,
     update_idea_status,
 )
-from src.autonomedia.handlers.linkedin import LinkedInHandler
-from src.autonomedia.handlers.mastodon import MastodonHandler
-from src.autonomedia.handlers.x import XHandler
+from src.autonomedia.platforms.linkedin.task_handler import LinkedInHandler
+from src.autonomedia.platforms.mastodon.task_handler import MastodonHandler
+from src.autonomedia.platforms.x.task_handler import XHandler
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("autonomedia.manual")
