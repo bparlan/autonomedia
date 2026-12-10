@@ -38,6 +38,7 @@ serve:
 test-e2e:
 	@uv run playwright install chromium
 	@uv run python -m pytest tests/e2e/use_cases -v
+# Scope compliance gate: ensure modified files are within declared scope
 graph-scope-check scope:
 	@if [ -z "{{scope}}" ]; then echo 'Usage: just graph-scope-check file1.py,src/dir/'; exit 1; fi
 	@python3 ~/devcode/aef/agent/skills/graph-context/bin/verify-scope.py --scope="{{scope}}" --graph-path=.omp/graph/autonomedia.lbug --graph
