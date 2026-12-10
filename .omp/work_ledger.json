@@ -1,6 +1,6 @@
 {
-  "spec_id": "SPEC-SOLO-DEV-AGENTIC-INFRASTRUCTURE",
-  "total_increments": 2,
+  "spec_id": "SPEC-AUTONOMEDIA-MVP-V1",
+  "total_increments": 8,
   "increments": [
     {
       "id": "INC-01",
@@ -23,6 +23,66 @@
         "pyproject.toml"
       ],
       "test_command": "uv sync && uv run mutmut --version"
+    },
+    {
+      "id": "INC-03",
+      "title": "DB migration: duration + status fields on ideas table",
+      "status": "PENDING",
+      "allowlist": [
+        "src/autonomedia/core/database.py",
+        "scripts/db/migration_001.py"
+      ],
+      "test_command": "just test-file tests/unit/test_database_migration.py"
+    },
+    {
+      "id": "INC-04",
+      "title": "API: POST /api/ideas + GET by status",
+      "status": "PENDING",
+      "allowlist": [
+        "src/autonomedia/web/routers/ideas.py",
+        "tests/unit/test_ideas_api.py"
+      ],
+      "test_command": "just test-file tests/unit/test_ideas_api.py"
+    },
+    {
+      "id": "INC-05",
+      "title": "Scheduler: skip rewrite, post base_content",
+      "status": "PENDING",
+      "allowlist": [
+        "src/autonomedia/scheduler.py",
+        "tests/unit/test_scheduler_post.py"
+      ],
+      "test_command": "just test-file tests/unit/test_scheduler_post.py"
+    },
+    {
+      "id": "INC-06",
+      "title": "Frontend: left menubar (Ideas, Platforms, Scheduler)",
+      "status": "PENDING",
+      "allowlist": [
+        "frontend/public/index.html",
+        "frontend/static/app.js"
+      ],
+      "test_command": "just test-e2e"
+    },
+    {
+      "id": "INC-07",
+      "title": "Scheduler: is_paused + cooldown via last_posted_at",
+      "status": "PENDING",
+      "allowlist": [
+        "src/autonomedia/scheduler.py",
+        "tests/unit/test_scheduler_pause.py"
+      ],
+      "test_command": "just test-file tests/unit/test_scheduler_pause.py"
+    },
+    {
+      "id": "INC-08",
+      "title": "Observability: standardized logging + health metrics",
+      "status": "PENDING",
+      "allowlist": [
+        "src/autonomedia/core/logging.py",
+        "tests/unit/test_logging.py"
+      ],
+      "test_command": "just test-file tests/unit/test_logging.py"
     }
   ]
 }
