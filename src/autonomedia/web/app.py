@@ -1,6 +1,9 @@
 # src/autonomedia/web/app.py
 
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from .routers import health, ideas, posting
@@ -15,7 +18,10 @@ app.include_router(health.router, prefix="/api")
 app.include_router(ideas.router, prefix="/api")
 app.include_router(posting.router, prefix="/api")
 app.mount("/static", StaticFiles(directory="frontend/static"), name="static")
-@app.get("/")
+
+
+@app.get("/", response_class=HTMLResponse)
 async def read_root():
-    return {"message": "Welcome to Autonomedia API"}
+    index = Path("frontend/public/index.html")
+    return index.read_text(encoding="utf-8")
 

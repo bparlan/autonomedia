@@ -96,18 +96,18 @@
     <div class="container">
         <header>
             <h1>Autonomedia Control Dashboard</h1>
-            <div id="connection-status" class="status-badge healthy">Connected</div>
+            <div id="connection-status" class="status-badge healthy" role="status" aria-label="Connection status">Connected</div>
         </header>
 
         <div class="card">
-            <h2>System Health (/api/health)</h2>
-            <div id="health-grid" class="grid">
+            <h2 id="health-card-title">System Health (/api/health)</h2>
+            <div id="health-grid" class="grid" role="region" aria-label="System health component status">
                 <div class="status-badge">Loading...</div>
             </div>
         </div>
 
-        <div class="card">
-            <h2>Create Idea (/api/ideas)</h2>
+        <div class="card" role="region" aria-label="Create idea form">
+            <h2 id="create-card-title">Create Idea (/api/ideas)</h2>
             <div class="form-group">
                 <label for="topic-input">Topic</label>
                 <input type="text" id="topic-input" placeholder="e.g. Launch announcement">
@@ -120,26 +120,27 @@
                 <label for="create-platforms-input">Target Platforms (comma-separated)</label>
                 <input type="text" id="create-platforms-input" placeholder="linkedin, mastodon, x">
             </div>
-            <button id="create-btn">Create Idea</button>
+            <button id="create-btn" aria-label="Create Idea button">Create Idea</button>
             <div style="margin-top: 1rem;">
-                <label>Create Output</label>
-                <pre id="create-output-pre">Ready.</pre>
+                <label id="create-output-label">Create Output</label>
+                <pre id="create-output-pre" role="log" aria-label="Create Output" aria-live="polite">Ready.</pre>
             </div>
         </div>
-        <div class="card">
-            <h2>Preview Rewrites (Dry Run) (/api/post/{idea_id})</h2>
+
+        <div class="card" role="region" aria-label="Preview rewrites form">
+            <h2 id="preview-card-title">Preview Rewrites (Dry Run) (/api/post/{idea_id})</h2>
             <div class="form-group">
                 <label for="idea-id-input">Idea ID</label>
                 <input type="text" id="idea-id-input" placeholder="e.g. test-idea-123 or UUID">
             </div>
             <div class="form-group">
-                <label>Target Platforms (comma-separated or leave blank for all)</label>
+                <label for="platforms-input">Target Platforms (comma-separated or leave blank for all)</label>
                 <input type="text" id="platforms-input" placeholder="linkedin, mastodon, x">
             </div>
-            <button id="trigger-btn">Preview Rewrites (Dry Run)</button>
+            <button id="trigger-btn" aria-label="Preview Rewrites (Dry Run) button">Preview Rewrites (Dry Run)</button>
             <div style="margin-top: 1rem;">
-                <label>Preview Output (dry-run, nothing posted online)</label>
-                <pre id="output-pre">Ready.</pre>
+                <label id="preview-output-label">Preview Output (dry-run, nothing posted online)</label>
+                <pre id="output-pre" role="log" aria-label="Preview Output" aria-live="polite">Ready.</pre>
             </div>
         </div>
     </div>

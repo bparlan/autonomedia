@@ -94,6 +94,7 @@ where = ["src"]
 dev = [
     "pytest",
     "pytest-asyncio",
+    "pytest-playwright",
     "mypy",
     "ruff>=0.6.0",
     "pytest-cov",

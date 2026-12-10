@@ -12,6 +12,7 @@ help:
 	@echo "  just run-scheduler   # Start the background scheduler (runs forever)"
 	@echo "  just test-one-shot  # Run integration tests"
 	@echo "  just serve          # Start the web server and dashboard"
+	@echo "  just test-e2e     # Run Playwright use-case E2E suite (self-contained)"
 
 init-db:
 	@uv run python -c "from src.autonomedia.core.database import init_db; init_db()"
@@ -33,7 +34,10 @@ test-one-shot:
 
 serve:
 	@uv run python -m src.autonomedia.web.main
-# Scope compliance gate: ensure modified files are within declared scope
+
+test-e2e:
+	@uv run playwright install chromium
+	@uv run python -m pytest tests/e2e/use_cases -v
 graph-scope-check scope:
 	@if [ -z "{{scope}}" ]; then echo 'Usage: just graph-scope-check file1.py,src/dir/'; exit 1; fi
 	@python3 ~/devcode/aef/agent/skills/graph-context/bin/verify-scope.py --scope="{{scope}}" --graph-path=.omp/graph/autonomedia.lbug --graph
