@@ -1,10 +1,18 @@
-"""Async/Sync database operations for the minimal posting system using SQLite."""
+"""Async/Sync database operations for the minimal posting system using SQLite.
+
+This module owns the schema (single source of truth) and the posting state
+model: platform readiness is derived from ``post_history``, an idea reaches
+the terminal ``posted`` status only after every verified platform succeeded,
+and cooldown is measured from the latest success, not from row creation.
+"""
 
 import json
+import os
 import sqlite3
 import threading
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from src.autonomedia.core.status import (
@@ -14,11 +22,10 @@ from src.autonomedia.core.status import (
     PUBLISHED,
     READY_TO_POST,
 )
-from src.autonomedia.database.schema import INIT_SCHEMA
 
 __all__ = [
-    "DatabaseClient",
     "INIT_SCHEMA",
+    "close_connection",
     "async_get_idea",
     "async_get_ideas_by_status",
     "async_get_ready_ideas",
@@ -52,34 +59,118 @@ COLUMNS_STR = (
 )
 
 
-class DatabaseClient:
-    _conn: sqlite3.Connection | None = None
+INIT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS ideas (
+    id TEXT PRIMARY KEY,
+    topic TEXT NOT NULL,
+    type TEXT NOT NULL DEFAULT 'idea',
+    status TEXT NOT NULL DEFAULT 'pending_rewrite',
+    base_content TEXT,
+    source_idea TEXT,
+    link_url TEXT,
+    batch_id TEXT,
+    hashtags TEXT DEFAULT '[]',
+    mentions TEXT DEFAULT '{}',
+    ai_rewrites TEXT DEFAULT '[]',
+    prepared_content TEXT DEFAULT '{}',
+    platforms TEXT DEFAULT '[]',
+    scheduled_at TIMESTAMP,
+    attempt_count INTEGER DEFAULT 0,
+    last_attempt_at TIMESTAMP,
+    execution_duration REAL,
+    error_log TEXT,
+    metadata TEXT DEFAULT '{}',
+    verification_status TEXT DEFAULT '{}',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    cooldown_hours REAL DEFAULT 168
+);
 
-    @classmethod
-    def get_pool(cls) -> sqlite3.Connection:
-        if cls._conn is None:
-            db_path = "autonomedia.db"
-            cls._conn = sqlite3.connect(db_path, check_same_thread=False)
-            cls._conn.row_factory = sqlite3.Row
-            cls._conn.execute("PRAGMA foreign_keys = ON")
-            cursor = cls._conn.cursor()
-            cursor.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name='ideas';"
-            )
-            if not cursor.fetchone():
-                cursor.executescript(INIT_SCHEMA)
-            cls._conn.commit()
-        return cls._conn
+CREATE TABLE IF NOT EXISTS post_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    idea_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_log TEXT,
+    published_url TEXT,
+    execution_duration REAL,
+    last_posted_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (idea_id, platform)
+);
 
-    @classmethod
-    def close(cls) -> None:
-        if cls._conn is not None:
-            cls._conn.close()
-            cls._conn = None
+CREATE TABLE IF NOT EXISTS platform_health (
+    platform_name TEXT PRIMARY KEY,
+    status TEXT NOT NULL DEFAULT 'healthy',
+    last_check TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    failure_count INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS platforms (
+    name TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL DEFAULT '',
+    is_paused INTEGER NOT NULL DEFAULT 0,
+    last_checked TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS posting_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    idea_id TEXT,
+    platform TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    screenshot_path TEXT,
+    error_log TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+"""
+
+# Module-level connection: tests point AUTONOMEDIA_DB_PATH at a throwaway file
+# and call close_connection() between cases.
+_conn: sqlite3.Connection | None = None
+
+
+def _db_path() -> str:
+    return os.environ.get("AUTONOMEDIA_DB_PATH", "autonomedia.db")
 
 
 def get_pool() -> sqlite3.Connection:
-    return DatabaseClient.get_pool()
+    global _conn
+    if _conn is None:
+        conn = sqlite3.connect(_db_path(), check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='ideas';"
+        )
+        if not cursor.fetchone():
+            cursor.executescript(INIT_SCHEMA)
+        conn.commit()
+        _conn = conn
+    return _conn
+
+
+def close_connection() -> None:
+    global _conn
+    if _conn is not None:
+        _conn.close()
+        _conn = None
+
+
+def _verified_platforms(raw: str | None) -> set[str]:
+    """Return verified platform names from a verification_status payload.
+
+    Accepts both the canonical ``{platform: {"verified": bool}}`` shape and
+    the legacy ``{platform: bool}`` shape.
+    """
+    data = json.loads(raw or "{}")
+
+    def verified(value: Any) -> bool:
+        if isinstance(value, dict):
+            return bool(value.get("verified", False))
+        return bool(value)
+
+    return {platform for platform, value in data.items() if verified(value)}
 
 
 def init_db() -> sqlite3.Connection:
@@ -191,7 +282,7 @@ def set_verification(idea_id: str, platform: str, verified: bool) -> None:
             return
 
         v_status = json.loads(row["verification_status"] or "{}")
-        v_status[platform] = verified
+        v_status[platform] = {"verified": verified}
 
         conn.execute(
             """
@@ -205,22 +296,19 @@ def set_verification(idea_id: str, platform: str, verified: bool) -> None:
 
 
 def get_ready_ideas() -> list[dict[str, Any]]:
-    """Get ideas that are ready_to_post (at least one platform verified)."""
+    """Get queued ideas that have at least one verified platform."""
     with _db_lock:
         conn = get_pool()
         cursor = conn.execute(
-            f"""
-            SELECT {COLUMNS_STR}
-            FROM ideas
-            WHERE status = {PENDING_REWRITE!r} OR status = {READY_TO_POST!r}
-            """
+            f"SELECT {COLUMNS_STR} FROM ideas WHERE status IN (?, ?)",
+            (PENDING_REWRITE, READY_TO_POST),
         )
-        rows = cursor.fetchall()
         results = []
-        for row in rows:
+        for row in cursor.fetchall():
             idea = dict(row)
-            v_status = json.loads(idea.get("verification_status") or "{}")
-            if any(v_status.values()) and idea["status"] == PENDING_REWRITE:
+            if not _verified_platforms(idea.get("verification_status")):
+                continue
+            if idea["status"] == PENDING_REWRITE:
                 idea["status"] = READY_TO_POST
             results.append(idea)
         return results
@@ -233,45 +321,69 @@ def record_post(
     error: str | None = None,
     url: str | None = None,
 ) -> None:
-    """Record a posting attempt."""
+    """Record a posting attempt, keeping prior success timestamps."""
     with _db_lock:
         conn = get_pool()
         conn.execute(
             """
             INSERT INTO post_history (
-                idea_id, platform, status, error_log, published_url
+                idea_id, platform, status, error_log, published_url, last_posted_at
             )
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(idea_id, platform) DO UPDATE SET
+                status = excluded.status,
+                error_log = excluded.error_log,
+                published_url = COALESCE(
+                    excluded.published_url, post_history.published_url
+                ),
+                last_posted_at = COALESCE(
+                    excluded.last_posted_at, post_history.last_posted_at
+                )
             """,
-            (idea_id, platform, PUBLISHED if success else FAILED, error, url),
+            (
+                idea_id,
+                platform,
+                PUBLISHED if success else FAILED,
+                error,
+                url,
+                datetime.now(UTC).isoformat() if success else None,
+            ),
         )
         conn.commit()
 
 
 def mark_posted(idea_id: str, platform: str, url: str | None) -> None:
-    """Mark an idea as posted for a platform."""
+    """Record a successful post; close the idea once all verified platforms posted."""
     with _db_lock:
         conn = get_pool()
         conn.execute(
             """
-            UPDATE ideas
-            SET status = ?
-            WHERE id = ?
-            """,
-            (POSTED, idea_id),
-        )
-        conn.execute(
-            """
             INSERT INTO post_history (
-                idea_id, platform, status, published_url
+                idea_id, platform, status, error_log, published_url, last_posted_at
             )
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(idea_id, platform)
-            DO UPDATE SET status = excluded.status,
-                          published_url = excluded.published_url
+            VALUES (?, ?, ?, NULL, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(idea_id, platform) DO UPDATE SET
+                status = excluded.status,
+                error_log = NULL,
+                published_url = excluded.published_url,
+                last_posted_at = CURRENT_TIMESTAMP
             """,
             (idea_id, platform, POSTED, url),
         )
+        row = conn.execute(
+            "SELECT verification_status FROM ideas WHERE id = ?", (idea_id,)
+        ).fetchone()
+        verified = _verified_platforms(row["verification_status"]) if row else set()
+        posted = {
+            r["platform"]
+            for r in conn.execute(
+                "SELECT platform FROM post_history "
+                "WHERE idea_id = ? AND status IN (?, ?)",
+                (idea_id, POSTED, PUBLISHED),
+            ).fetchall()
+        }
+        status = POSTED if verified <= posted else READY_TO_POST
+        conn.execute("UPDATE ideas SET status = ? WHERE id = ?", (status, idea_id))
         conn.commit()
 
 
@@ -308,6 +420,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             "last_posted_at TIMESTAMP",
             "duration_days INTEGER DEFAULT NULL",
             "post_count INTEGER DEFAULT 0",
+        ],
+        "post_history": [
+            "execution_duration REAL",
+            "last_posted_at TIMESTAMP",
         ],
     }
     for table, cols in columns.items():

@@ -10,11 +10,12 @@ from collections.abc import Iterator
 import pytest
 
 from src.autonomedia.core.database import (
-    DatabaseClient,
     async_get_ideas_by_status,
     async_init_db,
     async_store_idea,
+    close_connection,
     get_idea,
+    get_pool,
     mark_posted,
 )
 from src.autonomedia.core.status import PENDING_REWRITE, POSTED, PUBLISHED
@@ -22,15 +23,13 @@ from src.autonomedia.core.status import PENDING_REWRITE, POSTED, PUBLISHED
 
 @pytest.fixture
 def db(tmp_path, monkeypatch) -> Iterator[sqlite3.Connection]:
-    """Point DatabaseClient at a throwaway SQLite file."""
-    DatabaseClient.close()
-    conn = sqlite3.connect(tmp_path / "test.db", check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    monkeypatch.setattr(DatabaseClient, "_conn", conn)
+    """Point the module connection at a throwaway SQLite file."""
+    close_connection()
+    monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(tmp_path / "test.db"))
     try:
-        yield conn
+        yield get_pool()
     finally:
-        DatabaseClient.close()
+        close_connection()
 
 
 async def test_async_facade_writes_visible_to_sync_reads(db):

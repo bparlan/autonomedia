@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from src.autonomedia import scheduler
-from src.autonomedia.database.schema import INIT_SCHEMA
+from src.autonomedia.core.database import INIT_SCHEMA
 
 
 class FakeHandler:
@@ -47,13 +47,9 @@ def fake_db(monkeypatch):
 def fake_posting(monkeypatch):
     """Replace DB writes, handler registry, and inter-platform sleep."""
     posted: list[tuple[str, str, str]] = []
-    statuses: list[tuple[str, str, dict | None]] = []
 
     async def fake_mark_posted(idea_id, platform, url):
         posted.append((idea_id, platform, url))
-
-    async def fake_update_status(idea_id, status, verification_status=None):
-        statuses.append((idea_id, status, verification_status))
 
     async def no_sleep(_seconds):
         return None
@@ -62,9 +58,8 @@ def fake_posting(monkeypatch):
     monkeypatch.setitem(scheduler.HANDLERS, "mastodon", FakeHandler)
     monkeypatch.setitem(scheduler.HANDLERS, "linkedin", FakeHandler)
     monkeypatch.setattr(scheduler, "mark_posted", fake_mark_posted)
-    monkeypatch.setattr(scheduler, "update_idea_status", fake_update_status)
     monkeypatch.setattr(scheduler.asyncio, "sleep", no_sleep)
-    return posted, statuses
+    return posted
 
 
 def make_idea(**overrides):
@@ -95,7 +90,7 @@ def add_post_history(conn, idea_id, platform, created_at):
 
 async def test_paused_platform_is_skipped(fake_db, fake_posting):
     """A paused platform receives no post; other verified platforms still do."""
-    posted, _ = fake_posting
+    posted = fake_posting
     fake_db.execute(
         "INSERT INTO platforms (name, is_paused) VALUES ('mastodon', 1)"
     )
@@ -120,7 +115,7 @@ async def test_paused_platform_is_skipped(fake_db, fake_posting):
 
 async def test_recent_post_keeps_platform_in_cooldown(fake_db, fake_posting):
     """A platform posted to within the cooldown window is skipped."""
-    posted, statuses = fake_posting
+    posted = fake_posting
     add_post_history(
         fake_db,
         "idea-pause-1",
@@ -132,12 +127,11 @@ async def test_recent_post_keeps_platform_in_cooldown(fake_db, fake_posting):
 
     assert FakeHandler.instances == []
     assert posted == []
-    assert statuses == []
 
 
 async def test_post_after_cooldown_window(fake_db, fake_posting):
     """A platform whose last post is older than the cooldown posts again."""
-    posted, _ = fake_posting
+    posted = fake_posting
     add_post_history(
         fake_db,
         "idea-pause-1",

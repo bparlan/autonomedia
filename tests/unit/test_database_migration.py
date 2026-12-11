@@ -1,20 +1,15 @@
 import sqlite3
 
 from scripts.db.migration_001 import migrate
-from src.autonomedia.core.database import DatabaseClient, init_db
+from src.autonomedia.core.database import close_connection, init_db
 
 
-def test_fresh_db_has_duration_and_status_fields(tmp_path):
-    db_file = tmp_path / "test.db"
-    DatabaseClient.close()
-    DatabaseClient._conn = sqlite3.connect(str(db_file), check_same_thread=False)
-    DatabaseClient._conn.row_factory = sqlite3.Row
+def test_fresh_db_has_duration_and_status_fields(tmp_path, monkeypatch):
+    monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(tmp_path / "test.db"))
 
     conn = init_db()
-    cursor = conn.cursor()
-    cursor.execute("PRAGMA table_info(ideas);")
-    columns = {row[1] for row in cursor.fetchall()}
-    DatabaseClient.close()
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(ideas);")}
+    close_connection()
 
     assert "last_posted_at" in columns
     assert "duration_days" in columns

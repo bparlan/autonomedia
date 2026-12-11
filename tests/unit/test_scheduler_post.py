@@ -32,13 +32,9 @@ class FakeHandler:
 def fake_posting(monkeypatch):
     """Replace DB writes, handler registry, and inter-platform sleep."""
     posted: list[tuple[str, str, str]] = []
-    statuses: list[tuple[str, str, dict | None]] = []
 
     async def fake_mark_posted(idea_id, platform, url):
         posted.append((idea_id, platform, url))
-
-    async def fake_update_status(idea_id, status, verification_status=None):
-        statuses.append((idea_id, status, verification_status))
 
     async def no_sleep(_seconds):
         return None
@@ -46,9 +42,8 @@ def fake_posting(monkeypatch):
     FakeHandler.instances.clear()
     monkeypatch.setitem(scheduler.HANDLERS, "mastodon", FakeHandler)
     monkeypatch.setattr(scheduler, "mark_posted", fake_mark_posted)
-    monkeypatch.setattr(scheduler, "update_idea_status", fake_update_status)
     monkeypatch.setattr(scheduler.asyncio, "sleep", no_sleep)
-    return posted, statuses
+    return posted
 
 
 def make_idea(**overrides):
@@ -68,7 +63,7 @@ def make_idea(**overrides):
 
 async def test_process_idea_posts_base_content_verbatim(fake_posting, monkeypatch):
     """The handler must receive base_content unchanged; no rewrite call."""
-    posted, _ = fake_posting
+    posted = fake_posting
     content = "Original base content, verbatim.\nSecond line ends with a period."
     calls = []
 
@@ -90,7 +85,6 @@ async def test_process_idea_posts_same_base_content_to_each_verified_platform(
     fake_posting, monkeypatch
 ):
     """Every verified platform receives the same base_content, unmodified."""
-    _, _ = fake_posting
     content = "Shared base content for all platforms."
     monkeypatch.setitem(scheduler.HANDLERS, "linkedin", FakeHandler)
 
@@ -112,7 +106,7 @@ async def test_process_idea_posts_same_base_content_to_each_verified_platform(
 
 async def test_process_idea_skips_unverified_platform(fake_posting):
     """No post is attempted when the platform is not verified."""
-    posted, statuses = fake_posting
+    posted = fake_posting
 
     await scheduler.process_idea(
         make_idea(
@@ -122,4 +116,3 @@ async def test_process_idea_skips_unverified_platform(fake_posting):
 
     assert FakeHandler.instances == []
     assert posted == []
-    assert statuses == []

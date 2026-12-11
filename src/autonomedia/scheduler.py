@@ -14,7 +14,7 @@ from src.autonomedia.core.database import (
     async_mark_posted as mark_posted,
 )
 from src.autonomedia.core.database import (
-    async_update_idea_status as update_idea_status,
+    async_record_post as record_post,
 )
 from src.autonomedia.core.database import get_pool
 from src.autonomedia.core.status import POSTED, PUBLISHED
@@ -71,7 +71,8 @@ def _get_last_posted_at(idea_id: str, platform: str) -> datetime | None:
     row = (
         get_pool()
         .execute(
-            "SELECT MAX(created_at) AS last_posted_at FROM post_history "
+            "SELECT MAX(COALESCE(last_posted_at, created_at)) AS last_posted_at "
+            "FROM post_history "
             "WHERE idea_id = ? AND platform = ? AND status IN (?, ?)",
             (idea_id, platform, POSTED, PUBLISHED),
         )
@@ -131,5 +132,5 @@ async def process_idea(idea: dict[str, Any]) -> None:
             logger.info(f"Posted idea {idea_id} to {platform}: {url or 'no url'}")
         except Exception as e:
             logger.exception(f"Failed to post idea {idea_id} to {platform}: {e}")
-            await update_idea_status(idea_id, "failed", {platform: {"error": str(e)}})
+            await record_post(idea_id, platform, False, error=str(e))
         await asyncio.sleep(1)  # Small delay between platforms
