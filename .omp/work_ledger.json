@@ -338,7 +338,7 @@
     {
       "id": "INC-16",
       "title": "Test plane: integration on SQLite, e2e async split, CI job",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "depends_on": [
         "INC-15"
       ],
@@ -363,7 +363,8 @@
         "Port integration tests to the SQLite fa\u00e7ade instead of reintroducing a Postgres pool; the MVP has one storage backend.",
         "Keep browser e2e out of the unit job: it needs a headed/headless Chromium and its own event loop policy."
       ],
-      "notes": "Proposed 2026-12-11: integration and e2e are currently uncollected (pytest.ini testpaths) and were already RED when run directly."
+      "notes": "Shipped 2026-12-11: legacy Postgres-era integration suites deleted (they spoke asyncpg against a db_pool fixture that only yielded None); tests/integration now drives the real SQLite file fa\u00e7ade end to end (store -> approve -> scheduler post -> post_history, cooldown skip, terminal retry exhaustion). The e2e validation predicate matched /api/ideas/{id}/posts page-load requests, so it now requires the create path suffix. CI gained an integration job. Verified: integration 3 passed, e2e 7 passed, default suite 110 passed + 1 pre-existing xpassed, ruff/mypy clean. Scope gate still fails on new files (stale graph); manual audit shows every path under the allowlist.",
+      "shipped_in": "64ef8bc"
     },
     {
       "id": "INC-17",
