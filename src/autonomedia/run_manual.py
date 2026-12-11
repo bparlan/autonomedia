@@ -13,6 +13,7 @@ from src.autonomedia.core.database import (
     async_record_post,
     async_update_idea_status,
 )
+from src.autonomedia.core.logging import configure_logging
 from src.autonomedia.platforms.linkedin.task_handler import LinkedInHandler
 from src.autonomedia.platforms.mastodon.task_handler import MastodonHandler
 from src.autonomedia.platforms.x.task_handler import XHandler
@@ -161,7 +162,5 @@ def parse_args() -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
-    )
+    configure_logging()
     parse_args()

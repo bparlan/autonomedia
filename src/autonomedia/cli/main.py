@@ -12,6 +12,7 @@ import asyncio
 import sys
 
 from src.autonomedia.core.database import init_db
+from src.autonomedia.core.logging import configure_logging
 from src.autonomedia.scheduler import process_ready_ideas
 
 
@@ -36,6 +37,7 @@ def cmd_post_idea(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
+    configure_logging()
     parser = argparse.ArgumentParser(description="Autonomedia CLI")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 

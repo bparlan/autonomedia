@@ -9,6 +9,7 @@ from pathlib import Path
 from src.autonomedia.core.database import get_pool
 from src.autonomedia.core.error_resolver import ErrorResolver
 from src.autonomedia.core.logger import log_post_event
+from src.autonomedia.core.logging import configure_logging
 from src.autonomedia.core.status import FAILED, HALTED, POSTED
 
 error_resolver = ErrorResolver()
@@ -17,8 +18,6 @@ error_resolver = ErrorResolver()
 # Add project root to sys.path
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 
-# Setup structured logging
-logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger("worker")
 
 MAX_RETRIES = 3
@@ -248,6 +247,7 @@ async def poller(queue, stop_event):
 
 
 async def main():
+    configure_logging()
     queue = asyncio.Queue()
     stop_event = asyncio.Event()
 
