@@ -70,7 +70,7 @@
     {
       "id": "INC-07",
       "title": "Scheduler: is_paused + cooldown via last_posted_at",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "allowlist": [
         "src/autonomedia/scheduler.py",
         "tests/unit/test_scheduler_pause.py"
