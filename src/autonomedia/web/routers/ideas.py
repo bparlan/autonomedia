@@ -1,12 +1,14 @@
 """Ideas router for creating content ideas via API."""
 
+import json
 import logging
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from autonomedia.core.database import (
+    async_approve_idea,
     async_get_ideas_by_status,
     async_init_db,
     async_store_idea,
@@ -22,6 +24,20 @@ class IdeaCreate(BaseModel):
     topic: str
     content: str
     platforms: list[str] | None = None
+
+
+class PlatformApproval(BaseModel):
+    platform: str
+    verified: bool = True
+
+
+def _serialize_idea(idea: dict[str, Any]) -> dict[str, Any]:
+    """Decode the JSON-encoded columns so clients get usable types."""
+    return {
+        **idea,
+        "platforms": json.loads(idea.get("platforms") or "[]"),
+        "verification_status": json.loads(idea.get("verification_status") or "{}"),
+    }
 
 
 @router.post("", status_code=201)
@@ -55,4 +71,31 @@ async def list_ideas(status: str | None = None) -> list[dict[str, Any]]:
     ``pending_rewrite``). If omitted, all ideas are returned.
     """
     await async_init_db()
-    return await async_get_ideas_by_status(status)
+    ideas = await async_get_ideas_by_status(status)
+    return [_serialize_idea(idea) for idea in ideas]
+
+
+@router.post("/{idea_id}/approve")
+async def approve_platform(
+    idea_id: str, payload: PlatformApproval
+) -> dict[str, Any]:
+    """Approve or revoke a platform for an idea.
+
+    Any verified platform makes the idea schedulable; revoking the last one
+    returns it to the rewrite queue. Unknown platforms are rejected.
+    """
+    await async_init_db()
+    try:
+        idea = await async_approve_idea(
+            idea_id, payload.platform, payload.verified
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if idea is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+
+    logger.info(
+        f"Set {payload.platform} verification to {payload.verified} "
+        f"for idea {idea_id}; status {idea['status']}"
+    )
+    return _serialize_idea(idea)

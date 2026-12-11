@@ -21,8 +21,8 @@ init-db:
 create-idea:
 	@uv run python -c "from autonomedia.core.database import store_idea; store_idea('Test Topic', 'Test Content base', ['mastodon'])"
 
-approve:
-	@uv run python -c "from autonomedia.core.database import set_verification; set_verification('test-id', 'mastodon', True)"
+approve id="test-id" platform="mastodon":
+	@uv run python -m autonomedia.run_manual approve {{id}} {{platform}}
 
 post-one-shot:
 	@uv run python -m autonomedia.run_manual --idea-id test-id --platforms mastodon

@@ -4,9 +4,11 @@ import argparse
 import asyncio
 import logging
 import os
+from collections.abc import Sequence
 
 from autonomedia.ai.rewrites import rewrite_for_platform
 from autonomedia.core.database import (
+    async_approve_idea,
     async_get_idea,
     async_init_db,
     async_mark_posted,
@@ -19,18 +21,6 @@ from autonomedia.platforms.mastodon.task_handler import MastodonHandler
 from autonomedia.platforms.x.task_handler import XHandler
 
 logger = logging.getLogger("autonomedia.manual")
-
-
-def approve_idea(idea_id: str, platform: str, verified: bool) -> None:
-    """Approve an idea for a platform (set verification)."""
-    asyncio.run(_set_verification(idea_id, platform, verified))
-    logger.info(f"Set {platform} verification to {verified} for idea {idea_id}")
-
-
-async def _set_verification(idea_id: str, platform: str, verified: bool) -> None:
-    from autonomedia.core.database import async_set_verification
-
-    await async_set_verification(idea_id, platform, verified)
 
 
 async def run_one_shot(idea_id: str, platforms: list[str]) -> None:
@@ -113,7 +103,21 @@ async def main(args: argparse.Namespace) -> None:
     # Initialize DB (ensure tables exist)
     await async_init_db()
 
-    if getattr(args, "create", False):
+    if args.command == "approve":
+        verified = not args.unverify
+        try:
+            idea = await async_approve_idea(args.idea_id, args.platform, verified)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        if idea is None:
+            raise SystemExit(f"Idea {args.idea_id} not found")
+        logger.info(
+            f"Set {args.platform} verification to {verified} for idea "
+            f"{args.idea_id}; status {idea['status']}"
+        )
+        return
+
+    if args.command == "create":
         # Create a new idea
         from autonomedia.core.database import store_idea
 
@@ -123,44 +127,46 @@ async def main(args: argparse.Namespace) -> None:
             args.platforms or ["mastodon"],
         )
         logger.info(f"Created idea {idea_id}")
+        return
 
-    if getattr(args, "one_shot", False) and args.idea_id:
-        await run_one_shot(args.idea_id, args.platforms or [])
-
-    if getattr(args, "post", False) and args.idea_id:
-        await run_one_shot(args.idea_id, args.platforms or [])
+    await run_one_shot(args.idea_id, args.platforms)
 
 
-def parse_args() -> None:
-    parser = argparse.ArgumentParser(description="One-shot posting for an idea")
-    subparsers = parser.add_subparsers(dest="command")
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="autonomedia.run_manual",
+        description="Approve ideas and post them once, bypassing the scheduler.",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # create command
-    create_p = subparsers.add_parser("create")
+    approve_p = subparsers.add_parser(
+        "approve", help="Set per-platform verification for an idea"
+    )
+    approve_p.add_argument("idea_id")
+    approve_p.add_argument("platform")
+    approve_p.add_argument(
+        "--unverify",
+        action="store_true",
+        help="Revoke the platform instead of approving it",
+    )
+
+    create_p = subparsers.add_parser("create", help="Create an idea")
     create_p.add_argument("topic")
     create_p.add_argument("content", nargs="?", default="")
     create_p.add_argument("platforms", nargs="*", default=[])
-    create_p.set_defaults(func=lambda args: asyncio.run(main(args)), create=True)
 
-    # one-shot command
-    post_p = subparsers.add_parser("post-one-shot")
-    post_p.add_argument("idea_id")
-    post_p.add_argument("platforms", nargs="*", default=[])
-    post_p.set_defaults(func=lambda args: asyncio.run(main(args)), one_shot=True)
+    for name in ("post-one-shot", "post"):
+        post_p = subparsers.add_parser(name, help="Post an idea once")
+        post_p.add_argument("idea_id")
+        post_p.add_argument("platforms", nargs="*", default=[])
 
-    # post command (direct)
-    post_direct_p = subparsers.add_parser("post")
-    post_direct_p.add_argument("idea_id")
-    post_direct_p.add_argument("platforms", nargs="*", default=[])
-    post_direct_p.set_defaults(func=lambda args: asyncio.run(main(args)), post=True)
+    return parser
 
-    args = parser.parse_args()
-    if hasattr(args, "func"):
-        args.func(args)
-    else:
-        parser.print_help()
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    return build_parser().parse_args(argv)
 
 
 if __name__ == "__main__":
     configure_logging()
-    parse_args()
+    asyncio.run(main(parse_args()))

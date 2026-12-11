@@ -26,6 +26,8 @@ from autonomedia.core.status import (
 __all__ = [
     "INIT_SCHEMA",
     "close_connection",
+    "approve_idea",
+    "async_approve_idea",
     "async_get_idea",
     "async_get_ideas_by_status",
     "async_get_ready_ideas",
@@ -295,6 +297,48 @@ def set_verification(idea_id: str, platform: str, verified: bool) -> None:
         conn.commit()
 
 
+def approve_idea(
+    idea_id: str, platform: str, verified: bool = True
+) -> dict[str, Any] | None:
+    """Approve or revoke a platform and keep the idea status truthful.
+
+    Any verified platform makes the idea schedulable; clearing every verified
+    platform returns it to the rewrite queue. Returns the updated row, or
+    ``None`` when the idea does not exist. Raises ``ValueError`` when
+    ``platform`` is not one of the idea's target platforms.
+    """
+    with _db_lock:
+        conn = get_pool()
+        row = conn.execute(
+            "SELECT platforms, verification_status FROM ideas WHERE id = ?",
+            (idea_id,),
+        ).fetchone()
+        if not row:
+            return None
+
+        targeted = json.loads(row["platforms"] or "[]")
+        if platform not in targeted:
+            raise ValueError(f"platform {platform!r} is not targeted by idea {idea_id}")
+
+        v_status = json.loads(row["verification_status"] or "{}")
+        v_status[platform] = {"verified": verified}
+        status = (
+            READY_TO_POST
+            if _verified_platforms(json.dumps(v_status))
+            else PENDING_REWRITE
+        )
+
+        conn.execute(
+            "UPDATE ideas SET verification_status = ?, status = ? WHERE id = ?",
+            (json.dumps(v_status), status, idea_id),
+        )
+        conn.commit()
+        updated = conn.execute(
+            f"SELECT {COLUMNS_STR} FROM ideas WHERE id = ?", (idea_id,)
+        ).fetchone()
+        return dict(updated) if updated else None
+
+
 def get_ready_ideas() -> list[dict[str, Any]]:
     """Get queued ideas that have at least one verified platform."""
     with _db_lock:
@@ -403,6 +447,7 @@ async_store_idea = _to_async(store_idea)
 async_get_idea = _to_async(get_idea)
 async_update_idea_status = _to_async(update_idea_status)
 async_set_verification = _to_async(set_verification)
+async_approve_idea = _to_async(approve_idea)
 async_get_ready_ideas = _to_async(get_ready_ideas)
 async_record_post = _to_async(record_post)
 async_mark_posted = _to_async(mark_posted)

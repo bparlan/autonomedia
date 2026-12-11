@@ -137,6 +137,50 @@ function switchView(viewName) {
     document.getElementById('nav-toggle').setAttribute('aria-expanded', 'false');
 }
 
+async function setApproval(ideaId, platform, verified, button) {
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/ideas/${encodeURIComponent(ideaId)}/approve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ platform, verified }),
+        });
+        if (!response.ok) {
+            const detail = await response.json().catch(() => ({}));
+            throw new Error(detail.detail || `HTTP ${response.status}`);
+        }
+        await loadIdeas();
+    } catch (err) {
+        button.disabled = false;
+        alert(`Approval failed: ${err.message}`);
+    }
+}
+
+function buildPlatformsCell(idea) {
+    const cell = document.createElement('td');
+    const platforms = Array.isArray(idea.platforms) ? idea.platforms : [];
+    const verification = idea.verification_status || {};
+    if (!platforms.length) {
+        cell.textContent = 'No target platforms';
+        return cell;
+    }
+    for (const platform of platforms) {
+        const entry = verification[platform];
+        const verified = Boolean(entry && typeof entry === 'object' ? entry.verified : entry);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = `${platform}: ${verified ? 'approved' : 'approve'}`;
+        button.setAttribute('aria-pressed', String(verified));
+        button.setAttribute(
+            'aria-label',
+            `${verified ? 'Revoke' : 'Approve'} ${platform} for idea ${idea.id}`
+        );
+        button.addEventListener('click', () => setApproval(idea.id, platform, !verified, button));
+        cell.appendChild(button);
+    }
+    return cell;
+}
+
 async function loadIdeas() {
     const tbody = document.getElementById('ideas-tbody');
     tbody.innerHTML = '';
@@ -147,7 +191,7 @@ async function loadIdeas() {
         if (!ideas.length) {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
-            cell.colSpan = 3;
+            cell.colSpan = 4;
             cell.textContent = 'No ideas yet.';
             row.appendChild(cell);
             tbody.appendChild(row);
@@ -161,13 +205,13 @@ async function loadIdeas() {
             topicCell.textContent = idea.topic || '';
             const statusCell = document.createElement('td');
             statusCell.textContent = idea.status || '';
-            row.append(idCell, topicCell, statusCell);
+            row.append(idCell, topicCell, statusCell, buildPlatformsCell(idea));
             tbody.appendChild(row);
         }
     } catch (err) {
         const row = document.createElement('tr');
         const cell = document.createElement('td');
-        cell.colSpan = 3;
+        cell.colSpan = 4;
         cell.textContent = `Error: ${err.message}`;
         row.appendChild(cell);
         tbody.appendChild(row);
