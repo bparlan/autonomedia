@@ -59,10 +59,11 @@
     {
       "id": "INC-06",
       "title": "Frontend: left menubar (Ideas, Platforms, Scheduler)",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "allowlist": [
         "frontend/public/index.html",
-        "frontend/static/app.js"
+        "frontend/static/app.js",
+        "tests/e2e/use_cases/test_navigation.py"
       ],
       "test_command": "just test-e2e"
     },
