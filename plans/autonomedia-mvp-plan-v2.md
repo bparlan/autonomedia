@@ -85,16 +85,20 @@ code commit, keeping `run_state.json`/`work_ledger.json` in the same history.
 
 ## 5. Caveats carried out of the round
 
-1. **Scope gate is advisory, not mechanical.** `verify-scope.py` mis-parses staged
-   renames (`R old -> new`), cannot resolve untracked files, and the generated graph
-   holds only `File`/`Symbol`/`IMPORTS`, so the `DECLARES`-based reachability query
-   never matches. Result: SCOPE_VIOLATION can be a false positive and reachability a
-   false negative. Every increment was closed with a manual `git diff` audit instead.
+1. **Scope gate was advisory during the round; replaced afterwards.** The original
+   `verify-scope.py` mis-parsed staged renames (`R old -> new`), could not resolve
+   untracked files, and queried `DECLARES` edges the skeleton importer never created.
+   Every increment was therefore closed with a manual `git diff` audit. Post-round it
+   was replaced by `scripts/checks/scope_gate.py` (strict allowlist over
+   `git status --porcelain -z`, rename- and untracked-aware, no graph) wired into
+   `just graph-scope-check`; tests live in `tests/unit/test_scope_gate.py`.
 2. **Mutation oracle has no threshold.** `just mutate` produces a report; survivors
    (8) are recorded, not gated. INC-02/INC-11 certify the tool, not mutant quality.
-3. **Lease/ACTIVE state is untested.** The schema supports `ACTIVE`, leases, and
+3. **Lease/ACTIVE state is inert.** The schema supports `ACTIVE`, leases, and
    `BLOCKED`, but this round ran human-in-the-loop with the runner IDLE between
-   increments. No increment exercised a lease expiry or repair-cycle counter.
+   increments. This is now documented explicitly as HITL mode in `docs/PLAYBOOK.md`
+   ("State Plane and HITL Mode"); nothing enforces a lease, and two writers must never
+   share a worktree.
 4. **Browser e2e is local-only.** CI runs ruff, mypy, unit, integration; Chromium is
    not installed on hosted runners.
 5. **Unpushed work.** `origin/main` is at `e30800f`; INC-13..INC-17 are local. Pushing
@@ -115,18 +119,21 @@ a final state commit. Done in the same closure commit as this file.
 **B. Decide the remote.** Either push `e30800f..aa1a66e` (9 commits) or record that
 main intentionally stays ahead. Never push without operator approval.
 
-**C. Repair the two mechanical gates before new increments depend on them.**
-- Rebuild `.omp/graph/autonomedia.lbug` from a fresh skeleton that emits
-  `DECLARES`/`CALLS` (not only `IMPORTS`), and fix `verify-scope.py` for rename and
-  untracked parsing. Prove it with a deliberately violating diff and a clean diff.
-- Either set a mutant threshold (e.g. reject an increment whose changed seam leaves
-  survivors) or downgrade `just mutate` to an informational oracle in the docs. Do not
-  claim mechanical mutation gating until one of those exists.
+**C. Repair the two mechanical gates before new increments depend on them. — DONE**
+- The graph-based reachability check was removed rather than repaired: the importer
+  emits no `DECLARES`/`CALLS`, so the query could never match. `just
+  graph-scope-check` now runs `scripts/checks/scope_gate.py`, a strict allowlist over
+  `git status --porcelain -z -uall` that handles staged renames and untracked files,
+  covered by `tests/unit/test_scope_gate.py` (deliberately violating and clean diffs).
+- `just mutate` is documented as an informational smoke oracle with a recorded
+  baseline (155 killed / 21 no-tests / 8 survived) and no threshold; no mechanical
+  mutation gate is claimed.
 
-**D. Exercise or disclaim the state machine.** Run one synthetic increment with
-`runner_status: ACTIVE` + lease fields to prove the transitions, or state explicitly
-that this repo is HITL-serial and the lease fields are inert. Future agents must not
-assume crash recovery.
+**D. Exercise or disclaim the state machine. — DISCLAIMED** `docs/PLAYBOOK.md`
+states that this repo is HITL-serial, that `run_state` is a reporting record rather
+than a lock, and that no lease/repair-cycle transitions have been exercised. Future
+agents must not assume crash recovery. Exercising `ACTIVE` remains the work required
+before any autonomous multi-writer runner is enabled.
 
 **E. Verify doc truth across the tree.** Search for stale vocabulary from earlier
 eras (`Postgres`, `asyncpg`, `DATABASE_URL`, `GEMINI_API_KEY`, `src/web`,

@@ -47,6 +47,10 @@ LOG.old
 *.lock
 *.log
 
+# Local operator notes
+human_notes.md
+untitled.md
+
 # OS / noise
 .DS_Store
 *.bak
