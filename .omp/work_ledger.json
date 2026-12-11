@@ -49,7 +49,7 @@
     {
       "id": "INC-05",
       "title": "Scheduler: skip rewrite, post base_content",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "allowlist": [
         "src/autonomedia/scheduler.py",
         "tests/unit/test_scheduler_post.py"
