@@ -18,6 +18,7 @@ __all__ = [
     "DatabaseClient",
     "INIT_SCHEMA",
     "get_idea",
+    "get_ideas_by_status",
     "get_pool",
     "get_ready_ideas",
     "init_db",
@@ -121,6 +122,28 @@ def get_idea(idea_id: str) -> dict[str, Any] | None:
         if not row:
             return None
         return dict(row)
+
+
+def get_ideas_by_status(
+    status: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return ideas, optionally filtered by ``status``.
+
+    Rows are returned using ``COLUMNS_STR`` so the shape matches
+    ``get_idea`` and ``get_ready_ideas``.
+    """
+    with _db_lock:
+        conn = get_pool()
+        if status is None:
+            rows = conn.execute(
+                f"SELECT {COLUMNS_STR} FROM ideas"
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                f"SELECT {COLUMNS_STR} FROM ideas WHERE status = ?",
+                (status,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
 
 def update_idea_status(
@@ -264,7 +287,10 @@ async_set_verification = _to_async(set_verification)
 async_get_ready_ideas = _to_async(get_ready_ideas)
 async_record_post = _to_async(record_post)
 async_mark_posted = _to_async(mark_posted)
+async_get_ideas_by_status = _to_async(get_ideas_by_status)
 async_init_db = _to_async(init_db)
+
+
 def _migrate_schema(conn: sqlite3.Connection) -> None:
     """Add new columns to existing tables if they don't exist yet."""
     columns = {

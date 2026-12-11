@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from src.autonomedia.core.database import (
     PENDING_REWRITE,
+    async_get_ideas_by_status,
     async_init_db,
     async_store_idea,
 )
@@ -22,7 +23,7 @@ class IdeaCreate(BaseModel):
     platforms: list[str] | None = None
 
 
-@router.post("")
+@router.post("", status_code=201)
 async def create_idea(payload: IdeaCreate) -> dict[str, Any]:
     """Create a new content idea with status pending_rewrite."""
     await async_init_db()
@@ -43,3 +44,14 @@ async def create_idea(payload: IdeaCreate) -> dict[str, Any]:
         "status": PENDING_REWRITE,
         "platforms": target_platforms,
     }
+
+
+@router.get("")
+async def list_ideas(status: str | None = None) -> list[dict[str, Any]]:
+    """Return ideas, optionally filtered by ``status`` query param.
+
+    ``status`` matches the canonical status constants (e.g.
+    ``pending_rewrite``). If omitted, all ideas are returned.
+    """
+    await async_init_db()
+    return await async_get_ideas_by_status(status)

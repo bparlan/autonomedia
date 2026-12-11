@@ -51,6 +51,8 @@ check:
 # Static Validity Gate: verify test collection without execution
 test-collect path:
 	@uv run pytest --collect-only -q {{path}}
+test-file path:
+	@uv run python -m pytest {{path}} -q
 
 # Full foundation gate: static checks + graph scope check
 gate scope:
