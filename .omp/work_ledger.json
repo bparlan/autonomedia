@@ -1,6 +1,6 @@
 {
   "spec_id": "SPEC-AUTONOMEDIA-MVP-V1",
-  "total_increments": 8,
+  "total_increments": 12,
   "increments": [
     {
       "id": "INC-01",
@@ -85,7 +85,113 @@
         "src/autonomedia/core/logging.py",
         "tests/unit/test_logging.py"
       ],
-      "test_command": "just test-file tests/unit/test_logging.py"
+      "test_command": "just test-file tests/unit/test_logging.py",
+      "notes": "Intentionally skipped by user after INC-07; kept PENDING so the green gate (INC-09) could land first."
+    },
+    {
+      "id": "INC-09",
+      "title": "Green gate: archive dead duplicates, mypy targets, lint clean, untrack egg-info",
+      "status": "VERIFIED",
+      "depends_on": [],
+      "allowlist": [
+        "src/",
+        "tests/",
+        "_archive/",
+        "justfile",
+        "pyproject.toml",
+        "pytest.ini"
+      ],
+      "test_command": "just check && uv run python -m pytest tests/unit -q",
+      "acceptance": [
+        "just check exits 0 (ruff clean over src/, mypy targets configured and clean)",
+        "uv run python -m pytest tests/unit -q exits 0",
+        "git ls-files src/autonomedia.egg-info is empty",
+        "pytest.ini registers the integration marker",
+        "dead duplicates (core/platform.py, handlers/, src/web/) archived under _archive/INC-09/"
+      ],
+      "shipped_in": [
+        "6391f9b",
+        "72c8bca"
+      ],
+      "notes": "Landed before this ledger entry existed; allowlist is the observed shipped set (git diff 69e6070...72c8bca), not the original two-file estimate."
+    },
+    {
+      "id": "INC-10",
+      "title": "Posting state model: per-platform readiness, terminal posted, rolling cooldown",
+      "status": "PENDING",
+      "depends_on": [
+        "INC-09"
+      ],
+      "allowlist": [
+        "src/autonomedia/core/database.py",
+        "src/autonomedia/scheduler.py",
+        "src/autonomedia/core/worker.py",
+        "src/autonomedia/database/",
+        "tests/unit/test_posting_state_model.py"
+      ],
+      "test_command": "just test-file tests/unit/test_posting_state_model.py",
+      "acceptance": [
+        "a platform failure leaves the idea in the queue and the next cycle retries only the failed platforms",
+        "once every verified platform has a post_history row the idea becomes posted and is never re-queued",
+        "a re-queued idea is eligible only after cooldown_hours since the latest post_history timestamp (rolling, not creation-time)",
+        "every status written is a constant from src/autonomedia/core/status.py",
+        "core/worker.py poller either executes without sqlite errors or is deleted"
+      ],
+      "open_questions": [
+        "unify src/autonomedia/database/schema.py (DatabaseClient) with core/database.py, or keep both?",
+        "wire last_posted_at/post_count/duration_days or drop the columns from the migration?"
+      ]
+    },
+    {
+      "id": "INC-11",
+      "title": "Oracle + entrypoint: working mutmut, real run-scheduler",
+      "status": "PENDING",
+      "depends_on": [
+        "INC-10"
+      ],
+      "allowlist": [
+        "pyproject.toml",
+        "justfile",
+        "src/autonomedia/scheduler.py",
+        "tests/unit/test_scheduler_entrypoint.py"
+      ],
+      "test_command": "just test-file tests/unit/test_scheduler_entrypoint.py",
+      "acceptance": [
+        "mutation tooling matches its installed major version (either a mutmut<3 pin with the v2 recipe, or a [tool.mutmut] v3 config)",
+        "just mutate produces a report instead of a flag error",
+        "just run-scheduler starts the loop and stays alive until interrupted (exit 124 under timeout 5)",
+        "scheduler entrypoint is covered by a unit test that asserts the coroutine is awaited"
+      ],
+      "open_questions": [
+        "pin mutmut<3 and keep the v2 recipe, or migrate to mutmut v3?",
+        "which module is the mutation smoke target?"
+      ]
+    },
+    {
+      "id": "INC-12",
+      "title": "Suite triage + CI: integration collect-clean, automated gate",
+      "status": "PENDING",
+      "depends_on": [
+        "INC-11"
+      ],
+      "allowlist": [
+        ".github/workflows/ci.yml",
+        "pytest.ini",
+        "tests/integration/",
+        "src/autonomedia/database/",
+        "src/autonomedia/web/"
+      ],
+      "test_command": "uv run python -m pytest --collect-only -q tests/integration && just check && uv run python -m pytest tests/unit -q",
+      "acceptance": [
+        "pytest --collect-only over tests/ exits 0 with zero collection errors",
+        "the two missing modules (src.autonomedia.database.client, src.autonomedia.web.models) are repaired or their tests archived",
+        "CI workflow runs ruff + mypy + unit tests + graph scope check on push and PR",
+        "pytest.ini default collection covers the suites the CI job runs"
+      ],
+      "open_questions": [
+        "repair the integration suite or archive it as out-of-MVP?",
+        "CI needs the 11 local commits on origin/main - authorize push?"
+      ]
     }
   ]
 }
