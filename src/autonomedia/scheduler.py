@@ -15,6 +15,8 @@ from src.autonomedia.core.database import (
 from src.autonomedia.core.database import (
     async_update_idea_status as update_idea_status,
 )
+from src.autonomedia.core.database import get_pool
+from src.autonomedia.core.status import POSTED, PUBLISHED
 from src.autonomedia.platforms.linkedin.task_handler import (
     LinkedInHandler as LinkedInHandlerOriginal,
 )
@@ -46,6 +48,28 @@ async def process_ready_ideas():
             logger.exception(f"Error in scheduler loop: {e}")
             await asyncio.sleep(60)
 
+def _is_platform_paused(platform: str) -> bool:
+    """Return True when the platform is recorded as paused."""
+    row = get_pool().execute(
+        "SELECT is_paused FROM platforms WHERE name = ?", (platform,)
+    ).fetchone()
+    return bool(row and row["is_paused"])
+
+
+def _get_last_posted_at(idea_id: str, platform: str) -> datetime | None:
+    """Return the last successful posting time for idea/platform, if any."""
+    row = get_pool().execute(
+        "SELECT MAX(created_at) AS last_posted_at FROM post_history "
+        "WHERE idea_id = ? AND platform = ? AND status IN (?, ?)",
+        (idea_id, platform, POSTED, PUBLISHED),
+    ).fetchone()
+    value = row["last_posted_at"] if row else None
+    if not value:
+        return None
+    posted_at = datetime.fromisoformat(value)
+    return posted_at if posted_at.tzinfo else posted_at.replace(tzinfo=UTC)
+
+
 async def process_idea(idea: dict[str, Any]):
     """Process a single idea for all platforms."""
     idea_id = idea["id"]
@@ -61,13 +85,15 @@ async def process_idea(idea: dict[str, Any]):
     for platform in platforms:
         if not verifications.get(platform, {}).get("verified", False):
             continue
-        # Check cooldown
-        last_posted = None
-        posted_by_platform = idea.get("metadata", {}).get("last_posted", {})
-        if platform in posted_by_platform:
-            last_posted = datetime.fromisoformat(posted_by_platform[platform])
-        if last_posted and (
-            datetime.now(UTC) - last_posted < timedelta(hours=cooldown_hours)
+        if _is_platform_paused(platform):
+            logger.info(
+                f"Idea {idea_id} skipped: platform {platform} is paused"
+            )
+            continue
+        last_posted_at = _get_last_posted_at(idea_id, platform)
+        if last_posted_at and (
+            datetime.now(UTC) - last_posted_at
+            < timedelta(hours=cooldown_hours)
         ):
             logger.info(
                 f"Idea {idea_id} on platform {platform} still in cooldown"
