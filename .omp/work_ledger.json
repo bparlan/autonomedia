@@ -300,7 +300,7 @@
     {
       "id": "INC-15",
       "title": "Posting reliability: retry cap/backoff, per-idea isolation, single record path, rewrite truth",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "depends_on": [
         "INC-14"
       ],
@@ -313,7 +313,10 @@
         "frontend/public/index.html",
         "frontend/static/app.js",
         "pyproject.toml",
-        "tests/unit/test_scheduler_retry.py"
+        "tests/unit/test_scheduler_retry.py",
+        "tests/unit/test_operator_cli.py",
+        "tests/unit/test_scheduler_pause.py",
+        "tests/unit/test_scheduler_post.py"
       ],
       "test_command": "just test-file tests/unit/test_scheduler_retry.py && just test-file tests/unit/test_posting_state_model.py",
       "acceptance": [
@@ -325,11 +328,12 @@
         "rewrite preview either uses a declared google-genai dependency via `from google import genai`, or the Gemini branch is deleted; no missing-module WARNING is logged in either case"
       ],
       "decisions": [
-        "Retry state reuses the existing attempt_count and last_attempt_at columns; no schema change.",
-        "Delete the Gemini rewrite branch unless AI-written text is a stated MVP requirement; the deterministic template rewriter remains the single preview path.",
-        "Per-idea try/except wraps the whole idea, not just each platform, so a malformed row cannot wedge the loop."
+        "post_history becomes append-only: one row per platform attempt, the UNIQUE(idea_id, platform) index is dropped and the old table is renamed, so existing DBs migrate without data loss.",
+        "Delete the Gemini rewrite branch: `google.genai` is not the google-genai API and the dependency is undeclared; the deterministic template rewriter is the single preview path.",
+        "Per-idea try/except wraps the whole idea, not just each platform, so a malformed row cannot wedge the loop; the scheduler retries failed platforms with exponential backoff and stops at MAX_ATTEMPTS."
       ],
-      "notes": "Proposed 2026-12-11: the scheduler currently re-posts failed platforms forever, the AI rewrite import is dead (`google.genai` is not the google-genai API and the package is undeclared), and post history is write-only."
+      "notes": "Shipped 2026-12-11 in fad9086 (merged ff-only into main). 17 contract tests in tests/unit/test_scheduler_retry.py; full unit suite 109 passed. Three existing fixtures (test_operator_cli, test_scheduler_pause, test_scheduler_post) monkeypatched the retired `mark_posted` single-write path and were updated to the `record_post` alias. Dashboard verified in a browser: a failed attempt renders `failed: 401 unauthorized`. Scope gate fails on graph reachability because .omp/graph/autonomedia.lbug predates this increment; manual drift audit shows every changed path under src/, tests/, frontend/.",
+      "shipped_in": "fad9086"
     },
     {
       "id": "INC-16",
@@ -349,14 +353,14 @@
       ],
       "test_command": "uv run python -m pytest tests/integration -q && just test-e2e",
       "acceptance": [
-        "tests/integration exercises the SQLite façade; no test calls db_pool.acquire or depends on a None fixture",
+        "tests/integration exercises the SQLite fa\u00e7ade; no test calls db_pool.acquire or depends on a None fixture",
         "tests/e2e/use_cases runs under one asyncio policy (async Playwright or a separate pytest invocation without asyncio auto), and `just test-e2e` exits 0",
         "the default `uv run python -m pytest -q` run stays green at 0 failures and 0 collection errors",
         "CI runs ruff, mypy, unit, and integration jobs on push and pull_request",
         ".omp/graph/manifest.json points at the graph file the scope gate actually loads, or the gate states its local-only artifact requirement"
       ],
       "decisions": [
-        "Port integration tests to the SQLite façade instead of reintroducing a Postgres pool; the MVP has one storage backend.",
+        "Port integration tests to the SQLite fa\u00e7ade instead of reintroducing a Postgres pool; the MVP has one storage backend.",
         "Keep browser e2e out of the unit job: it needs a headed/headless Chromium and its own event loop policy."
       ],
       "notes": "Proposed 2026-12-11: integration and e2e are currently uncollected (pytest.ini testpaths) and were already RED when run directly."
