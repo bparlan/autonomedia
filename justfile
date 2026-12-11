@@ -13,27 +13,28 @@ help:
 	@echo "  just test-one-shot  # Run integration tests"
 	@echo "  just serve          # Start the web server and dashboard"
 	@echo "  just test-e2e     # Run Playwright use-case E2E suite (self-contained)"
+	@echo "  just mutate       # Mutation-test cross-module behavior (see [tool.mutmut])"
 
 init-db:
-	@uv run python -c "from src.autonomedia.core.database import init_db; init_db()"
+	@uv run python -c "from autonomedia.core.database import init_db; init_db()"
 
 create-idea:
-	@uv run python -c "from src.autonomedia.core.database import store_idea; store_idea('Test Topic', 'Test Content base', ['mastodon'])"
+	@uv run python -c "from autonomedia.core.database import store_idea; store_idea('Test Topic', 'Test Content base', ['mastodon'])"
 
 approve:
-	@uv run python -c "from src.autonomedia.core.database import set_verification; set_verification('test-id', 'mastodon', True)"
+	@uv run python -c "from autonomedia.core.database import set_verification; set_verification('test-id', 'mastodon', True)"
 
 post-one-shot:
-	@uv run python -m src.autonomedia.run_manual --idea-id test-id --platforms mastodon
+	@uv run python -m autonomedia.run_manual --idea-id test-id --platforms mastodon
 
 run-scheduler:
-	@uv run python -m src.autonomedia.scheduler
+	@uv run python -m autonomedia.scheduler
 
 test-one-shot:
 	@uv run pytest src/autonomedia/tests/test_one_shot.py -v
 
 serve:
-	@uv run python -m src.autonomedia.web.main
+	@uv run python -m autonomedia.web.main
 
 test-e2e:
 	@uv run playwright install chromium
@@ -61,6 +62,6 @@ gate scope:
 	@just graph-scope-check "{{scope}}"
 
 # Single-Test Mutation Oracle Pass (mutmut for pure Python)
-mutate test_path source_path:
-	@if [ -z "{{test_path}}" ] || [ -z "{{source_path}}" ]; then echo 'Usage: just mutate <test_path> <source_path>'; exit 1; fi
-	@uv run mutmut run --paths-to-mutate "{{source_path}}" --tests-dir "{{test_path}}"
+mutate:
+	@uv run mutmut run
+	@uv run mutmut results

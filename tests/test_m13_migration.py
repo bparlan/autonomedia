@@ -1,4 +1,4 @@
-from src.autonomedia.core.database import INIT_SCHEMA
+from autonomedia.core.database import INIT_SCHEMA
 
 
 def test_init_schema_has_verification_status():

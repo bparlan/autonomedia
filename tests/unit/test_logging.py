@@ -12,7 +12,7 @@ import logging
 
 import pytest
 
-from src.autonomedia.core.logging import (
+from autonomedia.core.logging import (
     JsonFormatter,
     configure_logging,
     get_logger,

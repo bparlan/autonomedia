@@ -3,9 +3,9 @@ import json
 
 import structlog
 
-from src.autonomedia.core.database import get_pool
-from src.autonomedia.core.status import FAILED, PUBLISHED, READY_TO_POST
-from src.autonomedia.platforms.mastodon.task_handler import MastodonHandler
+from autonomedia.core.database import get_pool
+from autonomedia.core.status import FAILED, PUBLISHED, READY_TO_POST
+from autonomedia.platforms.mastodon.task_handler import MastodonHandler
 
 # Structured JSON logging
 structlog.configure(processors=[structlog.processors.JSONRenderer()])

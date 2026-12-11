@@ -6,12 +6,12 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from src.autonomedia.core.database import (
+from autonomedia.core.database import (
     async_get_ideas_by_status,
     async_init_db,
     async_store_idea,
 )
-from src.autonomedia.core.status import PENDING_REWRITE
+from autonomedia.core.status import PENDING_REWRITE
 
 logger = logging.getLogger("api_ideas")
 

@@ -69,6 +69,9 @@ indent-style = "space"
 [tool.mypy]
 # Mypy configuration for strict safety
 python_version = "3.12"
+# Resolve `autonomedia.*` to the source tree, not the installed copy.
+mypy_path = "src"
+explicit_package_bases = true
 # Active pipeline: incremental API/DB/scheduler/CLI surface.
 # Legacy agent/browser/platform modules are not yet typed; see INC-09 report.
 files = [
@@ -113,3 +116,15 @@ dev = [
     "mutmut",
 ]
 
+
+[tool.mutmut]
+# Mutation smoke oracle: one module with real branch logic whose unit tests
+# are fast, so a full pass takes seconds. source_paths copies the package tree
+# into the sandbox; only_mutate keeps the mutants to database.py.
+# Not the FastAPI routers: mutmut 3 skips decorated functions, so routers and
+# status.py (constants only) yield zero mutants.
+source_paths = ["src"]
+only_mutate = ["src/autonomedia/core/database.py"]
+pytest_add_cli_args_test_selection = ["tests/unit"]
+also_copy = ["scripts", "frontend"]
+mutants_dir = "runtime/mutants"

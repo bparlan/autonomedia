@@ -11,9 +11,9 @@ import argparse
 import asyncio
 import sys
 
-from src.autonomedia.core.database import init_db
-from src.autonomedia.core.logging import configure_logging
-from src.autonomedia.scheduler import process_ready_ideas
+from autonomedia.core.database import init_db
+from autonomedia.core.logging import configure_logging
+from autonomedia.scheduler import process_ready_ideas
 
 
 def cmd_init_db(args: argparse.Namespace) -> None:

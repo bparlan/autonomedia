@@ -3,9 +3,9 @@
 
 import structlog
 
-from src.autonomedia.ai.analysis import AIAnalysisError
-from src.autonomedia.ai.rewriting.base import RewriteProvider
-from src.autonomedia.ai.rewriting.context import RewriteContext
+from autonomedia.ai.analysis import AIAnalysisError
+from autonomedia.ai.rewriting.base import RewriteProvider
+from autonomedia.ai.rewriting.context import RewriteContext
 
 logger = structlog.get_logger()
 

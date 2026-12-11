@@ -1,11 +1,11 @@
 import json
 import logging
 
-from src.autonomedia.ai.rewriting.context import RewriteContext
-from src.autonomedia.ai.rewriting.gemini import GeminiProvider
-from src.autonomedia.content.transforms.entity_normalizer import EntityNormalizer
-from src.autonomedia.core.database import get_pool
-from src.autonomedia.core.status import REWRITING
+from autonomedia.ai.rewriting.context import RewriteContext
+from autonomedia.ai.rewriting.gemini import GeminiProvider
+from autonomedia.content.transforms.entity_normalizer import EntityNormalizer
+from autonomedia.core.database import get_pool
+from autonomedia.core.status import REWRITING
 
 logger = logging.getLogger("ai_planner")
 

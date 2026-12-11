@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 # Import the health status integration function
-from src.autonomedia.checks.healthcheck import _get_status_data
+from autonomedia.checks.healthcheck import _get_status_data
 
 # Create FastAPI app instance for the API endpoint
 app = FastAPI(

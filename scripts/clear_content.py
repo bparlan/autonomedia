@@ -1,4 +1,4 @@
-from src.autonomedia.core.database import get_pool
+from autonomedia.core.database import get_pool
 
 
 def main():

@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from src.autonomedia import scheduler
+from autonomedia import scheduler
 
 
 class FakeHandler:

@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from src.autonomedia.core.posting_routine import (
+from autonomedia.core.posting_routine import (
     _apply_randomized_delay,
     _get_last_posted_at,
     _get_verified_content,
@@ -91,11 +91,11 @@ async def test_verified_mastodon_content_is_processed(db_pool):
         """, '1', 'Topic', 'blog', 'ready_to_post', '{"mastodon": "test content"}', json.dumps(verification_status))
 
     # Mock publish_mastodon to avoid actual browser calls
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
         mock_publish.return_value = {"status": "success", "url": "https://test.url/post/1"}
 
         # Mock delay to avoid waiting
-        with patch('src.autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
+        with patch('autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
             await posting_routine(dry_run=False, max_items=2)
 
     # Verify publish was called
@@ -114,8 +114,8 @@ async def test_non_verified_content_skipped(db_pool):
             VALUES ($1, $2, $3, $4, $5, $6)
         """, '2', 'Topic', 'blog', 'ready_to_post', '{"mastodon": "test content"}', json.dumps(verification_status))
 
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
-        with patch('src.autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+        with patch('autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
             await posting_routine(dry_run=False, max_items=2)
 
     # Verify publish was NOT called
@@ -136,8 +136,8 @@ async def test_expired_content_deprioritized(db_pool):
             VALUES ($1, $2, $3, $4, $5, $6)
         """, '4', 'Topic', 'blog', 'ready_to_post', '{"mastodon": "expired content"}', json.dumps(verification_status))
 
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
-        with patch('src.autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+        with patch('autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
             await posting_routine(dry_run=False, max_items=2)
 
     # Expired content should not be posted
@@ -158,8 +158,8 @@ async def test_priority_content_bypasses_expiration(db_pool):
             VALUES ($1, $2, $3, $4, $5, $6, $7)
         """, '5', 'Topic', 'blog', 'ready_to_post', '{"mastodon": "priority content"}', json.dumps(verification_status), '{"priority": true}')
 
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
-        with patch('src.autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+        with patch('autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
             await posting_routine(dry_run=False, max_items=2)
 
     # Priority content should still be posted
@@ -178,7 +178,7 @@ async def test_dry_run_creates_no_post_history(db_pool):
             VALUES ($1, $2, $3, $4, $5, $6)
         """, '6', 'Topic', 'blog', 'ready_to_post', '{"mastodon": "test content"}', json.dumps(verification_status))
 
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
         await posting_routine(dry_run=True, max_items=2)
 
     # Verify publish was NOT called
@@ -218,8 +218,8 @@ async def test_first_execution_posts_one_item(db_pool):
                 VALUES ($1, $2, $3, $4, $5, $6)
             """, f'8_{i}', 'Topic', 'blog', 'ready_to_post', f'{{"mastodon": "content {i}"}}', json.dumps(verification_status))
 
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
-        with patch('src.autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+        with patch('autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
             await posting_routine(dry_run=False, max_items=2)
 
     # Should post exactly 1 item
@@ -239,8 +239,8 @@ async def test_posts_one_to_two_items(db_pool):
                 VALUES ($1, $2, $3, $4, $5, $6)
             """, f'9_{i}', 'Topic', 'blog', 'ready_to_post', f'{{"mastodon": "content {i}"}}', json.dumps(verification_status))
 
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
-        with patch('src.autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+        with patch('autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
             await posting_routine(dry_run=False, max_items=2)
 
     # Should post at most 2 items
@@ -266,8 +266,8 @@ async def test_mixed_verified_unverified_platforms(db_pool):
             VALUES ($1, $2, $3, $4, $5, $6)
         """, '3', 'Topic', 'blog', 'ready_to_post', json.dumps(prepared), json.dumps(verification_status_mixed))
 
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
-        with patch('src.autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+        with patch('autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
             await posting_routine(dry_run=False, max_items=2)
 
     # Should only post mastodon (verified), not bluesky
@@ -296,8 +296,8 @@ async def test_second_execution_within_8_hours_no_additional(db_pool):
             VALUES ('recent_post', 'mastodon', 'published', 'url', $1)
         """, recent_dt)
 
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
-        with patch('src.autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+        with patch('autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
             await posting_routine(dry_run=False, max_items=2)
 
     # Should post only 1 item (second item blocked by 8-hour window)
@@ -325,8 +325,8 @@ async def test_execution_after_8_hours_second_item_allowed(db_pool):
             VALUES ('old_post', 'mastodon', 'published', 'url', $1)
         """, old_dt)
 
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
-        with patch('src.autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+        with patch('autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
             await posting_routine(dry_run=False, max_items=2)
 
     # Should post 2 items (8+ hours passed, second item allowed)
@@ -351,8 +351,8 @@ async def test_item_without_verification_status_skipped(db_pool):
             VALUES ($1, $2, $3, $4, $5, $6)
         """, '10', 'Topic', 'blog', 'ready_to_post', '{"mastodon": "test content"}', '{}')
 
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
-        with patch('src.autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+        with patch('autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
             await posting_routine(dry_run=False, max_items=2)
 
     mock_publish.assert_not_called()
@@ -369,8 +369,8 @@ async def test_no_verified_content_graceful_exit(db_pool):
             VALUES ($1, $2, $3, $4, $5, $6)
         """, '11', 'Topic', 'blog', 'ready_to_post', '{"mastodon": "content"}', '{"mastodon": {"verified": false}}')
 
-    with patch('src.autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
-        with patch('src.autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
+    with patch('autonomedia.core.posting_routine.publish_mastodon', new_callable=AsyncMock) as mock_publish:
+        with patch('autonomedia.core.posting_routine._apply_randomized_delay', new_callable=AsyncMock):
             # Should not raise any exception
             await posting_routine(dry_run=False, max_items=2)
 

@@ -9,7 +9,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from src.autonomedia.core.database import (
+from autonomedia.core.database import (
     async_get_ideas_by_status,
     async_init_db,
     async_store_idea,
@@ -18,7 +18,7 @@ from src.autonomedia.core.database import (
     get_pool,
     mark_posted,
 )
-from src.autonomedia.core.status import PENDING_REWRITE, POSTED, PUBLISHED
+from autonomedia.core.status import PENDING_REWRITE, POSTED, PUBLISHED
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ async def test_async_get_ideas_by_status_filters(db):
     first = await async_store_idea(topic="first", base_content="a", platforms=[])
     second = await async_store_idea(topic="second", base_content="b", platforms=[])
 
-    from src.autonomedia.core.database import update_idea_status
+    from autonomedia.core.database import update_idea_status
 
     update_idea_status(second, PUBLISHED)
 

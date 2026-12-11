@@ -64,9 +64,9 @@ def test_platform_adapter_structure():
         with open(init_file) as f:
             content = f.read()
             # Should not import other platforms
-            assert "from src.autonomedia.platforms.linkedin" not in content, \
+            assert "from autonomedia.platforms.linkedin" not in content, \
                 "LinkedIn platform should not import other platforms"
-            assert "from src.autonomedia.platforms.x" not in content, \
+            assert "from autonomedia.platforms.x" not in content, \
                 "X platform should not import other platforms"
-            assert "from src.autonomedia.platforms.mastodon" not in content, \
+            assert "from autonomedia.platforms.mastodon" not in content, \
                 "Mastodon platform should not import other platforms"

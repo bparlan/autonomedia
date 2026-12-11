@@ -7,9 +7,9 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
-from src.autonomedia.ai.rewrites import rewrite_for_platform
-from src.autonomedia.core.database import async_get_idea
-from src.autonomedia.core.status import FAILED, PENDING_REWRITE
+from autonomedia.ai.rewrites import rewrite_for_platform
+from autonomedia.core.database import async_get_idea
+from autonomedia.core.status import FAILED, PENDING_REWRITE
 
 logger = logging.getLogger("api_posting")
 

@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
 
-from src.autonomedia.core.database import get_pool
+from autonomedia.core.database import get_pool
 
 load_dotenv()
 logger = logging.getLogger("telegram_bot")

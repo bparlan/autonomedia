@@ -5,8 +5,8 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 
-from src.autonomedia.core.database import get_pool
-from src.autonomedia.core.status import FAILED, PUBLISHED, READY_TO_POST
+from autonomedia.core.database import get_pool
+from autonomedia.core.status import FAILED, PUBLISHED, READY_TO_POST
 
 logger = logging.getLogger("posting_routine")
 
@@ -54,8 +54,8 @@ async def _get_verified_content(platform: str) -> list:
     Returns:
         List of content rows that are verified and ready to post
     """
-    from src.autonomedia.core.database import get_pool
-    from src.autonomedia.core.utils.verification import (
+    from autonomedia.core.database import get_pool
+    from autonomedia.core.utils.verification import (
         get_verified_at_timestamp,
         is_platform_verified,
         parse_verification_status,
@@ -176,7 +176,7 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
     log_event("Starting posting routine", dry_run=dry_run, max_items=max_items)
 
     # Get supported platforms from platform abstraction layer
-    from src.autonomedia.core.platform import get_supported_platforms
+    from autonomedia.core.platform import get_supported_platforms
 
     platforms = get_supported_platforms()
 
@@ -270,7 +270,7 @@ async def posting_routine(dry_run: bool = False, max_items: int = 2):
 
             try:
                 # Use unified platform API
-                from src.autonomedia.core.platform import post as unified_post
+                from autonomedia.core.platform import post as unified_post
 
                 # Prepare options for unified platform API
                 post_options = {

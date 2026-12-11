@@ -1,4 +1,4 @@
-from src.autonomedia.core.error_resolver import ErrorResolver
+from autonomedia.core.error_resolver import ErrorResolver
 
 
 def test_error_resolver_classifies_transient_vs_fatal():
@@ -18,7 +18,7 @@ class MockWorker:
         self.platform_id = platform_id
 
 def test_circuit_breaker_halts_paused_platform():
-    from src.autonomedia.core.poller import StatusPoller
+    from autonomedia.core.poller import StatusPoller
 
     poller = StatusPoller()
     platform = {"id": "1", "is_paused": True}

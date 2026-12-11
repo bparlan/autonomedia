@@ -6,11 +6,11 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from src.autonomedia.core.database import get_pool
-from src.autonomedia.core.error_resolver import ErrorResolver
-from src.autonomedia.core.logger import log_post_event
-from src.autonomedia.core.logging import configure_logging
-from src.autonomedia.core.status import FAILED, HALTED, POSTED
+from autonomedia.core.database import get_pool
+from autonomedia.core.error_resolver import ErrorResolver
+from autonomedia.core.logger import log_post_event
+from autonomedia.core.logging import configure_logging
+from autonomedia.core.status import FAILED, HALTED, POSTED
 
 error_resolver = ErrorResolver()
 

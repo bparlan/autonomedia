@@ -11,8 +11,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from src.autonomedia import scheduler
-from src.autonomedia.core.database import INIT_SCHEMA
+from autonomedia import scheduler
+from autonomedia.core.database import INIT_SCHEMA
 
 
 class FakeHandler:

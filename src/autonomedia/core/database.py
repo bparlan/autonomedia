@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from src.autonomedia.core.status import (
+from autonomedia.core.status import (
     FAILED,
     PENDING_REWRITE,
     POSTED,

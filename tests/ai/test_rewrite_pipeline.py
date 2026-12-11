@@ -1,6 +1,6 @@
 import pytest
 
-from src.autonomedia.ai.rewriting.context import RewriteContext
+from autonomedia.ai.rewriting.context import RewriteContext
 
 
 @pytest.mark.asyncio

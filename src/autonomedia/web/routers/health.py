@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter, HTTPException
 
-from src.autonomedia.checks.healthcheck import get_health_status
-from src.autonomedia.core.status import HEALTHY, UNHEALTHY
+from autonomedia.checks.healthcheck import get_health_status
+from autonomedia.core.status import HEALTHY, UNHEALTHY
 
 router = APIRouter()
 

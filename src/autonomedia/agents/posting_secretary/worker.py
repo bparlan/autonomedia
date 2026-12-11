@@ -8,12 +8,12 @@ import json
 
 import structlog
 
-from src.autonomedia.ai.moderation import ModerationAdapter
-from src.autonomedia.ai.rewriting.context import RewriteContext
-from src.autonomedia.ai.rewriting.gemini import GeminiProvider
-from src.autonomedia.content.transforms.entity_normalizer import EntityNormalizer
-from src.autonomedia.core.database import get_pool, record_post
-from src.autonomedia.core.status import APPROVED, PREPARED
+from autonomedia.ai.moderation import ModerationAdapter
+from autonomedia.ai.rewriting.context import RewriteContext
+from autonomedia.ai.rewriting.gemini import GeminiProvider
+from autonomedia.content.transforms.entity_normalizer import EntityNormalizer
+from autonomedia.core.database import get_pool, record_post
+from autonomedia.core.status import APPROVED, PREPARED
 
 # Structured JSON logging as per Autonomedia guidelines
 structlog.configure(processors=[structlog.processors.JSONRenderer()])

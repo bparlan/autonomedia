@@ -1,3 +1,3 @@
-from src.autonomedia.cli.main import main
+from autonomedia.cli.main import main
 
 main()

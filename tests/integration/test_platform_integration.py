@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.autonomedia.browser.provider import BrowserProvider
-from src.autonomedia.core.platform import (
+from autonomedia.browser.provider import BrowserProvider
+from autonomedia.core.platform import (
     batch_post,
     get_handler,
     get_supported_platforms,
@@ -102,7 +102,7 @@ async def test_unified_api_routing_sample():
 @pytest.mark.asyncio
 async def test_unified_api_routes_to_x_handler(mock_browser_provider):
     """Test unified API routes to X handler."""
-    with patch("src.autonomedia.core.platform.get_handler", return_value=mock_browser_provider):
+    with patch("autonomedia.core.platform.get_handler", return_value=mock_browser_provider):
             result = await post(test_content, x_options)
             
             # Verify routing occurred
@@ -122,9 +122,9 @@ async def test_unified_api_supports_multiple_platforms():
 @pytest.mark.asyncio
 async def test_get_handler_returns_correct_instantiation():
     """Test that get_handler instantiates the correct handler class."""
-    with patch("src.autonomedia.core.platform.XHandler") as MockX, \
-         patch("src.autonomedia.core.platform.LinkedinHandler") as MockLinkedin, \
-         patch("src.autonomedia.core.platform.MastodonHandler") as MockMastodon:
+    with patch("autonomedia.core.platform.XHandler") as MockX, \
+         patch("autonomedia.core.platform.LinkedinHandler") as MockLinkedin, \
+         patch("autonomedia.core.platform.MastodonHandler") as MockMastodon:
         
         # Mock browser_data_dir for instantiation
         mock_browser_provider = MagicMock()
@@ -346,7 +346,7 @@ async def test_batch_post_unified_api(mock_browser_provider, test_content):
     handler = MagicMock()
     handler.post.return_value = {"success": True, "post_id": "test-post"}
     
-    with patch("src.autonomedia.core.platform.get_handler", return_value=handler):
+    with patch("autonomedia.core.platform.get_handler", return_value=handler):
         contents = ["Content 1", "Content 2"]
         options = {"platform": "mastodon", "content_id": "batch-test"}
         
@@ -686,7 +686,7 @@ async def test_summary_without_title(mock_browser_provider):
 @pytest.mark.asyncio
 async def test_convenience_function_post_to_linkedin(mock_browser_provider, test_content):
     """Test convenience function post_to_linkedin."""
-    with patch("src.autonomedia.core.platform.post", return_value={"success": True}) as mock_post:
+    with patch("autonomedia.core.platform.post", return_value={"success": True}) as mock_post:
         result = await post_to_linkedin(test_content, {"content_id": "test"})
         
         # Verify call was made
@@ -697,7 +697,7 @@ async def test_convenience_function_post_to_linkedin(mock_browser_provider, test
 @pytest.mark.asyncio
 async def test_convenience_function_post_to_x(mock_browser_provider, test_content):
     """Test convenience function post_to_x."""
-    with patch("src.autonomedia.core.platform.post", return_value={"success": True}) as mock_post:
+    with patch("autonomedia.core.platform.post", return_value={"success": True}) as mock_post:
         result = await post_to_x(test_content, {"content_id": "test"})
         
         # Verify call was made
@@ -718,7 +718,7 @@ async def test_handler_unavailable_fallback():
 @pytest.mark.asyncio
 async def test_normalize_content_without_options(mock_browser_provider, test_content):
     """Test normalize_content without options defaults to standard rules."""
-    from src.autonomedia.core.platform import normalize_content
+    from autonomedia.core.platform import normalize_content
     
     # Normalize without options
     normalized = await normalize_content(test_content)
@@ -731,7 +731,7 @@ async def test_normalize_content_without_options(mock_browser_provider, test_con
 @pytest.mark.asyncio
 async def test_normalize_content_with_platform_options(mock_browser_provider, test_content):
     """Test normalize_content with platform-specific options."""
-    from src.autonomedia.core.platform import normalize_content
+    from autonomedia.core.platform import normalize_content
     
     # Normalize for X (should strip markdown)
     x_options = {"platform": "x"}
@@ -743,7 +743,7 @@ async def test_normalize_content_with_platform_options(mock_browser_provider, te
 @pytest.mark.asyncio
 async def test_normalize_content_for_linkedin(mock_browser_provider, test_content):
     """Test normalize_content for LinkedIn (should extract title)."""
-    from src.autonomedia.core.platform import normalize_content
+    from autonomedia.core.platform import normalize_content
     
     # Normalize for LinkedIn
     linkedin_options = {"platform": "linkedin"}

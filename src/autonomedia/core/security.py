@@ -1,11 +1,10 @@
 import datetime
 
+from autonomedia.web.models import UserPydantic  # Import Pydantic User model
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 
-from src.autonomedia.web.models import UserPydantic  # Import Pydantic User model
-
-# from src.autonomedia.core.db import get_db # get_db is not used in get_current_user
+# from autonomedia.core.db import get_db # get_db is not used in get_current_user
 
 # Define the OAuth2 scheme for token retrieval
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/token")

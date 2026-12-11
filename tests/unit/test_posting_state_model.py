@@ -14,8 +14,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from src.autonomedia import scheduler
-from src.autonomedia.core.database import (
+from autonomedia import scheduler
+from autonomedia.core.database import (
     close_connection,
     get_idea,
     get_pool,
@@ -25,7 +25,7 @@ from src.autonomedia.core.database import (
     set_verification,
     store_idea,
 )
-from src.autonomedia.core.status import FAILED, POSTED, PUBLISHED, READY_TO_POST
+from autonomedia.core.status import FAILED, POSTED, PUBLISHED, READY_TO_POST
 
 
 @pytest.fixture

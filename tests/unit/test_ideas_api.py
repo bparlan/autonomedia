@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from src.autonomedia.web.main import app
+from autonomedia.web.main import app
 
 
 @pytest.fixture

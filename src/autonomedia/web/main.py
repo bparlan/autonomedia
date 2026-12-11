@@ -2,7 +2,7 @@
 
 import uvicorn
 
-from src.autonomedia.core.logging import configure_logging
+from autonomedia.core.logging import configure_logging
 
 from .app import app
 

@@ -6,7 +6,7 @@ test suite presence, and source code integrity.
 
 from pathlib import Path
 
-from src.autonomedia.core.database import get_pool
+from autonomedia.core.database import get_pool
 
 
 def _get_status_data() -> dict[str, str]:

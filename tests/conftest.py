@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # Mock database client for tests without actual database
 try:
-    from src.autonomedia.database.client import DatabaseClient
+    from autonomedia.database.client import DatabaseClient
     HAS_DATABASE = True
 except ImportError:
     HAS_DATABASE = False

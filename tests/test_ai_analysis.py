@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from src.autonomedia.ai.analysis import perform_ai_analysis
+from autonomedia.ai.analysis import perform_ai_analysis
 
 
 # Mocking the DatabaseClient for AnalysisStorage tests
@@ -25,7 +25,7 @@ class MockPool:
 def mock_dependencies(monkeypatch):
     # Patch AnalysisStorage's DatabaseClient to use our mock.
     monkeypatch.setattr(
-        'src.autonomedia.core.storage.analysis_storage', 
+        'autonomedia.core.storage.analysis_storage', 
         'DatabaseClient', 
         MockDatabaseClient
     )

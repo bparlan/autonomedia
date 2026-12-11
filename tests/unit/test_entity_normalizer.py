@@ -1,4 +1,4 @@
-from src.autonomedia.content.transforms.entity_normalizer import EntityNormalizer
+from autonomedia.content.transforms.entity_normalizer import EntityNormalizer
 
 
 def test_normalization():

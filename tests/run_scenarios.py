@@ -1,7 +1,7 @@
 import asyncio
 import json
 
-from src.autonomedia.database.client import DatabaseClient
+from autonomedia.database.client import DatabaseClient
 
 
 async def run_scenario_test():

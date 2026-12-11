@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-from src.autonomedia.core.database import get_pool, init_db
+from autonomedia.core.database import get_pool, init_db
 
 
 def ingest_csv(csv_path: Path):

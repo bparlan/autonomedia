@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from src.autonomedia.core.platform import (
+from autonomedia.core.platform import (
     adapt_content_for_platform,
     get_platform_constraints,
     normalize_content,
@@ -346,9 +346,9 @@ class TestPlatformConstraintsConsistency:
 
     def test_constraints_match_handler_constants(self):
         """Platform constraints should match handler CHARACTER_LIMITS."""
-        from src.autonomedia.platforms.linkedin.task_handler import LinkedInHandler
-        from src.autonomedia.platforms.mastodon.task_handler import MastodonHandler
-        from src.autonomedia.platforms.x.task_handler import XHandler
+        from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
+        from autonomedia.platforms.mastodon.task_handler import MastodonHandler
+        from autonomedia.platforms.x.task_handler import XHandler
         
         # Mastodon
         mastodon_constraints = get_platform_constraints("mastodon")

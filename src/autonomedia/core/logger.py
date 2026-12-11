@@ -1,6 +1,6 @@
 """Log posting events to post_history (SQLite edition)."""
 
-from src.autonomedia.core.database import get_pool
+from autonomedia.core.database import get_pool
 
 
 def log_post_event(

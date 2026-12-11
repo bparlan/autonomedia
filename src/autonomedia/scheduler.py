@@ -7,24 +7,25 @@ import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from src.autonomedia.core.database import (
+from autonomedia.core.database import (
     async_get_ready_ideas as get_ready_ideas,
 )
-from src.autonomedia.core.database import (
+from autonomedia.core.database import (
     async_mark_posted as mark_posted,
 )
-from src.autonomedia.core.database import (
+from autonomedia.core.database import (
     async_record_post as record_post,
 )
-from src.autonomedia.core.database import get_pool
-from src.autonomedia.core.status import POSTED, PUBLISHED
-from src.autonomedia.platforms.linkedin.task_handler import (
+from autonomedia.core.database import get_pool
+from autonomedia.core.logging import configure_logging
+from autonomedia.core.status import POSTED, PUBLISHED
+from autonomedia.platforms.linkedin.task_handler import (
     LinkedInHandler as LinkedInHandlerOriginal,
 )
-from src.autonomedia.platforms.mastodon.task_handler import (
+from autonomedia.platforms.mastodon.task_handler import (
     MastodonHandler as MastodonHandlerOriginal,
 )
-from src.autonomedia.platforms.x.task_handler import XHandler as XHandlerOriginal
+from autonomedia.platforms.x.task_handler import XHandler as XHandlerOriginal
 
 logger = logging.getLogger("autonomedia.scheduler")
 
@@ -134,3 +135,13 @@ async def process_idea(idea: dict[str, Any]) -> None:
             logger.exception(f"Failed to post idea {idea_id} to {platform}: {e}")
             await record_post(idea_id, platform, False, error=str(e))
         await asyncio.sleep(1)  # Small delay between platforms
+
+
+def main() -> None:
+    """Run the posting loop until interrupted."""
+    configure_logging()
+    asyncio.run(process_ready_ideas())
+
+
+if __name__ == "__main__":
+    main()

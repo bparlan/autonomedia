@@ -5,18 +5,18 @@ import asyncio
 import logging
 import os
 
-from src.autonomedia.ai.rewrites import rewrite_for_platform
-from src.autonomedia.core.database import (
+from autonomedia.ai.rewrites import rewrite_for_platform
+from autonomedia.core.database import (
     async_get_idea,
     async_init_db,
     async_mark_posted,
     async_record_post,
     async_update_idea_status,
 )
-from src.autonomedia.core.logging import configure_logging
-from src.autonomedia.platforms.linkedin.task_handler import LinkedInHandler
-from src.autonomedia.platforms.mastodon.task_handler import MastodonHandler
-from src.autonomedia.platforms.x.task_handler import XHandler
+from autonomedia.core.logging import configure_logging
+from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
+from autonomedia.platforms.mastodon.task_handler import MastodonHandler
+from autonomedia.platforms.x.task_handler import XHandler
 
 logger = logging.getLogger("autonomedia.manual")
 
@@ -28,7 +28,7 @@ def approve_idea(idea_id: str, platform: str, verified: bool) -> None:
 
 
 async def _set_verification(idea_id: str, platform: str, verified: bool) -> None:
-    from src.autonomedia.core.database import async_set_verification
+    from autonomedia.core.database import async_set_verification
 
     await async_set_verification(idea_id, platform, verified)
 
@@ -115,7 +115,7 @@ async def main(args: argparse.Namespace) -> None:
 
     if getattr(args, "create", False):
         # Create a new idea
-        from src.autonomedia.core.database import store_idea
+        from autonomedia.core.database import store_idea
 
         idea_id = store_idea(
             args.topic,

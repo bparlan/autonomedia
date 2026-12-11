@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.autonomedia.ingestion.content_ingestor import capture_content_idea
+from autonomedia.ingestion.content_ingestor import capture_content_idea
 
 
 def test_capture_content_idea_success():

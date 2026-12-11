@@ -1,7 +1,7 @@
 import sqlite3
 
+from autonomedia.core.database import close_connection, init_db
 from scripts.db.migration_001 import migrate
-from src.autonomedia.core.database import close_connection, init_db
 
 
 def test_fresh_db_has_duration_and_status_fields(tmp_path, monkeypatch):

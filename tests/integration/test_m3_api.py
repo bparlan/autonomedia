@@ -1,13 +1,13 @@
 # Integration tests for Milestone M3 API endpoints
 
 import pytest
+from autonomedia.web.models import Base, Comment, Content, Like, User
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from src.autonomedia.web.main import app
-from src.autonomedia.web.models import Base, Comment, Content, Like, User
 
-from src.autonomedia.core.db import get_db
+from autonomedia.core.db import get_db
+from autonomedia.web.main import app
 
 # Database setup for testing
 SQLALCHEMY_DATABASE_URL = "sqlite:///./test.db"

@@ -5,19 +5,19 @@ import os
 
 import pytest
 
-from src.autonomedia.ai.rewrites import rewrite_for_platform
-from src.autonomedia.core.database import (
+from autonomedia.ai.rewrites import rewrite_for_platform
+from autonomedia.core.database import (
     async_init_db as init_db,
 )
-from src.autonomedia.core.database import (
+from autonomedia.core.database import (
     async_set_verification as set_verification,
 )
-from src.autonomedia.core.database import (
+from autonomedia.core.database import (
     async_store_idea as store_idea,
 )
-from src.autonomedia.platforms.linkedin.task_handler import LinkedInHandler
-from src.autonomedia.platforms.mastodon.task_handler import MastodonHandler
-from src.autonomedia.platforms.x.task_handler import XHandler
+from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
+from autonomedia.platforms.mastodon.task_handler import MastodonHandler
+from autonomedia.platforms.x.task_handler import XHandler
 
 
 @pytest.mark.asyncio

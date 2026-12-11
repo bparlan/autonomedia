@@ -4,9 +4,9 @@ import logging
 from unittest.mock import patch
 
 import pytest
-from src.autonomedia.database.client import DatabaseClient
+from autonomedia.database.client import DatabaseClient
 
-from src.autonomedia.core.worker import poller, worker
+from autonomedia.core.worker import poller, worker
 
 logger = logging.getLogger("test_worker")
 
@@ -24,7 +24,7 @@ async def test_worker_flow():
         """, "t-1", "TEST-WORKER", "TestType", "ready_to_post",
             json.dumps("Test Content"), json.dumps(["mastodon"]))
 
-    with patch("src.autonomedia.core.worker.PLATFORM_HANDLERS", {"mastodon": mock_post}) as mock_post:
+    with patch("autonomedia.core.worker.PLATFORM_HANDLERS", {"mastodon": mock_post}) as mock_post:
 
         poller_task = asyncio.create_task(poller(queue, stop_event))
         worker_task = asyncio.create_task(worker("TEST", queue, stop_event))
