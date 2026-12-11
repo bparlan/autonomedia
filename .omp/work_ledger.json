@@ -27,7 +27,7 @@
     {
       "id": "INC-03",
       "title": "DB migration: duration + status fields on ideas table",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "allowlist": [
         "src/autonomedia/core/database.py",
         "scripts/db/migration_001.py"
