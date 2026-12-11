@@ -1,11 +1,11 @@
 {
   "project": "autonomedia",
-  "runner_status": "IDLE",
-  "active_increment_id": null,
-  "active_worktree_path": null,
+  "runner_status": "ACTIVE",
+  "active_increment_id": "INC-10",
+  "active_worktree_path": ".omp/worktrees/inc-10",
   "consecutive_failures": 0,
   "max_repair_cycles": 3,
-  "lease_acquired_at": null,
-  "lease_expires_at": null,
+  "lease_acquired_at": "2026-12-11T14:55:07Z",
+  "lease_expires_at": "2026-12-11T16:55:07Z",
   "last_audit_verdict": "CLEAN"
 }
