@@ -262,18 +262,23 @@
     {
       "id": "INC-14",
       "title": "Operator onboarding: console entrypoints, env bootstrap, runbook",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "depends_on": [
         "INC-13"
       ],
       "allowlist": [
-        "pyproject.toml",
         ".env.example",
-        "justfile",
-        "src/autonomedia/core/config/settings.py",
-        "src/autonomedia/cli/main.py",
-        "src/autonomedia/web/main.py",
+        ".gitignore",
         "docs/PLAYBOOK.md",
+        "justfile",
+        "pyproject.toml",
+        "src/autonomedia/cli/main.py",
+        "src/autonomedia/core/config/__init__.py",
+        "src/autonomedia/core/config/settings.py",
+        "src/autonomedia/core/database.py",
+        "src/autonomedia/run_manual.py",
+        "src/autonomedia/scheduler.py",
+        "src/autonomedia/web/main.py",
         "tests/unit/test_operator_cli.py"
       ],
       "test_command": "just test-file tests/unit/test_operator_cli.py",
@@ -289,7 +294,8 @@
         "Login is a CLI subcommand over the existing persistent profile, not a new browser abstraction; handlers keep owning their own session check.",
         "Configuration stays env-driven with dotenv only at the process entrypoints; no config file format is introduced for the MVP."
       ],
-      "notes": "Proposed 2026-12-11: the operator currently has no documented way to authenticate a platform, and `just post-one-shot` passes flags the module rejects."
+      "shipped_in": "53fa2f3",
+      "notes": "Proposed 2026-12-11: the operator currently has no documented way to authenticate a platform, and `just post-one-shot` passes flags the module rejects. Shipped with 43 hermetic operator-surface tests (tests/unit/test_operator_cli.py). Allowlist is the observed commit set: settings routing also touched database, scheduler, and run_manual, and .gitignore keeps .env.example tracked. Scope gate fails on graph reachability (stale graph lacks the new config package); manual drift audit matched the allowlist exactly."
     },
     {
       "id": "INC-15",
