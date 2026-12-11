@@ -89,15 +89,15 @@
       ],
       "test_command": "just test-file tests/unit/test_logging.py",
       "notes": "Module shipped with entrypoint adoption (CLI, worker, manual runner, web); the ledger allowlist was widened to the files that configure logging, otherwise the module would be dead code.",
-      "allowedlist": [
+      "shipped_in": "6e5e3fa",
+      "shipped_allowlist": [
         "src/autonomedia/core/logging.py",
         "src/autonomedia/core/worker.py",
         "src/autonomedia/run_manual.py",
         "src/autonomedia/cli/main.py",
         "src/autonomedia/web/main.py",
         "tests/unit/test_logging.py"
-      ],
-      "shipped_in": "6e5e3fa"
+      ]
     },
     {
       "id": "INC-09",
@@ -152,7 +152,9 @@
         "Unify the schema in core/database.py; delete src/autonomedia/database/schema.py and DatabaseClient once no collectable test imports them.",
         "Delete core/worker.py poller (broken f-string SQL, non-canonical posting status, only importer is an uncollectable test)."
       ],
-      "allowedlist": [
+      "shipped_in": "b974685",
+      "notes": "Shipped allowlist includes the four test files whose imports/patch targets the schema unification invalidated; tree-wide scope gate remains defective (verify-scope.py cannot see worktree paths or DECLARES edges).",
+      "shipped_allowlist": [
         "src/autonomedia/core/database.py",
         "src/autonomedia/database/",
         "src/autonomedia/scheduler.py",
@@ -162,9 +164,7 @@
         "tests/unit/test_scheduler_pause.py",
         "tests/unit/test_scheduler_post.py",
         "tests/test_m13_migration.py"
-      ],
-      "shipped_in": "b974685",
-      "notes": "Shipped allowlist includes the four test files whose imports/patch targets the schema unification invalidated; tree-wide scope gate remains defective (verify-scope.py cannot see worktree paths or DECLARES edges)."
+      ]
     },
     {
       "id": "INC-11",
@@ -374,10 +374,12 @@
         "INC-16"
       ],
       "allowlist": [
+        "README.md",
         "docs/CHANGELOG.md",
-        "docs/ROADMAP.md",
         "docs/PLAYBOOK.md",
-        ".omp/run_state.json",
+        "docs/ROADMAP.md",
+        ".env.example",
+        "plans/autonomedia-mvp-plan-v2.md",
         ".omp/work_ledger.json"
       ],
       "test_command": "just check && uv run python -m pytest -q",
@@ -391,8 +393,8 @@
       "decisions": [
         "Cleanup is a separate increment so the work ledger closes on a green, documented state instead of a bare merge."
       ],
-      "notes": "Closed 2026-12-11. README rewritten to the shipped flow (SQLite fa\u00e7ade, scheduler pause/cooldown/backoff/attempt budget, CLI recipes, API surface, tests); CHANGELOG 0.9.0 records the increment campaign. Worktrees for INC-04..INC-16 removed and their branches deleted; only main remains. Green: 110 passed + 1 pre-existing xpassed, integration 3, e2e 7, ruff/mypy clean.",
-      "shipped_in": "docs(next)"
+      "notes": "Closed 2026-12-11 in aa1a66e with a documentation-correction follow-up in the same closure window: README rewritten to the shipped flow; CHANGELOG 0.9.0; PLAYBOOK and ROADMAP corrected (GEMINI_API_KEY no longer exists in code); plans/autonomedia-mvp-plan-v2.md added as the frozen INC-01..INC-17 historical record; ledger INC-17 allowlist/shipped_in reconciled with the observed commit set. Worktrees for INC-04..INC-16 removed, only main remains. Green: 110 passed + 1 pre-existing xpassed, integration 3, e2e 7, ruff/mypy clean. origin/main is at e30800f; INC-13..INC-17 are unpushed by operator choice.",
+      "shipped_in": "aa1a66e"
     }
   ]
 }

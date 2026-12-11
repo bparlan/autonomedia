@@ -102,7 +102,6 @@ cp .env.example .env   # optional; every setting has a local default
 | Profile root | `runtime/browser_profiles` | `BROWSER_DATA_DIR` |
 | Platform profile | `<root>/<platform>` | `<PLATFORM>_BROWSER_DATA_DIR` |
 | Platform token | none | `<PLATFORM>_AUTH_TOKEN` |
-| Rewrite model | none | `GEMINI_API_KEY` |
 
 ---
 

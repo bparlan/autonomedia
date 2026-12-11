@@ -32,7 +32,7 @@ Autonomedia aims to be the premier local-first autonomous publishing runtime, em
 
 ### Milestone 4: Stabilization, Registry Cleanup & Integration
 * **Goal:** Normalize project structure, enforce 3-layer registry patterns, and unify entry points.
-* **Status:** Active
+* **Status:** MVP shipped as v0.9.0 (INC-01..INC-17). Historical record: `plans/autonomedia-mvp-plan-v2.md`. Next milestone starts from a fresh `egm-brainstorm` round.
 
 ## Long-Term Backlog
 

@@ -43,7 +43,6 @@ the scheduler):
 | Profile root | `runtime/browser_profiles` | `BROWSER_DATA_DIR` |
 | Platform profile | `<root>/<platform>` | `<PLATFORM>_BROWSER_DATA_DIR` |
 | Platform token | none | `<PLATFORM>_AUTH_TOKEN` |
-| Rewrites | none | `GEMINI_API_KEY` |
 
 # DEVELOPMENT RULES
 
@@ -142,46 +141,52 @@ This ensures auditability for platforms silently removed from `Idea` posting que
 
 ## UI Framework Strategy & Development (Idea-Centric)
 
-As defined in `FRAMEWORK.md`, Autonomedia employs a hybrid UI framework strategy. When implementing new `Idea` management features or dashboards:
+The dashboard is a static, dependency-free frontend over the JSON API. There is no
+React build and no server-side template engine.
 
 ### 1. Design Phase:
 
--   **Determine UI Framework:** Prefer React for complex, interactive dashboards and dynamic data visualization (e.g., advanced analytics, real-time status updates, intricate `Idea` management interfaces). Use Jinja2 templates for simpler, server-rendered pages (e.g., static content, basic forms).
+-   **API first:** every dashboard action maps to a route under `src/autonomedia/web/routers/`.
+    If the UI needs data, add or reuse a JSON endpoint rather than embedding state in HTML.
+-   **No templating:** pages live in `frontend/public/index.html`; styles and rendering
+    in `frontend/static/app.js`. `src/web/` templates are archived and must not be revived.
 
 ### 2. Implementation Phase:
 
--   **React Components:** Create in `src/autonomedia/web/ui/` for complex `Idea` dashboards.
--   **Jinja2 Templates:** Create in `src/autonomedia/web/templates/` for simpler `Idea` related pages.
--   **API Endpoints:** Implement in `src/autonomedia/api/` (for data) and `src/autonomedia/web/router.py` (for UI-specific routes).
--   **Integration:** Integrate into `src/autonomedia/web/main.py` router using FastAPI patterns.
+-   **Routes:** create or extend the router for the domain (`ideas.py`, `health.py`);
+    register it in `src/autonomedia/web/app.py`.
+-   **Frontend:** update `frontend/public/index.html` sections and the matching
+    `frontend/static/app.js` handlers. Fetch JSON; never duplicate backend status logic.
+-   **Accessibility:** prefer role/label selectors in tests so e2e survives markup changes.
 
 ### 3. Testing Phase:
 
--   **Comprehensive Tests:** Write tests for happy paths and error paths for both UI and API, specifically for `Idea` creation, scheduling, and management.
--   **UI Rendering:** Verify dashboard renders correctly (React components) or templates display correctly (Jinja2).
--   **API Data Integrity:** Verify API returns correct JSON for `Idea` data and actions.
--   **Data Binding:** Test data binding between frontend and backend for `Idea` entities.
+-   **API contract:** unit tests in `tests/unit/` using the FastAPI test client, including
+    error paths.
+-   **UI behavior:** Playwright e2e in `tests/e2e/use_cases/`, run with Chromium, asserting
+    user-visible text and the requests the dashboard issues.
+-   **Data binding:** verify the dashboard renders the status and post-history fields the
+    API actually returns.
 
 ### 4. Integration Phase:
 
--   **Route Registration:** Ensure all `Idea` related routes are registered in the main app.
--   **Accessibility:** Verify endpoints are accessible and functional.
--   **Environment Testing:** Test in both development and production environments.
--   **Documentation:** Update relevant documentation (`SPEC.md`, `PLAYBOOK.md`) as needed.
+-   **Route registration:** one app (`src/autonomedia/web/app.py`), routers under it.
+-   **Environment:** `autonomedia-serve` must start from a clean `uv sync` with defaults.
 
 ## Common Pitfalls (Idea-Centric UI Development)
 
 ### Wrong Entry Point
--   **Problem:** Implementing `Idea` related routes in `src/autonomedia/web/server.py` instead of `src/autonomedia/web/main.py`.
--   **Solution:** Always integrate `Idea` features into the main app (`src/autonomedia/web/main.py`).
+-   **Problem:** Adding routes to a second FastAPI app or to a script instead of the
+    registered router set.
+-   **Solution:** Integrate through `src/autonomedia/web/routers/` and `app.py`.
 
 ### Architecture Deviation
--   **Problem:** Hardcoding HTML for complex `Idea` dashboards instead of using React components when appropriate.
--   **Solution:** Adhere to the hybrid UI strategy: React for dynamic `Idea` dashboards; Jinja2 templates for simpler pages.
+-   **Problem:** Reintroducing server-side templates or a JS build step for simple pages.
+-   **Solution:** Keep the vanilla dashboard; add an API route instead of a template.
 
 ### Duplicate Routes
--   **Problem:** Creating duplicate `/ideas` or similar endpoints with conflicting behavior.
--   **Solution:** Use a single entry point for `Idea` management; rename if needed.
+-   **Problem:** Creating duplicate `/api/ideas` endpoints with conflicting behavior.
+-   **Solution:** One router per domain; extend the existing route.
 
 ### Missing Tests
 -   **Problem:** `Idea` UI or API changes without corresponding tests.
@@ -223,123 +228,29 @@ If the review fails, the agent must abide by these rules when applying fixes:
 3. **Iron Law of Debugging:** If tests are failing, diagnose the root cause *before* changing code. Form a hypothesis, and test one hypothesis at a time.
 
 4. **Run Tests After Every Fix:** You must run `just test` and verify the `exitCode` before deciding a revision is complete.
+# VERIFICATION PROCEDURES (CURRENT)
 
-# M18S5 Implementation Procedures
-
-## Overview
-This document outlines the procedures and workflows implemented during the M18S5 milestone for Infrastructure Health Dashboard verification protocol optimization.
-
-## Implementation Steps
-
-### 1. Pre-implementation
-- Validate specification requirements (SPEC-M18S5)
-- Execute test evaluation (M18S5TE.md)
-- Approve specification (user approval stamp)
-
-### 2. Implementation
-- Apply specification to codebase via implement-specification
-- Execute evaluation-implementation (M18S5E.md)
-- Perform review-implementation (M18S5R.md)
-- Complete loop-closure validation (M18S5CLOSE-1.md)
-
-### 3. Post-implementation
-- Run documentation sync (sync-documentation)
-- Archive completed artifacts (close-milestone)
-- Update project documentation (sync-documentation)
-
-## M18S5 Specific Procedures
-
-### Browser-based React Component Validation
-- Execute Playwright E2E tests: `python3 -m playwright test tests/M18/test_health_dashboard_binding_e2e.py`
-- Validate React component integration in browser environment
-- Ensure proper error handling and state management
-
-### Environment Configuration
-- Set BASE_URL environment variable for all test scripts
-- Configure Playwright browser automation
-- Verify React component server integration
-
-### Quality Gates
-- Metadata validation (validate_metadata.py)
-- Lint evaluation gate (lint-evaluation-gate.py)
-- Artifact completeness verification
-- Loop-closure validation
-
-## Documentation Sync Workflow
-
-### Pre-ingestion Requirements
-- All milestone artifacts must be present (SPEC, VER, TSET, TE, C, E, R, CLOSE)
-- User approval must be stamped in specification
-- Loop-closure validation must pass
-
-### Post-ingestion Process
-1. Scan all M18S5 artifacts
-2. Compare against SPEC.md, DATA.md, PLAYBOOK.md, CHANGELOG.md
-3. Update canonical documentation
-4. Regenerate architecture diagrams (MANDATORY)
-5. Present all changes for user approval
-
-### Diagram Regeneration
-- Execute diagrammer skill to rebuild docs/diagrams/system_snapshot.mmd
-- Validate diagram against current codebase structure
-- Present diagram changes for approval
-
-## M18S5 Artifact Lineage
-
-```
-M18S5.md (SPEC) → M18S5V.md (VER) → M18S5T1.md (TSET)
-     ↓                                  ↓
-M18S5E.md (EVAL) ←─── M18S5TE.md (TE) ←─── M18S5C.md (COMPLETION)
-     ↓
-M18S5R.md (REVIEW) ←─── M18S5CLOSE-1.md (CLOSURE)
-```
-
-## Next Steps
-
-1. Execute Playwright E2E tests for React component validation
-2. Verify environment variable configuration
-3. Update documentation with M18S5-specific procedures
-4. Ensure all quality gates pass
-5. Archive completed milestone artifacts
-
-## Verification Commands
+Earlier milestone protocols (M18S5 and the React dashboard era) are history, not
+instructions: the React app and `src/web/` templates were archived in INC-09. Use the
+commands below.
 
 ```bash
-# Test React component validation via browser automation
-python3 -m playwright test tests/M18/test_health_dashboard_binding_e2e.py
+# Full default suite (unit + AI)
+uv run python -m pytest -q
 
-# Validate API endpoint with environment variable
-BASE_URL="http://localhost:8000" bash tests/M18/test_health_endpoint.sh
+# Integration on the real SQLite file facade
+uv run python -m pytest tests/integration -q
 
-# Verify dashboard accessibility
-BASE_URL="http://localhost:8000" bash tests/M18/test_health_dashboard_ui.sh
+# Browser e2e (needs Chromium: uv run playwright install chromium)
+uv run python -m pytest tests/e2e/use_cases -q
 
-# Validate healthcheck utility
-python3 tests/M18/test_healthcheck_utility.py
+# Static gate
+just check
 
-# Verify implementation evaluation
-python3 ~/devcode/aef/agent/bin/validate_metadata.py milestones/M18/M18S5.md milestones/M18/M18S5V.md milestones/M18/M18S5E.md milestones/M18/M18S5C.md
+# Single-file and collect-only gates
+just test-file tests/unit/test_scheduler_retry.py
+just test-collect tests/unit/test_scheduler_retry.py
 ```
 
-## Archive
-
-- `docs/skills.md` - Updated with sync-documentation skill
-- `docs/PLAYBOOK.md` - Added M18S5 implementation procedures
-- `docs/diagrams/system_snapshot.mmd` - Regenerated architecture overview
-
-
-## M18S5 Implementation Procedures
-
-
-### Implementation Overview
-
-The M18S5 milestone implemented Infrastructure Health Dashboard verification protocol optimization to eliminate technical debt and adapt to client-side React architecture.
-
-### Key Deliverables
-
-- Browser-based React component validation via Playwright
-- Environment variable BASE_URL usage in all test scripts
-- Zero hardcoded localhost:8000 references in test files
-- Generated verification protocol M18S5V.md
-- Only allowlist files modified, denylist files remain untouched
-- Browser-based React component validation replaces static HTML pattern matching
+Historical artifacts live in `docs/archive/`, `_archive/`, and the plans under
+`plans/`. Do not treat their file paths as live.
