@@ -272,6 +272,9 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             "attempt_count INTEGER DEFAULT 0",
             "last_attempt_at TIMESTAMP",
             "execution_duration REAL",
+            "last_posted_at TIMESTAMP",
+            "duration_days INTEGER DEFAULT NULL",
+            "post_count INTEGER DEFAULT 0",
         ],
     }
     for table, cols in columns.items():
