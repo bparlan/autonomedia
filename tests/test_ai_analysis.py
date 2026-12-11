@@ -18,7 +18,7 @@ class MockDatabaseClient:
 
 class MockPool:
     async def execute(self, query, *args):
-        
+        pass
 
 # Monkeypatching to use mocks for testing
 @pytest.fixture(autouse=True)
