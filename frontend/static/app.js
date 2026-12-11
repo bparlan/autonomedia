@@ -51,6 +51,7 @@ async function createIdea() {
         createOutputPre.textContent = JSON.stringify(result, null, 2);
         document.getElementById('idea-id-input').value = result.idea_id;
         updateHealth();
+        loadIdeas();
     } catch (err) {
         createOutputPre.textContent = `Error: ${err.message}`;
     } finally {
@@ -117,10 +118,75 @@ async function triggerPost() {
     }
 }
 
+// Sidebar navigation: swap views without a page reload.
+const VIEW_NAMES = ['ideas', 'platforms', 'scheduler'];
+
+function switchView(viewName) {
+    for (const name of VIEW_NAMES) {
+        const section = document.getElementById(`view-${name}`);
+        const button = document.querySelector(`.nav-item[data-view="${name}"]`);
+        if (name === viewName) {
+            section.hidden = false;
+            button.setAttribute('aria-current', 'page');
+        } else {
+            section.hidden = true;
+            button.removeAttribute('aria-current');
+        }
+    }
+    document.body.classList.remove('nav-open');
+    document.getElementById('nav-toggle').setAttribute('aria-expanded', 'false');
+}
+
+async function loadIdeas() {
+    const tbody = document.getElementById('ideas-tbody');
+    tbody.innerHTML = '';
+    try {
+        const response = await fetch('/api/ideas');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const ideas = await response.json();
+        if (!ideas.length) {
+            const row = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = 3;
+            cell.textContent = 'No ideas yet.';
+            row.appendChild(cell);
+            tbody.appendChild(row);
+            return;
+        }
+        for (const idea of ideas) {
+            const row = document.createElement('tr');
+            const idCell = document.createElement('td');
+            idCell.textContent = idea.id;
+            const topicCell = document.createElement('td');
+            topicCell.textContent = idea.topic || '';
+            const statusCell = document.createElement('td');
+            statusCell.textContent = idea.status || '';
+            row.append(idCell, topicCell, statusCell);
+            tbody.appendChild(row);
+        }
+    } catch (err) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 3;
+        cell.textContent = `Error: ${err.message}`;
+        row.appendChild(cell);
+        tbody.appendChild(row);
+    }
+}
+
 // Initial update
 updateHealth();
 // Refresh health every 30 seconds
 setInterval(updateHealth, 30000);
+loadIdeas();
 
 document.getElementById('trigger-btn').addEventListener('click', triggerPost);
 document.getElementById('create-btn').addEventListener('click', createIdea);
+document.getElementById('refresh-ideas-btn').addEventListener('click', loadIdeas);
+document.querySelectorAll('.nav-item').forEach((button) => {
+    button.addEventListener('click', () => switchView(button.dataset.view));
+});
+document.getElementById('nav-toggle').addEventListener('click', () => {
+    const open = document.body.classList.toggle('nav-open');
+    document.getElementById('nav-toggle').setAttribute('aria-expanded', String(open));
+});
