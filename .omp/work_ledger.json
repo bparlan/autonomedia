@@ -119,7 +119,7 @@
     {
       "id": "INC-10",
       "title": "Posting state model: per-platform readiness, terminal posted, rolling cooldown",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "depends_on": [
         "INC-09"
       ],
@@ -141,7 +141,20 @@
       "decisions": [
         "Unify the schema in core/database.py; delete src/autonomedia/database/schema.py and DatabaseClient once no collectable test imports them.",
         "Delete core/worker.py poller (broken f-string SQL, non-canonical posting status, only importer is an uncollectable test)."
-      ]
+      ],
+      "allowedlist": [
+        "src/autonomedia/core/database.py",
+        "src/autonomedia/database/",
+        "src/autonomedia/scheduler.py",
+        "tests/unit/test_posting_state_model.py",
+        "tests/unit/test_database_async.py",
+        "tests/unit/test_database_migration.py",
+        "tests/unit/test_scheduler_pause.py",
+        "tests/unit/test_scheduler_post.py",
+        "tests/test_m13_migration.py"
+      ],
+      "shipped_in": "b974685",
+      "notes": "Shipped allowlist includes the four test files whose imports/patch targets the schema unification invalidated; tree-wide scope gate remains defective (verify-scope.py cannot see worktree paths or DECLARES edges)."
     },
     {
       "id": "INC-11",
