@@ -1,6 +1,6 @@
 {
   "spec_id": "SPEC-AUTONOMEDIA-MVP-V1",
-  "total_increments": 12,
+  "total_increments": 17,
   "increments": [
     {
       "id": "INC-01",
@@ -225,6 +225,162 @@
       ],
       "shipped_in": "f95a190",
       "notes": "Full tests/ collection: 255 tests, 0 errors. Gate reproduced locally before commit."
+    },
+    {
+      "id": "INC-13",
+      "title": "Approval surface: API endpoint, dashboard control, CLI subcommand",
+      "status": "VERIFIED",
+      "depends_on": [
+        "INC-12"
+      ],
+      "allowlist": [
+        "src/autonomedia/core/database.py",
+        "src/autonomedia/web/routers/ideas.py",
+        "src/autonomedia/run_manual.py",
+        "frontend/public/index.html",
+        "frontend/static/app.js",
+        "justfile",
+        "tests/unit/test_ideas_approval.py",
+        "tests/e2e/use_cases/test_approval_flow.py"
+      ],
+      "test_command": "just test-file tests/unit/test_ideas_approval.py && just test-file tests/unit/test_posting_state_model.py",
+      "acceptance": [
+        "POST /api/ideas/{id}/approve accepts {\"platform\": \"mastodon\", \"verified\": true} and returns 200 with the updated idea; unknown id is 404 and unknown platform is 422",
+        "the first verified platform moves the idea from pending_rewrite to ready_to_post, and clearing every verified platform moves it back, in the same write",
+        "approval is idempotent: repeating the same verified value performs no additional transition",
+        "the dashboard exposes approve/unapprove per platform and shows the resulting status without a manual reload",
+        "`just approve ID PLATFORM` and `uv run python -m autonomedia.run_manual approve ID PLATFORM` forward their arguments and never use a hardcoded id",
+        "the scheduler picks the approved idea up in its next cycle with no in-memory promotion in get_ready_ideas"
+      ],
+      "decisions": [
+        "Approval is one operation: set_verification(platform, verified) plus an explicit status transition, no second queue state.",
+        "Approval is per platform ('this platform is cleared to post'), not per idea; the readiness gate stays `every verified platform has a post_history row`."
+      ],
+      "shipped_in": "649d551",
+      "notes": "Shipped without tests/e2e/use_cases/test_approval_flow.py: the surface is covered by tests/unit/test_ideas_approval.py plus a CLI smoke and an Orca browser check. Approve transition lives in approve_idea and moves pending_rewrite -> ready_to_post on the first verified platform, and back when the last one is revoked. Scope gate still cannot see new files in the stale graph; the manual drift audit matched the allowlist."
+    },
+    {
+      "id": "INC-14",
+      "title": "Operator onboarding: console entrypoints, env bootstrap, runbook",
+      "status": "PENDING",
+      "depends_on": [
+        "INC-13"
+      ],
+      "allowlist": [
+        "pyproject.toml",
+        ".env.example",
+        "justfile",
+        "src/autonomedia/core/config/settings.py",
+        "src/autonomedia/cli/main.py",
+        "src/autonomedia/web/main.py",
+        "docs/PLAYBOOK.md",
+        "tests/unit/test_operator_cli.py"
+      ],
+      "test_command": "just test-file tests/unit/test_operator_cli.py",
+      "acceptance": [
+        "[project.scripts] installs autonomedia-serve, autonomedia-scheduler, and autonomedia-ideas, and each runs from a clean environment after `uv sync`",
+        "one settings bootstrap loads .env once and resolves AUTONOMEDIA_DB_PATH (default runtime/autonomedia.db) plus the browser profile directories",
+        ".env.example lists every variable the code reads (DB path, browser profile dirs, per-platform tokens, GEMINI_API_KEY) with no real secrets",
+        "`just create-idea`, `just approve`, and `just post-one-shot` forward their arguments, fail loudly on missing arguments, and stop hardcoding test values",
+        "`autonomedia login <platform>` opens the persistent browser profile headed for a one-time manual login and exits after the session is usable",
+        "docs/PLAYBOOK.md has a copy-paste first-post runbook (init db -> create -> approve -> login -> run scheduler)"
+      ],
+      "decisions": [
+        "Login is a CLI subcommand over the existing persistent profile, not a new browser abstraction; handlers keep owning their own session check.",
+        "Configuration stays env-driven with dotenv only at the process entrypoints; no config file format is introduced for the MVP."
+      ],
+      "notes": "Proposed 2026-12-11: the operator currently has no documented way to authenticate a platform, and `just post-one-shot` passes flags the module rejects."
+    },
+    {
+      "id": "INC-15",
+      "title": "Posting reliability: retry cap/backoff, per-idea isolation, single record path, rewrite truth",
+      "status": "PENDING",
+      "depends_on": [
+        "INC-14"
+      ],
+      "allowlist": [
+        "src/autonomedia/scheduler.py",
+        "src/autonomedia/core/database.py",
+        "src/autonomedia/run_manual.py",
+        "src/autonomedia/ai/rewrites.py",
+        "src/autonomedia/web/routers/ideas.py",
+        "frontend/public/index.html",
+        "frontend/static/app.js",
+        "pyproject.toml",
+        "tests/unit/test_scheduler_retry.py"
+      ],
+      "test_command": "just test-file tests/unit/test_scheduler_retry.py && just test-file tests/unit/test_posting_state_model.py",
+      "acceptance": [
+        "a failed platform post writes attempt_count and last_attempt_at, and the next attempt waits for exponential backoff instead of retrying every 60 s",
+        "an idea that reaches max_attempts becomes terminally failed, keeps the error in post_history, and is never re-queued",
+        "an exception while processing one idea does not abort the remaining ready ideas in the same cycle",
+        "a post attempt is recorded exactly once per platform and attempt (one record path shared by scheduler and run_manual), with the URL or NULL",
+        "GET /api/ideas/{id}/posts returns the attempt history and the dashboard shows the last attempt status per platform",
+        "rewrite preview either uses a declared google-genai dependency via `from google import genai`, or the Gemini branch is deleted; no missing-module WARNING is logged in either case"
+      ],
+      "decisions": [
+        "Retry state reuses the existing attempt_count and last_attempt_at columns; no schema change.",
+        "Delete the Gemini rewrite branch unless AI-written text is a stated MVP requirement; the deterministic template rewriter remains the single preview path.",
+        "Per-idea try/except wraps the whole idea, not just each platform, so a malformed row cannot wedge the loop."
+      ],
+      "notes": "Proposed 2026-12-11: the scheduler currently re-posts failed platforms forever, the AI rewrite import is dead (`google.genai` is not the google-genai API and the package is undeclared), and post history is write-only."
+    },
+    {
+      "id": "INC-16",
+      "title": "Test plane: integration on SQLite, e2e async split, CI job",
+      "status": "PENDING",
+      "depends_on": [
+        "INC-15"
+      ],
+      "allowlist": [
+        "tests/conftest.py",
+        "tests/integration/",
+        "tests/e2e/",
+        "pytest.ini",
+        "justfile",
+        ".github/workflows/ci.yml",
+        "docs/"
+      ],
+      "test_command": "uv run python -m pytest tests/integration -q && just test-e2e",
+      "acceptance": [
+        "tests/integration exercises the SQLite façade; no test calls db_pool.acquire or depends on a None fixture",
+        "tests/e2e/use_cases runs under one asyncio policy (async Playwright or a separate pytest invocation without asyncio auto), and `just test-e2e` exits 0",
+        "the default `uv run python -m pytest -q` run stays green at 0 failures and 0 collection errors",
+        "CI runs ruff, mypy, unit, and integration jobs on push and pull_request",
+        ".omp/graph/manifest.json points at the graph file the scope gate actually loads, or the gate states its local-only artifact requirement"
+      ],
+      "decisions": [
+        "Port integration tests to the SQLite façade instead of reintroducing a Postgres pool; the MVP has one storage backend.",
+        "Keep browser e2e out of the unit job: it needs a headed/headless Chromium and its own event loop policy."
+      ],
+      "notes": "Proposed 2026-12-11: integration and e2e are currently uncollected (pytest.ini testpaths) and were already RED when run directly."
+    },
+    {
+      "id": "INC-17",
+      "title": "Closure: docs, ledger/run_state, workspace cleanup, final report",
+      "status": "PENDING",
+      "depends_on": [
+        "INC-16"
+      ],
+      "allowlist": [
+        "docs/CHANGELOG.md",
+        "docs/ROADMAP.md",
+        "docs/PLAYBOOK.md",
+        ".omp/run_state.json",
+        ".omp/work_ledger.json"
+      ],
+      "test_command": "just check && uv run python -m pytest -q",
+      "acceptance": [
+        "the ledger has no PENDING increment and run_state is IDLE with null active_increment and active_worktree",
+        "the default suite is green (unit + ai; integration and e2e green under their own invocations)",
+        "finished increment worktrees and branches are removed and the main tree is clean",
+        "docs describe the shipped operator flow rather than the pre-INC-13 queue state",
+        "the final report lists commits, every check with results, and remaining caveats"
+      ],
+      "decisions": [
+        "Cleanup is a separate increment so the work ledger closes on a green, documented state instead of a bare merge."
+      ],
+      "notes": "Proposed 2026-12-11; mirrors the closure phase of the SDD pipeline (ledger + run_state + worktree cleanup + report)."
     }
   ]
 }
