@@ -1,3 +1,38 @@
+## [0.9.0] - 2026-12-11
+
+### Added
+- Increment campaign INC-01..INC-17: a single synchronous SQLite store façade
+  (`store_idea`, `approve_idea`, `record_post`, `get_post_history`) replaces the
+  Postgres-era async pool; the dashboard, scheduler, and manual CLI share it.
+- Scheduler: platform pause, rolling cooldown from `post_history`, exponential
+  retry backoff, attempt budget with terminal `failed`, per-platform readiness.
+- API: `POST /api/ideas` (201), `GET /api/ideas?status=`, approve and post
+  history routes, `/api/health`.
+- Operator CLI recipes in `justfile` and packaged entry points
+  (`autonomedia-ideas`, `autonomedia-scheduler`, `autonomedia-serve`).
+- CI runs ruff, mypy, unit, and integration jobs; integration drives the real
+  SQLite file façade end to end.
+
+### Changed
+- Status vocabulary centralized in `src/autonomedia/core/status.py`; statuses
+  are bound as SQL parameters.
+- Logging moved to stdlib configuration in `src/autonomedia/core/logging.py`.
+
+### Removed
+- Dead duplicates archived under `_archive/` and untracked build artifacts
+  (`src/autonomedia.egg-info`).
+- Postgres/asyncpg integration suites and tests pinned to the archived
+  `src/web` templates.
+
+### Verified
+- Default suite: 110 passed, 1 pre-existing xpassed (network-dependent AI
+  golden master).
+- Integration: SQLite façade round trip, cooldown skip, retry exhaustion.
+- E2E: 7 Playwright use-case tests pass with Chromium installed.
+- `ruff check src/` and `mypy` clean.
+
+---
+
 ## [0.8.2] - 2026-08-26
 
 ### Added

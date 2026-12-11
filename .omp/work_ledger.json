@@ -369,7 +369,7 @@
     {
       "id": "INC-17",
       "title": "Closure: docs, ledger/run_state, workspace cleanup, final report",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "depends_on": [
         "INC-16"
       ],
@@ -391,7 +391,8 @@
       "decisions": [
         "Cleanup is a separate increment so the work ledger closes on a green, documented state instead of a bare merge."
       ],
-      "notes": "Proposed 2026-12-11; mirrors the closure phase of the SDD pipeline (ledger + run_state + worktree cleanup + report)."
+      "notes": "Closed 2026-12-11. README rewritten to the shipped flow (SQLite fa\u00e7ade, scheduler pause/cooldown/backoff/attempt budget, CLI recipes, API surface, tests); CHANGELOG 0.9.0 records the increment campaign. Worktrees for INC-04..INC-16 removed and their branches deleted; only main remains. Green: 110 passed + 1 pre-existing xpassed, integration 3, e2e 7, ruff/mypy clean.",
+      "shipped_in": "docs(next)"
     }
   ]
 }
