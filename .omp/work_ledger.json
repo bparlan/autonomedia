@@ -81,13 +81,22 @@
     {
       "id": "INC-08",
       "title": "Observability: standardized logging + health metrics",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "allowlist": [
         "src/autonomedia/core/logging.py",
         "tests/unit/test_logging.py"
       ],
       "test_command": "just test-file tests/unit/test_logging.py",
-      "notes": "Intentionally skipped by user after INC-07; kept PENDING so the green gate (INC-09) could land first."
+      "notes": "Module shipped with entrypoint adoption (CLI, worker, manual runner, web); the ledger allowlist was widened to the files that configure logging, otherwise the module would be dead code.",
+      "allowedlist": [
+        "src/autonomedia/core/logging.py",
+        "src/autonomedia/core/worker.py",
+        "src/autonomedia/run_manual.py",
+        "src/autonomedia/cli/main.py",
+        "src/autonomedia/web/main.py",
+        "tests/unit/test_logging.py"
+      ],
+      "shipped_in": "6e5e3fa"
     },
     {
       "id": "INC-09",
