@@ -2,7 +2,7 @@
 
 import json
 
-    # from src.autonomedia.ai.rewriting.gemini import GeminiAIClient # Deferred import
+# from src.autonomedia.ai.rewriting.gemini import GeminiAIClient # Deferred import
 from src.autonomedia.core.storage.analysis_storage import AnalysisStorage
 
 
@@ -16,7 +16,8 @@ def perform_ai_analysis(content_idea: dict) -> str:
     """Performs AI analysis on a content idea and standardizes the output to JSON.
 
     Args:
-        content_idea: A dictionary containing the content idea, as returned by capture_content_idea.
+        content_idea: A dictionary containing the content idea, as returned by
+            capture_content_idea.
 
     Returns:
         A JSON string representing the AI analysis results.
@@ -26,6 +27,7 @@ def perform_ai_analysis(content_idea: dict) -> str:
         AIAnalysisError: If any error occurs during AI analysis or storage.
     """
     from src.autonomedia.ai.rewriting.gemini import GeminiAIClient
+
     ai_client = GeminiAIClient()
     storage_client = AnalysisStorage()
 
@@ -46,6 +48,9 @@ def perform_ai_analysis(content_idea: dict) -> str:
         return json.dumps(full_analysis, indent=4)
 
     except Exception as e:
-        error_message = f"An error occurred during AI analysis or storage for idea '{original_idea[:50]}': {e}"
+        error_message = (
+            f"An error occurred during AI analysis or storage for idea "
+            f"'{original_idea[:50]}': {e}"
+        )
 
         raise AIAnalysisError(error_message) from e

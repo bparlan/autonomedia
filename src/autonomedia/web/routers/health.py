@@ -7,8 +7,9 @@ from src.autonomedia.core.status import HEALTHY, UNHEALTHY
 
 router = APIRouter()
 
+
 @router.get("/health")
-async def health_check():
+async def health_check() -> dict[str, str]:
     try:
         status_data = await get_health_status()
         all_healthy = all(
@@ -29,4 +30,3 @@ async def health_check():
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
-

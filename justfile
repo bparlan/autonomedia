@@ -45,12 +45,12 @@ graph-scope-check scope:
 
 # Static checks: lint + typecheck
 check:
-	@uvx ruff check src/
+	@uv run ruff check src/
 	@uv run mypy
 
 # Static Validity Gate: verify test collection without execution
 test-collect path:
-	@uv run pytest --collect-only -q {{path}}
+	@uv run python -m pytest --collect-only -q {{path}}
 test-file path:
 	@uv run python -m pytest {{path}} -q
 

@@ -38,7 +38,8 @@ class EntityNormalizer:
         """
         Scan text for known entity keys and normalize mentions.
         1. Replace known entity placeholders with valid platform handles.
-        2. Remove @ prefixes from non-whitelisted entities to prevent hallucinated mentions.
+        2. Remove @ prefixes from non-whitelisted entities to prevent
+           hallucinated mentions.
         """
         entities = self.registry.get("entities", {})
 

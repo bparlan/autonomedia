@@ -47,7 +47,6 @@ src/autonomedia/core/__init__.py
 src/autonomedia/core/database.py
 src/autonomedia/core/error_resolver.py
 src/autonomedia/core/logger.py
-src/autonomedia/core/platform.py
 src/autonomedia/core/poller.py
 src/autonomedia/core/posting_routine.py
 src/autonomedia/core/security.py
@@ -67,9 +66,6 @@ src/autonomedia/core/utils/__init__.py
 src/autonomedia/core/utils/verification.py
 src/autonomedia/database/__init__.py
 src/autonomedia/database/schema.py
-src/autonomedia/handlers/linkedin.py
-src/autonomedia/handlers/mastodon.py
-src/autonomedia/handlers/x.py
 src/autonomedia/ingestion/content_ingestor.py
 src/autonomedia/platforms/__init__.py
 src/autonomedia/platforms/bluesky/__init__.py
@@ -87,14 +83,14 @@ src/autonomedia/tests/test_one_shot.py
 src/autonomedia/web/app.py
 src/autonomedia/web/main.py
 src/autonomedia/web/routers/health.py
-src/web/app.py
+src/autonomedia/web/routers/ideas.py
+src/autonomedia/web/routers/posting.py
 tests/test_ai_analysis.py
 tests/test_determinism_debug.py
 tests/test_determinism_fix.py
 tests/test_ingestion.py
 tests/test_m12_migration.py
 tests/test_m12_verification.py
-tests/test_m13_backend.py
 tests/test_m13_migration.py
 tests/test_m13_s3_frontend_rows.py
 tests/test_m13_s4_verified_state.py

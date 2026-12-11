@@ -19,6 +19,7 @@ def _get_handlers():
     from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
     from autonomedia.platforms.mastodon.task_handler import MastodonHandler
     from autonomedia.platforms.x.task_handler import XHandler
+
     return {
         "x": XHandler,
         "linkedin": LinkedInHandler,
@@ -43,7 +44,9 @@ def _ensure_handlers_registered():
         _registered = True
 
 
-def get_handler(platform_name: str, browser_data_dir: str, task_id: str | None = None) -> PlatformHandler:
+def get_handler(
+    platform_name: str, browser_data_dir: str, task_id: str | None = None
+) -> PlatformHandler:
     """Get platform handler instance by name.
 
     Args:
@@ -59,7 +62,7 @@ def get_handler(platform_name: str, browser_data_dir: str, task_id: str | None =
     """
     # Ensure handlers are registered
     _ensure_handlers_registered()
-    
+
     platform_name = platform_name.lower()
 
     if platform_name not in HANDLERS:
@@ -191,11 +194,11 @@ async def post(content: str, options: dict[str, Any] | None = None) -> dict[str,
             raise ValueError(f"Authentication failed for platform {platform_name}")
 
         # Perform post with retry logic
-        result = await handler.with_retry(
-            handler.post, normalized_content, options
-        )
+        result = await handler.with_retry(handler.post, normalized_content, options)
 
-        logger.info(f"Successfully posted to {platform_name}: {normalized_content[:50]}...")
+        logger.info(
+            f"Successfully posted to {platform_name}: {normalized_content[:50]}..."
+        )
 
         return {
             "status": "success",
@@ -290,7 +293,9 @@ async def batch_post(
     if not platform:
         raise ValueError("Platform must be specified for batch posting")
 
-    handler = get_handler(platform, options.get("browser_data_dir"), options.get("task_id"))
+    handler = get_handler(
+        platform, options.get("browser_data_dir"), options.get("task_id")
+    )
 
     # Validate auth once
     if not await handler.validate_auth():
@@ -328,7 +333,6 @@ def register_handler(platform_name: str, handler_class: type[PlatformHandler]) -
     logger.info(f"Registered new handler: {platform_name}")
 
 
-
 # Platform constraints configuration
 PLATFORM_CONSTRAINTS: dict[str, dict[str, Any]] = {
     "linkedin": {
@@ -337,19 +341,28 @@ PLATFORM_CONSTRAINTS: dict[str, dict[str, Any]] = {
         "tags": {"max_count": 5, "max_length": 25},
         "post_delay": {"min": 5, "max": 10},
         "tone": "Professional, informative, business-appropriate",
-        "tone_description": "Formal yet engaging, suitable for professional networking and industry insights",
-        "rate_limit": {"interval": "5 minutes", "posts_per_day": 28, "description": "Recommended: 1-2 posts per day"},
+        "tone_description": (
+            "Formal yet engaging, suitable for professional networking and "
+            "industry insights"
+        ),
+        "rate_limit": {
+            "interval": "5 minutes",
+            "posts_per_day": 28,
+            "description": "Recommended: 1-2 posts per day",
+        },
         "authentication": {
             "type": "OAuth 2.0",
             "token_storage": "Environment variable or encrypted vault",
             "requires_refresh": True,
-            "required_fields": ["auth_token"]
+            "required_fields": ["auth_token"],
         },
         "formatting": {
             "fields_required": ["title", "summary", "tags"],
             "paragraph_breaks_allowed": True,
-            "emoji_policy": "Professional emojis only (dots for bullets, checkmarks for checklists)"
-        }
+            "emoji_policy": (
+                "Professional emojis only (dots for bullets, checkmarks for checklists)"
+            ),
+        },
     },
     "x": {
         "tweet": {"max_length": 280},
@@ -358,19 +371,25 @@ PLATFORM_CONSTRAINTS: dict[str, dict[str, Any]] = {
         "hashtags": {"max_count": 3, "max_length": 25},
         "post_delay": {"min": 5, "max": 10},
         "tone": "Punchy, engaging, conversational",
-        "tone_description": "Short, impactful, opinionated or informative hook required",
-        "rate_limit": {"interval": "Daily", "posts_per_day": 10, "description": "Depends on API tier - free tier has limited requests"},
+        "tone_description": (
+            "Short, impactful, opinionated or informative hook required"
+        ),
+        "rate_limit": {
+            "interval": "Daily",
+            "posts_per_day": 10,
+            "description": "Depends on API tier - free tier has limited requests",
+        },
         "authentication": {
             "type": "OAuth 2.0",
             "token_storage": "Environment variable or encrypted vault",
             "requires_refresh": True,
-            "required_fields": ["auth_token"]
+            "required_fields": ["auth_token"],
         },
         "formatting": {
             "fields_required": ["content"],
             "paragraph_breaks_allowed": False,
-            "emoji_policy": "Friendly emojis, few and punchy"
-        }
+            "emoji_policy": "Friendly emojis, few and punchy",
+        },
     },
     "mastodon": {
         "toot": {"max_length": 500},
@@ -379,28 +398,32 @@ PLATFORM_CONSTRAINTS: dict[str, dict[str, Any]] = {
         "post_delay": {"min": 3, "max": 8},
         "tone": "Neutral, informative, community-focused",
         "tone_description": "Conversational, community-driven, slower pace than X",
-        "rate_limit": {"interval": "2 minutes", "posts_per_day": 30, "description": "Unlimited for most instances"},
+        "rate_limit": {
+            "interval": "2 minutes",
+            "posts_per_day": 30,
+            "description": "Unlimited for most instances",
+        },
         "authentication": {
             "type": "OAuth 2.0",
             "token_storage": "Environment variable or encrypted vault",
             "requires_refresh": True,
-            "required_fields": ["auth_token"]
+            "required_fields": ["auth_token"],
         },
         "formatting": {
             "fields_required": ["content"],
             "paragraph_breaks_allowed": True,
-            "emoji_policy": "Same as X, can use more due to length"
-        }
+            "emoji_policy": "Same as X, can use more due to length",
+        },
     },
 }
 
 
 def get_platform_constraints(platform_name: str) -> dict[str, Any] | None:
     """Get platform constraints for a specific platform.
-    
+
     Args:
         platform_name: Name of the platform (linkedin, x, mastodon).
-        
+
     Returns:
         Dictionary of constraints for the platform, or None if unknown.
     """
@@ -409,11 +432,11 @@ def get_platform_constraints(platform_name: str) -> dict[str, Any] | None:
 
 def adapt_content_for_platform(content: str, platform: str) -> str:
     """Adapt content for a specific platform.
-    
+
     Args:
         content: Original content to adapt
         platform: Target platform (linkedin, x, mastodon)
-        
+
     Returns:
         Platform-adapted content
     """

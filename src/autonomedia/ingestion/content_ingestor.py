@@ -8,7 +8,8 @@ def capture_content_idea(idea_text: str) -> dict:
         idea_text: The raw content idea provided by the user.
 
     Returns:
-        A dictionary representing the captured content idea, potentially with basic processing.
+        A dictionary representing the captured content idea, potentially with basic
+        processing.
     """
     if not idea_text:
         raise ValueError("Content idea cannot be empty.")

@@ -1,4 +1,5 @@
 """Simple scheduler for cooldown-aware posting."""
+
 import asyncio
 import json
 import logging
@@ -29,13 +30,19 @@ logger = logging.getLogger("autonomedia.scheduler")
 
 
 # Handler registry
-HANDLERS = {
+HandlerType = (
+    type[LinkedInHandlerOriginal]
+    | type[MastodonHandlerOriginal]
+    | type[XHandlerOriginal]
+)
+HANDLERS: dict[str, HandlerType] = {
     "mastodon": MastodonHandlerOriginal,
     "linkedin": LinkedInHandlerOriginal,
     "x": XHandlerOriginal,
 }
 
-async def process_ready_ideas():
+
+async def process_ready_ideas() -> None:
     """Main processing loop for ready-to-post ideas."""
     while True:
         try:
@@ -48,21 +55,28 @@ async def process_ready_ideas():
             logger.exception(f"Error in scheduler loop: {e}")
             await asyncio.sleep(60)
 
+
 def _is_platform_paused(platform: str) -> bool:
     """Return True when the platform is recorded as paused."""
-    row = get_pool().execute(
-        "SELECT is_paused FROM platforms WHERE name = ?", (platform,)
-    ).fetchone()
+    row = (
+        get_pool()
+        .execute("SELECT is_paused FROM platforms WHERE name = ?", (platform,))
+        .fetchone()
+    )
     return bool(row and row["is_paused"])
 
 
 def _get_last_posted_at(idea_id: str, platform: str) -> datetime | None:
     """Return the last successful posting time for idea/platform, if any."""
-    row = get_pool().execute(
-        "SELECT MAX(created_at) AS last_posted_at FROM post_history "
-        "WHERE idea_id = ? AND platform = ? AND status IN (?, ?)",
-        (idea_id, platform, POSTED, PUBLISHED),
-    ).fetchone()
+    row = (
+        get_pool()
+        .execute(
+            "SELECT MAX(created_at) AS last_posted_at FROM post_history "
+            "WHERE idea_id = ? AND platform = ? AND status IN (?, ?)",
+            (idea_id, platform, POSTED, PUBLISHED),
+        )
+        .fetchone()
+    )
     value = row["last_posted_at"] if row else None
     if not value:
         return None
@@ -70,7 +84,7 @@ def _get_last_posted_at(idea_id: str, platform: str) -> datetime | None:
     return posted_at if posted_at.tzinfo else posted_at.replace(tzinfo=UTC)
 
 
-async def process_idea(idea: dict[str, Any]):
+async def process_idea(idea: dict[str, Any]) -> None:
     """Process a single idea for all platforms."""
     idea_id = idea["id"]
     platforms = (
@@ -86,18 +100,13 @@ async def process_idea(idea: dict[str, Any]):
         if not verifications.get(platform, {}).get("verified", False):
             continue
         if _is_platform_paused(platform):
-            logger.info(
-                f"Idea {idea_id} skipped: platform {platform} is paused"
-            )
+            logger.info(f"Idea {idea_id} skipped: platform {platform} is paused")
             continue
         last_posted_at = _get_last_posted_at(idea_id, platform)
         if last_posted_at and (
-            datetime.now(UTC) - last_posted_at
-            < timedelta(hours=cooldown_hours)
+            datetime.now(UTC) - last_posted_at < timedelta(hours=cooldown_hours)
         ):
-            logger.info(
-                f"Idea {idea_id} on platform {platform} still in cooldown"
-            )
+            logger.info(f"Idea {idea_id} on platform {platform} still in cooldown")
             continue
         # MVP: post the base content as-is; rewrites are deferred.
         text = base_content

@@ -56,9 +56,7 @@ async def trigger_post(
         logger.info(f"API generating rewrite for idea {idea_id} to {platform}")
         try:
             # 1. Generate rewrite for platform (preview only — no post executed)
-            rewritten = rewrite_for_platform(
-                base_content, platform, reference_link
-            )
+            rewritten = rewrite_for_platform(base_content, platform, reference_link)
             results[platform] = {"status": PENDING_REWRITE, "rewrite": rewritten}
 
         except Exception as e:

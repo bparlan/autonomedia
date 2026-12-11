@@ -15,7 +15,7 @@ from src.autonomedia.core.database import init_db
 from src.autonomedia.scheduler import process_ready_ideas
 
 
-def cmd_init_db(args):
+def cmd_init_db(args: argparse.Namespace) -> None:
     """Initialize the database schema."""
     print("Initializing database...")
     conn = init_db()
@@ -23,24 +23,26 @@ def cmd_init_db(args):
     conn.close()
 
 
-def cmd_scheduler(args):
+def cmd_scheduler(args: argparse.Namespace) -> None:
     """Run the posting scheduler."""
     print("Starting Autonomedia scheduler...")
     asyncio.run(process_ready_ideas())
 
 
-def cmd_post_idea(args):
+def cmd_post_idea(args: argparse.Namespace) -> None:
     """Manually post an idea."""
     print(f"Posting idea ID: {args.idea_id}")
     # Placeholder for posting logic
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Autonomedia CLI")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     # init-db command
-    init_parser = subparsers.add_parser("init-db", help="Initialize the database schema")
+    init_parser = subparsers.add_parser(
+        "init-db", help="Initialize the database schema"
+    )
     init_parser.set_defaults(func=cmd_init_db)
 
     # scheduler command

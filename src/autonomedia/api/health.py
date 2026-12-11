@@ -17,8 +17,9 @@ from src.autonomedia.checks.healthcheck import _get_status_data
 app = FastAPI(
     title="Autonomedia Health API",
     description="Infrastructure health monitoring endpoint for dashboard",
-    version="1.0.0"
+    version="1.0.0",
 )
+
 
 @app.get("/api/health")
 async def get_health_status() -> JSONResponse:
@@ -35,9 +36,7 @@ async def get_health_status() -> JSONResponse:
 
         # Return 200 OK with status data
         return JSONResponse(
-            status_code=200,
-            content=status_data,
-            media_type="application/json"
+            status_code=200, content=status_data, media_type="application/json"
         )
 
     except Exception as e:
@@ -49,8 +48,7 @@ async def get_health_status() -> JSONResponse:
                 "runtime": "unhealthy",
                 "tests": "unhealthy",
                 "src": "unhealthy",
-                "error": f"Internal server error: {str(e)}"
+                "error": f"Internal server error: {str(e)}",
             },
-            media_type="application/json"
+            media_type="application/json",
         )
-

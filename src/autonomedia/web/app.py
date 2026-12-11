@@ -21,7 +21,6 @@ app.mount("/static", StaticFiles(directory="frontend/static"), name="static")
 
 
 @app.get("/", response_class=HTMLResponse)
-def read_root():
+def read_root() -> HTMLResponse:
     index = Path("frontend/public/index.html")
-    return index.read_text(encoding="utf-8")
-
+    return HTMLResponse(index.read_text(encoding="utf-8"))

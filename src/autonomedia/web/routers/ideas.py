@@ -1,4 +1,5 @@
 """Ideas router for creating content ideas via API."""
+
 import logging
 from typing import Any
 
@@ -6,11 +7,11 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from src.autonomedia.core.database import (
-    PENDING_REWRITE,
     async_get_ideas_by_status,
     async_init_db,
     async_store_idea,
 )
+from src.autonomedia.core.status import PENDING_REWRITE
 
 logger = logging.getLogger("api_ideas")
 

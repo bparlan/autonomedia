@@ -24,8 +24,10 @@ class ModerationAdapter:
         if limits:
             if len(content) > limits["max_chars"]:
                 raise ModerationError(
-                    f"Content length {len(content)} exceeds {platform} limit of {limits['max_chars']}"
+                    f"Content length {len(content)} exceeds {platform} limit of "
+                    f"{limits['max_chars']}"
                 )
 
-        # In the future: Add keyword blocks, spam-detection, or LLM-based safety checks here
+        # In the future: Add keyword blocks, spam-detection, or LLM-based safety
+        # checks here
         return True

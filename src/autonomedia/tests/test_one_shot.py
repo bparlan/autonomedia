@@ -1,4 +1,5 @@
 """Test one-shot posting for all three platforms."""
+
 import asyncio
 import os
 
@@ -38,6 +39,7 @@ async def test_one_shot_mastodon():
     except Exception:
         pass  # expected if auth missing
 
+
 @pytest.mark.asyncio
 async def test_one_shot_linkedin():
     await init_db()
@@ -52,6 +54,7 @@ async def test_one_shot_linkedin():
         assert result.get("status") in ("success", "error")
     except Exception:
         pass
+
 
 @pytest.mark.asyncio
 async def test_one_shot_x():
@@ -69,6 +72,7 @@ async def test_one_shot_x():
             assert result.get("status") in ("success", "error")
         except Exception:
             pass
+
 
 # Optional: run the test manually to see output
 if __name__ == "__main__":

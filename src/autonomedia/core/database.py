@@ -4,11 +4,13 @@ import json
 import sqlite3
 import threading
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from src.autonomedia.core.status import (
     FAILED,
     PENDING_REWRITE,
+    POSTED,
     PUBLISHED,
     READY_TO_POST,
 )
@@ -17,6 +19,15 @@ from src.autonomedia.database.schema import INIT_SCHEMA
 __all__ = [
     "DatabaseClient",
     "INIT_SCHEMA",
+    "async_get_idea",
+    "async_get_ideas_by_status",
+    "async_get_ready_ideas",
+    "async_init_db",
+    "async_mark_posted",
+    "async_record_post",
+    "async_set_verification",
+    "async_store_idea",
+    "async_update_idea_status",
     "get_idea",
     "get_ideas_by_status",
     "get_pool",
@@ -48,15 +59,12 @@ class DatabaseClient:
     def get_pool(cls) -> sqlite3.Connection:
         if cls._conn is None:
             db_path = "autonomedia.db"
-            cls._conn = sqlite3.connect(
-                db_path, check_same_thread=False
-            )
+            cls._conn = sqlite3.connect(db_path, check_same_thread=False)
             cls._conn.row_factory = sqlite3.Row
             cls._conn.execute("PRAGMA foreign_keys = ON")
             cursor = cls._conn.cursor()
             cursor.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' "
-                "AND name='ideas';"
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='ideas';"
             )
             if not cursor.fetchone():
                 cursor.executescript(INIT_SCHEMA)
@@ -135,9 +143,7 @@ def get_ideas_by_status(
     with _db_lock:
         conn = get_pool()
         if status is None:
-            rows = conn.execute(
-                f"SELECT {COLUMNS_STR} FROM ideas"
-            ).fetchall()
+            rows = conn.execute(f"SELECT {COLUMNS_STR} FROM ideas").fetchall()
         else:
             rows = conn.execute(
                 f"SELECT {COLUMNS_STR} FROM ideas WHERE status = ?",
@@ -147,7 +153,7 @@ def get_ideas_by_status(
 
 
 def update_idea_status(
-    idea_id: str, status: str, verification_status: dict | None = None
+    idea_id: str, status: str, verification_status: dict[str, Any] | None = None
 ) -> None:
     """Update idea status and optionally verification_status."""
     with _db_lock:
@@ -242,28 +248,29 @@ def record_post(
         conn.commit()
 
 
-def mark_posted(idea_id: str, platform: str, url: str) -> None:
+def mark_posted(idea_id: str, platform: str, url: str | None) -> None:
     """Mark an idea as posted for a platform."""
     with _db_lock:
         conn = get_pool()
         conn.execute(
             """
             UPDATE ideas
-            SET status = POSTED
+            SET status = ?
             WHERE id = ?
             """,
-            (idea_id,),
+            (POSTED, idea_id),
         )
         conn.execute(
             """
             INSERT INTO post_history (
                 idea_id, platform, status, published_url
             )
-            VALUES (?, ?, POSTED, ?)
+            VALUES (?, ?, ?, ?)
             ON CONFLICT(idea_id, platform)
-            DO UPDATE SET status = POSTED, published_url = ?
+            DO UPDATE SET status = excluded.status,
+                          published_url = excluded.published_url
             """,
-            (idea_id, platform, url, url),
+            (idea_id, platform, POSTED, url),
         )
         conn.commit()
 
@@ -271,8 +278,8 @@ def mark_posted(idea_id: str, platform: str, url: str) -> None:
 # --- Async façade wrapper ---------------------------------------------------
 # Callers that `await` these (scheduler.py, tests) get a coroutine; callers
 # that do not (run_manual.py) can call the sync originals above directly.
-def _to_async(fn: Any) -> Any:
-    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+def _to_async[**P, R](fn: Callable[P, R]) -> Callable[P, Awaitable[R]]:
+    async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         return fn(*args, **kwargs)
 
     wrapper.__name__ = getattr(fn, "__name__", "wrapper")

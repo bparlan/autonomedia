@@ -20,7 +20,9 @@ structlog.configure(processors=[structlog.processors.JSONRenderer()])
 logger = structlog.get_logger()
 
 
-APPROVE_QUERY = f"SELECT id, topic, base_content, platforms FROM ideas WHERE status = {APPROVED!r}"
+APPROVE_QUERY = (
+    f"SELECT id, topic, base_content, platforms FROM ideas WHERE status = {APPROVED!r}"
+)
 
 
 class PostingSecretary:
@@ -56,7 +58,8 @@ class PostingSecretary:
                     ModerationAdapter.validate(platform, normalized)
 
                     pool.execute(
-                        f"UPDATE ideas SET status = {PREPARED!r} WHERE id = ? AND status = {APPROVED!r}",
+                        f"UPDATE ideas SET status = {PREPARED!r}"
+                        f" WHERE id = ? AND status = {APPROVED!r}",
                         (idea_id,),
                     )
                     pool.commit()

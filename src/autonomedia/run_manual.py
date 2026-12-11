@@ -1,4 +1,5 @@
 """Manual one-shot posting for a topic."""
+
 import argparse
 import asyncio
 import logging
@@ -19,18 +20,19 @@ from src.autonomedia.platforms.x.task_handler import XHandler
 logger = logging.getLogger("autonomedia.manual")
 
 
-def approve_idea(idea_id: str, platform: str, verified: bool):
+def approve_idea(idea_id: str, platform: str, verified: bool) -> None:
     """Approve an idea for a platform (set verification)."""
     asyncio.run(_set_verification(idea_id, platform, verified))
     logger.info(f"Set {platform} verification to {verified} for idea {idea_id}")
 
 
-async def _set_verification(idea_id: str, platform: str, verified: bool):
+async def _set_verification(idea_id: str, platform: str, verified: bool) -> None:
     from src.autonomedia.core.database import async_set_verification
+
     await async_set_verification(idea_id, platform, verified)
 
 
-async def run_one_shot(idea_id: str, platforms: list[str]):
+async def run_one_shot(idea_id: str, platforms: list[str]) -> None:
     """One-shot posting for the idea on each platform."""
     idea = await async_get_idea(idea_id)
     if not idea:
@@ -52,7 +54,9 @@ async def run_one_shot(idea_id: str, platforms: list[str]):
         logger.info(f"Posting idea {idea_id} to {platform}")
         try:
             # Use platform handler
-            handler_map = {
+            handler_map: dict[
+                str, type[LinkedInHandler] | type[MastodonHandler] | type[XHandler]
+            ] = {
                 "linkedin": LinkedInHandler,
                 "mastodon": MastodonHandler,
                 "x": XHandler,
@@ -61,7 +65,9 @@ async def run_one_shot(idea_id: str, platforms: list[str]):
             if not handler_class:
                 logger.error(f"No handler for platform {platform}")
                 await async_update_idea_status(
-                    idea_id, "failed", {platform: {"error": f"No handler for {platform}"}}
+                    idea_id,
+                    "failed",
+                    {platform: {"error": f"No handler for {platform}"}},
                 )
                 continue
 
@@ -71,7 +77,9 @@ async def run_one_shot(idea_id: str, platforms: list[str]):
             )
             auth_token = os.getenv(f"{platform.upper()}_AUTH_TOKEN")
 
-            handler = handler_class(browser_data_dir, task_id=idea_id, auth_token=auth_token)
+            handler = handler_class(
+                browser_data_dir, task_id=idea_id, auth_token=auth_token
+            )
             res = await handler.post(rewrites[platform], options={"platform": platform})
             success = res.get("success", False)
             url = res.get("url")
@@ -99,7 +107,7 @@ async def run_one_shot(idea_id: str, platforms: list[str]):
                 pass
 
 
-async def main(args):
+async def main(args: argparse.Namespace) -> None:
     """Main entry point with async DB."""
     # Initialize DB (ensure tables exist)
     await async_init_db()
@@ -122,7 +130,7 @@ async def main(args):
         await run_one_shot(args.idea_id, args.platforms or [])
 
 
-def parse_args():
+def parse_args() -> None:
     parser = argparse.ArgumentParser(description="One-shot posting for an idea")
     subparsers = parser.add_subparsers(dest="command")
 
@@ -145,7 +153,6 @@ def parse_args():
     post_direct_p.add_argument("platforms", nargs="*", default=[])
     post_direct_p.set_defaults(func=lambda args: asyncio.run(main(args)), post=True)
 
-
     args = parser.parse_args()
     if hasattr(args, "func"):
         args.func(args)
@@ -154,5 +161,7 @@ def parse_args():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    args = parse_args()
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+    )
+    parse_args()

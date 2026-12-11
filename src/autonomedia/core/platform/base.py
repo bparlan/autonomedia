@@ -29,7 +29,7 @@ class PlatformHandler(ABC):
         "title_length": 200,
         "summary_length": 3000,
     }
-    
+
     FIELD_LIMITS: dict[str, dict[str, int]] = {
         "tags": {
             "max_count": 5,
@@ -64,7 +64,9 @@ class PlatformHandler(ABC):
             **kwargs: Additional metadata to include in log
         """
 
-        getattr(logger, level)(f"{message} | platform={self.get_platform_name()} | task_id={self.task_id}")
+        getattr(logger, level)(
+            f"{message} | platform={self.get_platform_name()} | task_id={self.task_id}"
+        )
 
     async def with_retry(self, func, *args, **kwargs) -> Any:
         """Execute function with exponential backoff and retry logic.
@@ -87,18 +89,21 @@ class PlatformHandler(ABC):
             except Exception as e:
                 if attempt == self._max_retries - 1:
                     raise
-                delay = self._base_delay * (self._exponential_base ** attempt)
+                delay = self._base_delay * (self._exponential_base**attempt)
                 delay = min(delay, self._max_delay)
                 delay += random.uniform(0, 0.5)  # Add jitter
                 self.log_event(
-                    f"Attempt {attempt + 1}/{self._max_retries} failed: {str(e)}. Retrying in {delay:.2f}s",
+                    f"Attempt {attempt + 1}/{self._max_retries} failed: "
+                    f"{str(e)}. Retrying in {delay:.2f}s",
                     level="warning",
                 )
                 await asyncio.sleep(delay)
         raise RuntimeError("Unexpected retry loop exit")
 
     @abstractmethod
-    async def post(self, content: str, options: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def post(
+        self, content: str, options: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         """Post content to the platform.
 
         Args:
@@ -121,6 +126,7 @@ class PlatformHandler(ABC):
             True if authenticated, False otherwise
         """
         pass
+
     @abstractmethod
     async def get_rate_limit_status(self) -> dict:
         """Get rate limit status for the platform.
@@ -156,11 +162,12 @@ class PlatformHandler(ABC):
         content = content.replace("[", "").replace("]", "")
         content = content.replace("~", "")
         content = content.replace("\\", "")
-        
+
         # Remove excessive whitespace
         import re
+
         content = re.sub(r"\s+", " ", content).strip()
-        
+
         return content
 
     def get_platform_name(self) -> str:
@@ -173,29 +180,33 @@ class PlatformHandler(ABC):
 
     async def _create_browser_session(self) -> Any:
         """Create a browser session using BrowserProvider.
-    viewports = [
-        {"width": 1920, "height": 1080},
-        {"width": 1366, "height": 768},
-        {"width": 1536, "height": 864},
-    ]
-    # Randomly select a viewport
-    selected_viewport = random.choice(viewports)
+        viewports = [
+            {"width": 1920, "height": 1080},
+            {"width": 1366, "height": 768},
+            {"width": 1536, "height": 864},
+        ]
+        # Randomly select a viewport
+        selected_viewport = random.choice(viewports)
 
-        Returns:
-            Browser context
+            Returns:
+                Browser context
 
-        Raises:
-            Exception: If browser session creation fails
+            Raises:
+                Exception: If browser session creation fails
         """
         try:
             self.log_event("Starting browser session")
-            async with BrowserProvider(self.browser_data_dir, task_id=self.task_id) as context:
+            async with BrowserProvider(
+                self.browser_data_dir, task_id=self.task_id
+            ) as context:
                 return context
         except Exception as e:
             self.log_event(f"Failed to create browser session: {str(e)}", level="error")
             raise
 
-    async def _validate_session_health(self, page: Any, login_indicators: list | None = None) -> bool:
+    async def _validate_session_health(
+        self, page: Any, login_indicators: list | None = None
+    ) -> bool:
         """Validate session health and authentication status.
 
         Args:
@@ -206,19 +217,19 @@ class PlatformHandler(ABC):
             True if session is healthy, False otherwise
         """
         if login_indicators is None:
-            login_indicators = [
-                re.compile(r"Log in|Sign in|Join", re.IGNORECASE)
-            ]
+            login_indicators = [re.compile(r"Log in|Sign in|Join", re.IGNORECASE)]
 
         try:
             login_indicators = await page.get_by_role(
                 "link", name=login_indicators
             ).count()
-            
+
             if login_indicators > 0:
-                self.log_event("Session health check failed: Auth expired", level="error")
+                self.log_event(
+                    "Session health check failed: Auth expired", level="error"
+                )
                 return False
-            
+
             self.log_event("Session health verified")
             return True
         except Exception as e:
