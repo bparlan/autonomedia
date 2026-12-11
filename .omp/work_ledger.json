@@ -18,11 +18,12 @@
     {
       "id": "INC-02",
       "title": "Install mutmut mutation testing oracle",
-      "status": "VERIFIED",
+      "status": "BLOCKED",
       "allowlist": [
         "pyproject.toml"
       ],
-      "test_command": "uv sync && uv run mutmut --version"
+      "test_command": "uv sync && uv run mutmut --version",
+      "notes": "False green: mutmut 3.9.0 is installed but the recipe uses removed v2 flags and no [tool.mutmut] exists, so no mutation report can be produced. INC-11 re-verifies this increment."
     },
     {
       "id": "INC-03",
@@ -137,9 +138,9 @@
         "every status written is a constant from src/autonomedia/core/status.py",
         "core/worker.py poller either executes without sqlite errors or is deleted"
       ],
-      "open_questions": [
-        "unify src/autonomedia/database/schema.py (DatabaseClient) with core/database.py, or keep both?",
-        "wire last_posted_at/post_count/duration_days or drop the columns from the migration?"
+      "decisions": [
+        "Unify the schema in core/database.py; delete src/autonomedia/database/schema.py and DatabaseClient once no collectable test imports them.",
+        "Delete core/worker.py poller (broken f-string SQL, non-canonical posting status, only importer is an uncollectable test)."
       ]
     },
     {
@@ -162,9 +163,9 @@
         "just run-scheduler starts the loop and stays alive until interrupted (exit 124 under timeout 5)",
         "scheduler entrypoint is covered by a unit test that asserts the coroutine is awaited"
       ],
-      "open_questions": [
-        "pin mutmut<3 and keep the v2 recipe, or migrate to mutmut v3?",
-        "which module is the mutation smoke target?"
+      "decisions": [
+        "Use mutmut v3 as installed: declarative [tool.mutmut] in pyproject (source_paths, pytest_add_cli_args_test_selection, mutants_dir=\"runtime/mutants\"); just mutate becomes a thin wrapper.",
+        "Mutation smoke target: src/autonomedia/core/status.py (55 lines, no I/O) so the oracle proof runs in seconds."
       ]
     },
     {
@@ -188,9 +189,8 @@
         "CI workflow runs ruff + mypy + unit tests + graph scope check on push and PR",
         "pytest.ini default collection covers the suites the CI job runs"
       ],
-      "open_questions": [
-        "repair the integration suite or archive it as out-of-MVP?",
-        "CI needs the 11 local commits on origin/main - authorize push?"
+      "decisions": [
+        "Push origin/main is authorized once INC-12 is implemented and verified."
       ]
     }
   ]
