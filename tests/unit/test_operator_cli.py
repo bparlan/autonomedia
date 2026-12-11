@@ -345,7 +345,6 @@ async def test_scheduler_builds_handler_profile_from_settings(
     async def noop(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(scheduler, "mark_posted", noop)
     monkeypatch.setattr(scheduler, "record_post", noop)
     monkeypatch.setattr(asyncio, "sleep", noop)
 
@@ -401,9 +400,7 @@ async def test_run_manual_builds_handler_profile_from_settings(
         return None
 
     monkeypatch.setattr(run_manual, "async_get_idea", fake_get_idea)
-    monkeypatch.setattr(run_manual, "async_mark_posted", noop)
     monkeypatch.setattr(run_manual, "async_record_post", noop)
-    monkeypatch.setattr(run_manual, "async_update_idea_status", noop)
 
     await run_manual.run_one_shot("idea-1", ["linkedin"])
 

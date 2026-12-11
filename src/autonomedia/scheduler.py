@@ -8,15 +8,16 @@ from typing import Any
 
 from autonomedia.core.config import load_settings, settings
 from autonomedia.core.database import (
-    async_get_ready_ideas as get_ready_ideas,
+    BACKOFF_BASE_SECONDS,
+    MAX_ATTEMPTS,
+    get_pool,
 )
 from autonomedia.core.database import (
-    async_mark_posted as mark_posted,
+    async_get_ready_ideas as get_ready_ideas,
 )
 from autonomedia.core.database import (
     async_record_post as record_post,
 )
-from autonomedia.core.database import get_pool
 from autonomedia.core.logging import configure_logging
 from autonomedia.core.status import POSTED, PUBLISHED
 from autonomedia.platforms.linkedin.task_handler import (
@@ -50,11 +51,33 @@ async def process_ready_ideas() -> None:
             ideas = await get_ready_ideas()
             logger.info(f"Found {len(ideas)} ready ideas")
             for idea in ideas:
-                await process_idea(idea)
+                try:
+                    if _is_in_backoff(idea):
+                        logger.info(
+                            f"Idea {idea['id']} waiting for retry backoff "
+                            f"(attempt {idea['attempt_count']})"
+                        )
+                        continue
+                    await process_idea(idea)
+                except Exception:
+                    logger.exception(f"Error processing idea {idea['id']}")
             await asyncio.sleep(60)  # Check every minute
         except Exception as e:
             logger.exception(f"Error in scheduler loop: {e}")
             await asyncio.sleep(60)
+
+
+def _is_in_backoff(idea: dict[str, Any]) -> bool:
+    """Return True while a failed idea waits for its next exponential retry."""
+    attempts = int(idea.get("attempt_count") or 0)
+    raw = idea.get("last_attempt_at")
+    if attempts <= 0 or not raw:
+        return False
+    last_attempt = datetime.fromisoformat(raw)
+    if last_attempt.tzinfo is None:
+        last_attempt = last_attempt.replace(tzinfo=UTC)
+    delay = BACKOFF_BASE_SECONDS * 2 ** (attempts - 1)
+    return datetime.now(UTC) - last_attempt < timedelta(seconds=delay)
 
 
 def _is_platform_paused(platform: str) -> bool:
@@ -125,11 +148,16 @@ async def process_idea(idea: dict[str, Any]) -> None:
         try:
             result = await handler.post(text, options={})
             url = result.get("url") if isinstance(result, dict) else None
-            await mark_posted(idea_id, platform, url)
+            await record_post(idea_id, platform, True, url=url)
             logger.info(f"Posted idea {idea_id} to {platform}: {url or 'no url'}")
         except Exception as e:
             logger.exception(f"Failed to post idea {idea_id} to {platform}: {e}")
-            await record_post(idea_id, platform, False, error=str(e))
+            attempts = await record_post(idea_id, platform, False, error=str(e))
+            if attempts >= MAX_ATTEMPTS:
+                logger.error(
+                    f"Idea {idea_id} reached {MAX_ATTEMPTS} attempts; marked failed"
+                )
+                return
         await asyncio.sleep(1)  # Small delay between platforms
 
 

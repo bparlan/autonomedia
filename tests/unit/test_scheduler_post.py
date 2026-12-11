@@ -33,15 +33,17 @@ def fake_posting(monkeypatch):
     """Replace DB writes, handler registry, and inter-platform sleep."""
     posted: list[tuple[str, str, str]] = []
 
-    async def fake_mark_posted(idea_id, platform, url):
-        posted.append((idea_id, platform, url))
+    async def fake_record_post(idea_id, platform, success, error=None, url=None):
+        if success:
+            posted.append((idea_id, platform, url))
+        return 0
 
     async def no_sleep(_seconds):
         return None
 
     FakeHandler.instances.clear()
     monkeypatch.setitem(scheduler.HANDLERS, "mastodon", FakeHandler)
-    monkeypatch.setattr(scheduler, "mark_posted", fake_mark_posted)
+    monkeypatch.setattr(scheduler, "record_post", fake_record_post)
     monkeypatch.setattr(scheduler.asyncio, "sleep", no_sleep)
     return posted
 

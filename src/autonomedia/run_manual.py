@@ -11,9 +11,7 @@ from autonomedia.core.database import (
     async_approve_idea,
     async_get_idea,
     async_init_db,
-    async_mark_posted,
     async_record_post,
-    async_update_idea_status,
 )
 from autonomedia.core.logging import configure_logging
 from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
@@ -55,10 +53,8 @@ async def run_one_shot(idea_id: str, platforms: list[str]) -> None:
             handler_class = handler_map.get(platform)
             if not handler_class:
                 logger.error(f"No handler for platform {platform}")
-                await async_update_idea_status(
-                    idea_id,
-                    "failed",
-                    {platform: {"error": f"No handler for {platform}"}},
+                await async_record_post(
+                    idea_id, platform, False, error=f"No handler for {platform}"
                 )
                 continue
 
@@ -72,24 +68,17 @@ async def run_one_shot(idea_id: str, platforms: list[str]) -> None:
             url = res.get("url")
 
             if success:
-                await async_mark_posted(idea_id, platform, url or "")
                 await async_record_post(idea_id, platform, True, url=url)
                 logger.info(f"Success posting to {platform}: {url or 'no url'}")
             else:
                 err_msg = res.get("error", "Unknown posting failure")
                 await async_record_post(idea_id, platform, False, error=err_msg)
-                await async_update_idea_status(
-                    idea_id, "failed", {platform: {"error": err_msg}}
-                )
                 logger.error(f"Failed posting to {platform}: {err_msg}")
 
         except Exception as e:
             logger.exception(f"Error posting idea {idea_id} to {platform}: {e}")
             try:
                 await async_record_post(idea_id, platform, False, error=str(e))
-                await async_update_idea_status(
-                    idea_id, "failed", {platform: {"error": str(e)}}
-                )
             except Exception:
                 pass
 

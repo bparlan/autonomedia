@@ -9,7 +9,9 @@ from pydantic import BaseModel
 
 from autonomedia.core.database import (
     async_approve_idea,
+    async_get_idea,
     async_get_ideas_by_status,
+    async_get_post_history,
     async_init_db,
     async_store_idea,
 )
@@ -73,6 +75,15 @@ async def list_ideas(status: str | None = None) -> list[dict[str, Any]]:
     await async_init_db()
     ideas = await async_get_ideas_by_status(status)
     return [_serialize_idea(idea) for idea in ideas]
+
+
+@router.get("/{idea_id}/posts")
+async def list_post_history(idea_id: str) -> dict[str, Any]:
+    """Return every recorded posting attempt for an idea, newest first."""
+    await async_init_db()
+    if await async_get_idea(idea_id) is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    return {"idea_id": idea_id, "posts": await async_get_post_history(idea_id)}
 
 
 @router.post("/{idea_id}/approve")

@@ -156,10 +156,14 @@ async function setApproval(ideaId, platform, verified, button) {
     }
 }
 
-function buildPlatformsCell(idea) {
+function buildPlatformsCell(idea, posts = []) {
     const cell = document.createElement('td');
     const platforms = Array.isArray(idea.platforms) ? idea.platforms : [];
     const verification = idea.verification_status || {};
+    const latest = {};
+    for (const post of posts) {
+        if (!latest[post.platform]) latest[post.platform] = post;
+    }
     if (!platforms.length) {
         cell.textContent = 'No target platforms';
         return cell;
@@ -177,8 +181,22 @@ function buildPlatformsCell(idea) {
         );
         button.addEventListener('click', () => setApproval(idea.id, platform, !verified, button));
         cell.appendChild(button);
+        const attempt = latest[platform];
+        const note = document.createElement('span');
+        note.className = 'muted';
+        note.textContent = attempt
+            ? ` ${attempt.status}${attempt.error_log ? `: ${attempt.error_log}` : ''}`
+            : ' no attempts';
+        cell.appendChild(note);
     }
     return cell;
+}
+
+async function fetchPostHistory(ideaId) {
+    const response = await fetch(`/api/ideas/${encodeURIComponent(ideaId)}/posts`);
+    if (!response.ok) return [];
+    const data = await response.json();
+    return Array.isArray(data.posts) ? data.posts : [];
 }
 
 async function loadIdeas() {
@@ -188,6 +206,7 @@ async function loadIdeas() {
         const response = await fetch('/api/ideas');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const ideas = await response.json();
+        const histories = await Promise.all(ideas.map((idea) => fetchPostHistory(idea.id)));
         if (!ideas.length) {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
@@ -197,7 +216,7 @@ async function loadIdeas() {
             tbody.appendChild(row);
             return;
         }
-        for (const idea of ideas) {
+        for (const [index, idea] of ideas.entries()) {
             const row = document.createElement('tr');
             const idCell = document.createElement('td');
             idCell.textContent = idea.id;
@@ -205,7 +224,7 @@ async function loadIdeas() {
             topicCell.textContent = idea.topic || '';
             const statusCell = document.createElement('td');
             statusCell.textContent = idea.status || '';
-            row.append(idCell, topicCell, statusCell, buildPlatformsCell(idea));
+            row.append(idCell, topicCell, statusCell, buildPlatformsCell(idea, histories[index]));
             tbody.appendChild(row);
         }
     } catch (err) {

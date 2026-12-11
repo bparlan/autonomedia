@@ -31,6 +31,7 @@ __all__ = [
     "async_approve_idea",
     "async_get_idea",
     "async_get_ideas_by_status",
+    "async_get_post_history",
     "async_get_ready_ideas",
     "async_init_db",
     "async_mark_posted",
@@ -40,6 +41,7 @@ __all__ = [
     "async_update_idea_status",
     "get_idea",
     "get_ideas_by_status",
+    "get_post_history",
     "get_pool",
     "get_ready_ideas",
     "init_db",
@@ -58,9 +60,31 @@ COLUMNS_STR = (
     "id, topic, base_content, status, platforms, verification_status, "
     "created_at, cooldown_hours, type, source_idea, link_url, batch_id, "
     "hashtags, mentions, ai_rewrites, prepared_content, scheduled_at, "
-    "error_log, metadata"
+    "error_log, metadata, attempt_count, last_attempt_at"
 )
 
+# Retry policy shared by the scheduler loop and manual one-shot posting.
+MAX_ATTEMPTS = 3
+BACKOFF_BASE_SECONDS = 60
+
+
+def _post_history_ddl(table: str = "post_history") -> str:
+    """Post history is append-only: one row per platform and attempt."""
+    return f"""
+CREATE TABLE IF NOT EXISTS {table} (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    idea_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_log TEXT,
+    published_url TEXT,
+    execution_duration REAL,
+    last_posted_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);"""
+
+
+POST_HISTORY_DDL = _post_history_ddl()
 
 INIT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS ideas (
@@ -88,18 +112,7 @@ CREATE TABLE IF NOT EXISTS ideas (
     cooldown_hours REAL DEFAULT 168
 );
 
-CREATE TABLE IF NOT EXISTS post_history (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    idea_id TEXT NOT NULL,
-    platform TEXT NOT NULL,
-    status TEXT NOT NULL,
-    error_log TEXT,
-    published_url TEXT,
-    execution_duration REAL,
-    last_posted_at TIMESTAMP,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (idea_id, platform)
-);
+__POST_HISTORY_DDL__
 
 CREATE TABLE IF NOT EXISTS platform_health (
     platform_name TEXT PRIMARY KEY,
@@ -125,7 +138,7 @@ CREATE TABLE IF NOT EXISTS posting_logs (
     error_log TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 )
-"""
+""".replace("__POST_HISTORY_DDL__", POST_HISTORY_DDL)
 
 # Module-level connection: tests point AUTONOMEDIA_DB_PATH at a throwaway file
 # and call close_connection() between cases.
@@ -368,71 +381,97 @@ def record_post(
     success: bool,
     error: str | None = None,
     url: str | None = None,
-) -> None:
-    """Record a posting attempt, keeping prior success timestamps."""
+) -> int:
+    """Record exactly one posting attempt and update the retry state.
+
+    This is the single record path shared by the scheduler loop and manual
+    posting. Every attempt appends one ``post_history`` row. On success the
+    idea closes as ``posted`` once every verified platform has a success row.
+    On failure the attempt counter grows; reaching ``MAX_ATTEMPTS`` makes the
+    idea terminally ``failed`` so it is never re-queued.
+
+    Returns the idea's current consecutive-failure count (0 after success).
+    """
     with _db_lock:
         conn = get_pool()
+        now = datetime.now(UTC).isoformat()
         conn.execute(
             """
             INSERT INTO post_history (
                 idea_id, platform, status, error_log, published_url, last_posted_at
             )
             VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(idea_id, platform) DO UPDATE SET
-                status = excluded.status,
-                error_log = excluded.error_log,
-                published_url = COALESCE(
-                    excluded.published_url, post_history.published_url
-                ),
-                last_posted_at = COALESCE(
-                    excluded.last_posted_at, post_history.last_posted_at
-                )
             """,
             (
                 idea_id,
                 platform,
-                PUBLISHED if success else FAILED,
+                POSTED if success else FAILED,
                 error,
                 url,
-                datetime.now(UTC).isoformat() if success else None,
+                now if success else None,
             ),
         )
+        row = conn.execute(
+            "SELECT status, verification_status, attempt_count FROM ideas WHERE id = ?",
+            (idea_id,),
+        ).fetchone()
+        if row is None:
+            conn.commit()
+            return 0
+        if success:
+            verified = _verified_platforms(row["verification_status"])
+            posted = {
+                r["platform"]
+                for r in conn.execute(
+                    "SELECT DISTINCT platform FROM post_history "
+                    "WHERE idea_id = ? AND status IN (?, ?)",
+                    (idea_id, POSTED, PUBLISHED),
+                ).fetchall()
+            }
+            status = POSTED if verified <= posted else READY_TO_POST
+            conn.execute(
+                "UPDATE ideas SET status = ?, attempt_count = 0 WHERE id = ?",
+                (status, idea_id),
+            )
+            conn.commit()
+            return 0
+
+        attempts = int(row["attempt_count"] or 0) + 1
+        if attempts >= MAX_ATTEMPTS and row["status"] != POSTED:
+            conn.execute(
+                "UPDATE ideas SET attempt_count = ?, last_attempt_at = ?, "
+                "status = ? WHERE id = ?",
+                (attempts, now, FAILED, idea_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE ideas SET attempt_count = ?, last_attempt_at = ? WHERE id = ?",
+                (attempts, now, idea_id),
+            )
         conn.commit()
+        return attempts
 
 
 def mark_posted(idea_id: str, platform: str, url: str | None) -> None:
-    """Record a successful post; close the idea once all verified platforms posted."""
+    """Record a successful post through the shared record path."""
+    record_post(idea_id, platform, True, url=url)
+
+
+def get_post_history(idea_id: str) -> list[dict[str, Any]]:
+    """Return every recorded attempt for an idea, newest first."""
     with _db_lock:
         conn = get_pool()
-        conn.execute(
+        rows = conn.execute(
             """
-            INSERT INTO post_history (
-                idea_id, platform, status, error_log, published_url, last_posted_at
-            )
-            VALUES (?, ?, ?, NULL, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT(idea_id, platform) DO UPDATE SET
-                status = excluded.status,
-                error_log = NULL,
-                published_url = excluded.published_url,
-                last_posted_at = CURRENT_TIMESTAMP
+            SELECT id, idea_id, platform, status, error_log, published_url,
+                   execution_duration, last_posted_at, created_at
+            FROM post_history
+            WHERE idea_id = ?
+            ORDER BY id DESC
             """,
-            (idea_id, platform, POSTED, url),
-        )
-        row = conn.execute(
-            "SELECT verification_status FROM ideas WHERE id = ?", (idea_id,)
-        ).fetchone()
-        verified = _verified_platforms(row["verification_status"]) if row else set()
-        posted = {
-            r["platform"]
-            for r in conn.execute(
-                "SELECT platform FROM post_history "
-                "WHERE idea_id = ? AND status IN (?, ?)",
-                (idea_id, POSTED, PUBLISHED),
-            ).fetchall()
-        }
-        status = POSTED if verified <= posted else READY_TO_POST
-        conn.execute("UPDATE ideas SET status = ? WHERE id = ?", (status, idea_id))
-        conn.commit()
+            (idea_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
 
 # --- Async façade wrapper ---------------------------------------------------
@@ -456,11 +495,46 @@ async_get_ready_ideas = _to_async(get_ready_ideas)
 async_record_post = _to_async(record_post)
 async_mark_posted = _to_async(mark_posted)
 async_get_ideas_by_status = _to_async(get_ideas_by_status)
+async_get_post_history = _to_async(get_post_history)
 async_init_db = _to_async(init_db)
+
+
+def _rebuild_post_history_without_unique(conn: sqlite3.Connection) -> None:
+    """Drop the legacy ``UNIQUE (idea_id, platform)`` so attempts append.
+
+    Older databases only kept the latest row per platform; the current model
+    records every attempt. SQLite cannot drop a table-level unique constraint,
+    so rebuild and copy the existing history when the index is present.
+    """
+    for index in conn.execute("PRAGMA index_list(post_history)").fetchall():
+        if not index["unique"]:
+            continue
+        columns = [
+            row["name"]
+            for row in conn.execute(f"PRAGMA index_info('{index['name']}')").fetchall()
+        ]
+        if columns != ["idea_id", "platform"]:
+            continue
+        conn.execute("ALTER TABLE post_history RENAME TO post_history_legacy")
+        conn.execute(_post_history_ddl())
+        conn.execute(
+            """
+            INSERT INTO post_history (
+                idea_id, platform, status, error_log, published_url,
+                execution_duration, last_posted_at, created_at
+            )
+            SELECT idea_id, platform, status, error_log, published_url,
+                   execution_duration, last_posted_at, created_at
+            FROM post_history_legacy
+            """
+        )
+        conn.execute("DROP TABLE post_history_legacy")
+        return
 
 
 def _migrate_schema(conn: sqlite3.Connection) -> None:
     """Add new columns to existing tables if they don't exist yet."""
+    _rebuild_post_history_without_unique(conn)
     columns = {
         "ideas": [
             "attempt_count INTEGER DEFAULT 0",
