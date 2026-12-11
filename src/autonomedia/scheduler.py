@@ -2,10 +2,10 @@
 import asyncio
 import json
 import logging
+import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from src.autonomedia.ai.rewrites import rewrite_for_platform
 from src.autonomedia.core.database import (
     async_get_ready_ideas as get_ready_ideas,
 )
@@ -33,14 +33,6 @@ HANDLERS = {
     "x": XHandlerOriginal,
 }
 
-async def generate_platform_rewrites(idea_id: str, base_content: str, platforms: list[str], reference_link: str | None = None) -> dict[str, str]:
-    """Generate platform-specific rewrites for an idea."""
-    rewrites = {}
-    for platform in platforms:
-        rewritten = rewrite_for_platform(base_content, platform, reference_link)
-        rewrites[platform] = rewritten
-    return rewrites
-
 async def process_ready_ideas():
     """Main processing loop for ready-to-post ideas."""
     while True:
@@ -57,34 +49,46 @@ async def process_ready_ideas():
 async def process_idea(idea: dict[str, Any]):
     """Process a single idea for all platforms."""
     idea_id = idea["id"]
-    platforms = json.loads(idea["platforms"]) if isinstance(idea["platforms"], str) else idea["platforms"]
+    platforms = (
+        json.loads(idea["platforms"])
+        if isinstance(idea["platforms"], str)
+        else idea["platforms"]
+    )
     verifications = json.loads(idea.get("verification_status", "{}"))
     cooldown_hours = float(idea.get("cooldown_hours", 168))
     base_content = idea["base_content"]
-    reference_link = idea.get("link_url")
 
     for platform in platforms:
         if not verifications.get(platform, {}).get("verified", False):
             continue
         # Check cooldown
         last_posted = None
-        if "last_posted" in idea.get("metadata", {}) and platform in idea["metadata"]["last_posted"]:
-            last_posted = datetime.fromisoformat(idea["metadata"]["last_posted"][platform])
-        if last_posted and datetime.now(UTC) - last_posted < timedelta(hours=cooldown_hours):
-            logger.info(f"Idea {idea_id} on platform {platform} still in cooldown")
+        posted_by_platform = idea.get("metadata", {}).get("last_posted", {})
+        if platform in posted_by_platform:
+            last_posted = datetime.fromisoformat(posted_by_platform[platform])
+        if last_posted and (
+            datetime.now(UTC) - last_posted < timedelta(hours=cooldown_hours)
+        ):
+            logger.info(
+                f"Idea {idea_id} on platform {platform} still in cooldown"
+            )
             continue
-        # Generate rewrite
-        rewritten = await generate_platform_rewrites(idea_id, base_content, [platform], reference_link)
-        text = rewritten[platform]
+        # MVP: post the base content as-is; rewrites are deferred.
+        text = base_content
         # Post via handler
         handler_class = HANDLERS.get(platform)
         if not handler_class:
             logger.error(f"No handler for platform {platform}")
             continue
         # Use profile directory from env
-        import os
-        browser_data_dir = os.getenv(f"{platform.upper()}_BROWSER_DATA_DIR", "runtime/profiles")
-        handler = handler_class(browser_data_dir, task_id=idea_id, auth_token=os.getenv(f"{platform.upper()}_AUTH_TOKEN"))
+        browser_data_dir = os.getenv(
+            f"{platform.upper()}_BROWSER_DATA_DIR", "runtime/profiles"
+        )
+        handler = handler_class(
+            browser_data_dir,
+            task_id=idea_id,
+            auth_token=os.getenv(f"{platform.upper()}_AUTH_TOKEN"),
+        )
         try:
             result = await handler.post(text, options={})
             url = result.get("url") if isinstance(result, dict) else None
