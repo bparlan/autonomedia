@@ -37,8 +37,10 @@
     {
       "id": "INC-04",
       "title": "API: POST /api/ideas + GET by status",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "allowlist": [
+        "justfile",
+        "src/autonomedia/core/database.py",
         "src/autonomedia/web/routers/ideas.py",
         "tests/unit/test_ideas_api.py"
       ],
