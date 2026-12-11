@@ -1,5 +1,50 @@
 # AUTONOMEDIA — PLAYBOOK.md
 
+# OPERATOR QUICKSTART — FIRST POST
+
+Configuration lives in `.env` at the repo root. Copy the example once, then
+fill in the tokens you use:
+
+```bash
+uv sync
+cp .env.example .env
+```
+
+Run the first post end to end:
+
+```bash
+# 1. Create the database (default runtime/autonomedia.db)
+just init-db
+
+# 2. Create an idea; arguments are topic, content, comma/space-separated platforms
+just create-idea "Boring automation wins" "Boring automation wins because it is inspectable." "mastodon"
+
+# 3. Approve the idea for one platform (copy the idea id printed above)
+just approve <idea-id> mastodon
+
+# 4. Log in once; a headed browser opens and stores the session in
+#    runtime/browser_profiles/<platform>
+just login mastodon
+
+# 5. Post the approved idea once, or let the scheduler pick it up
+just post-one-shot <idea-id> mastodon
+just run-scheduler
+
+# Inspect the dashboard
+just serve   # http://localhost:8000
+```
+
+Profile and token resolution (same for `just login`, `just post-one-shot`, and
+the scheduler):
+
+| Setting | Default | Override |
+|---|---|---|
+| Database | `runtime/autonomedia.db` | `AUTONOMEDIA_DB_PATH` |
+| Profile root | `runtime/browser_profiles` | `BROWSER_DATA_DIR` |
+| Platform profile | `<root>/<platform>` | `<PLATFORM>_BROWSER_DATA_DIR` |
+| Platform token | none | `<PLATFORM>_AUTH_TOKEN` |
+| Rewrites | none | `GEMINI_API_KEY` |
+
 # DEVELOPMENT RULES
 
 1. Build smallest working version first.

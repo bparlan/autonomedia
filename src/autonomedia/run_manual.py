@@ -3,10 +3,10 @@
 import argparse
 import asyncio
 import logging
-import os
 from collections.abc import Sequence
 
 from autonomedia.ai.rewrites import rewrite_for_platform
+from autonomedia.core.config import load_settings, settings
 from autonomedia.core.database import (
     async_approve_idea,
     async_get_idea,
@@ -62,14 +62,10 @@ async def run_one_shot(idea_id: str, platforms: list[str]) -> None:
                 )
                 continue
 
-            # Use env vars for auth
-            browser_data_dir = os.getenv(
-                f"{platform.upper()}_BROWSER_DATA_DIR", "runtime/profiles"
-            )
-            auth_token = os.getenv(f"{platform.upper()}_AUTH_TOKEN")
-
             handler = handler_class(
-                browser_data_dir, task_id=idea_id, auth_token=auth_token
+                str(settings.profile_dir(platform)),
+                task_id=idea_id,
+                auth_token=settings.auth_token(platform),
             )
             res = await handler.post(rewrites[platform], options={"platform": platform})
             success = res.get("success", False)
@@ -168,5 +164,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 
 if __name__ == "__main__":
+    load_settings()
     configure_logging()
     asyncio.run(main(parse_args()))

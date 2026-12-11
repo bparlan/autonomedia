@@ -2,10 +2,20 @@
 
 import uvicorn
 
+from autonomedia.core.config import load_settings
 from autonomedia.core.logging import configure_logging
 
 from .app import app
 
-if __name__ == "__main__":
+HOST = "0.0.0.0"
+PORT = 8000
+
+
+def main() -> None:
+    load_settings()
     configure_logging()
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host=HOST, port=PORT)
+
+
+if __name__ == "__main__":
+    main()

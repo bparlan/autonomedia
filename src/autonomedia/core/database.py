@@ -7,14 +7,15 @@ and cooldown is measured from the latest success, not from row creation.
 """
 
 import json
-import os
 import sqlite3
 import threading
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
+from autonomedia.core.config import settings
 from autonomedia.core.status import (
     FAILED,
     PENDING_REWRITE,
@@ -132,13 +133,16 @@ _conn: sqlite3.Connection | None = None
 
 
 def _db_path() -> str:
-    return os.environ.get("AUTONOMEDIA_DB_PATH", "autonomedia.db")
+    return str(settings.db_path)
 
 
 def get_pool() -> sqlite3.Connection:
     global _conn
     if _conn is None:
-        conn = sqlite3.connect(_db_path(), check_same_thread=False)
+        path = _db_path()
+        if path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         cursor = conn.cursor()

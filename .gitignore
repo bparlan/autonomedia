@@ -16,6 +16,7 @@ __pycache__/
 # Runtime state
 runtime/
 artifacts/
+storage/screenshots/
 
 # Browser automation
 playwright/.auth/
@@ -36,6 +37,7 @@ LOG.old
 # Secrets
 .env
 .env.*
+!.env.example
 
 # Chromium / Playwright / automation profiles
 **/profiles/

@@ -3,10 +3,10 @@
 import asyncio
 import json
 import logging
-import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from autonomedia.core.config import load_settings, settings
 from autonomedia.core.database import (
     async_get_ready_ideas as get_ready_ideas,
 )
@@ -117,14 +117,10 @@ async def process_idea(idea: dict[str, Any]) -> None:
         if not handler_class:
             logger.error(f"No handler for platform {platform}")
             continue
-        # Use profile directory from env
-        browser_data_dir = os.getenv(
-            f"{platform.upper()}_BROWSER_DATA_DIR", "runtime/profiles"
-        )
         handler = handler_class(
-            browser_data_dir,
+            str(settings.profile_dir(platform)),
             task_id=idea_id,
-            auth_token=os.getenv(f"{platform.upper()}_AUTH_TOKEN"),
+            auth_token=settings.auth_token(platform),
         )
         try:
             result = await handler.post(text, options={})
@@ -139,6 +135,7 @@ async def process_idea(idea: dict[str, Any]) -> None:
 
 def main() -> None:
     """Run the posting loop until interrupted."""
+    load_settings()
     configure_logging()
     asyncio.run(process_ready_ideas())
 

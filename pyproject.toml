@@ -31,6 +31,11 @@ dependencies = [
     "jsonlines>=4.0.0",
 ]
 
+[project.scripts]
+autonomedia-serve = "autonomedia.web.main:main"
+autonomedia-scheduler = "autonomedia.scheduler:main"
+autonomedia-ideas = "autonomedia.cli.main:main"
+
 [tool.ruff]
 # Ruff configuration for reliability and performance
 line-length = 88
@@ -75,6 +80,7 @@ explicit_package_bases = true
 # Active pipeline: incremental API/DB/scheduler/CLI surface.
 # Legacy agent/browser/platform modules are not yet typed; see INC-09 report.
 files = [
+    "src/autonomedia/core/config/",
     "src/autonomedia/core/database.py",
     "src/autonomedia/core/status.py",
     "src/autonomedia/scheduler.py",

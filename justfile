@@ -7,8 +7,9 @@ help:
 	@echo "Available commands:"
 	@echo "  just init-db     # Initialize database tables"
 	@echo "  just create-idea TOPIC CONTENT "PLATFORMS"    # Create a new idea"
-	@echo "  just approve ID PLATFORM [true|false]    # Approve an idea for a platform"
+	@echo "  just approve ID PLATFORM    # Approve an idea for a platform"
 	@echo "  just post-one-shot ID "PLATFORMS"    # Post idea once to platforms"
+	@echo "  just login PLATFORM    # One-time login into the persistent profile"
 	@echo "  just run-scheduler   # Start the background scheduler (runs forever)"
 	@echo "  just test-one-shot  # Run integration tests"
 	@echo "  just serve          # Start the web server and dashboard"
@@ -16,25 +17,28 @@ help:
 	@echo "  just mutate       # Mutation-test cross-module behavior (see [tool.mutmut])"
 
 init-db:
-	@uv run python -c "from autonomedia.core.database import init_db; init_db()"
+	@uv run autonomedia-ideas init-db
 
-create-idea:
-	@uv run python -c "from autonomedia.core.database import store_idea; store_idea('Test Topic', 'Test Content base', ['mastodon'])"
+create-idea topic content platforms="mastodon":
+	@uv run python -m autonomedia.run_manual create "{{topic}}" "{{content}}" {{platforms}}
 
-approve id="test-id" platform="mastodon":
-	@uv run python -m autonomedia.run_manual approve {{id}} {{platform}}
+approve id platform:
+	@uv run python -m autonomedia.run_manual approve "{{id}}" "{{platform}}"
 
-post-one-shot:
-	@uv run python -m autonomedia.run_manual --idea-id test-id --platforms mastodon
+post-one-shot id platforms:
+	@uv run python -m autonomedia.run_manual post "{{id}}" {{platforms}}
+
+login platform:
+	@uv run autonomedia-ideas login {{platform}}
 
 run-scheduler:
-	@uv run python -m autonomedia.scheduler
+	@uv run autonomedia-scheduler
 
 test-one-shot:
 	@uv run pytest src/autonomedia/tests/test_one_shot.py -v
 
 serve:
-	@uv run python -m autonomedia.web.main
+	@uv run autonomedia-serve
 
 test-e2e:
 	@uv run playwright install chromium
