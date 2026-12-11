@@ -1,0 +1,42 @@
+name: CI
+
+# Gates that run on every push to main and every pull request:
+#   ruff (src/), mypy (typed pipeline surface), unit tests, full-suite collection.
+# The graph scope gate stays local: it needs the gitignored `.omp/graph/*.lbug`
+# artifact and the `lbug` CLI, neither of which exists on hosted runners.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check src/
+
+      - name: Typecheck
+        run: uv run mypy
+
+      - name: Unit tests
+        run: uv run python -m pytest tests/unit -q
+
+      - name: Suite stays collectible
+        run: uv run python -m pytest --collect-only -q tests

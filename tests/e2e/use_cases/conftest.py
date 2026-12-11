@@ -18,7 +18,8 @@ from pathlib import Path
 
 import pytest
 
-pytest_plugins = ["pytest_playwright"]
+# `pytest-playwright` registers itself through its entry point; declaring it in
+# a non-root conftest is rejected by pytest 9.
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
