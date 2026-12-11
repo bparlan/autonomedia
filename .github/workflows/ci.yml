@@ -40,3 +40,20 @@ jobs:
 
       - name: Suite stays collectible
         run: uv run python -m pytest --collect-only -q tests
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Integration tests (SQLite façade)
+        run: uv run python -m pytest tests/integration -q
