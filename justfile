@@ -43,12 +43,12 @@ serve:
 test-e2e:
 	@uv run playwright install chromium
 	@uv run python -m pytest tests/e2e/use_cases -v
-# Scope compliance gate: ensure modified files are within declared scope.
-# Local-only: needs the gitignored `.omp/graph/autonomedia.lbug` artifact and
-# the `lbug` CLI (see graph-context skill), so CI does not run it.
+# Scope compliance gate: every changed path must be inside the declared scope.
+# Parses `git status --porcelain -z`, so staged renames and untracked files are
+# handled. No graph artifact is involved; declare directories you own.
 graph-scope-check scope:
 	@if [ -z "{{scope}}" ]; then echo 'Usage: just graph-scope-check file1.py,src/dir/'; exit 1; fi
-	@python3 ~/devcode/aef/agent/skills/graph-context/bin/verify-scope.py --scope="{{scope}}" --graph-path=.omp/graph/autonomedia.lbug --graph
+	@python3 scripts/checks/scope_gate.py --scope="{{scope}}"
 
 # Static checks: lint + typecheck
 check:

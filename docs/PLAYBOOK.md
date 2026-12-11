@@ -254,3 +254,36 @@ just test-collect tests/unit/test_scheduler_retry.py
 
 Historical artifacts live in `docs/archive/`, `_archive/`, and the plans under
 `plans/`. Do not treat their file paths as live.
+
+## Scope Gate
+
+`just graph-scope-check 'src/,tests/,justfile'` runs `scripts/checks/scope_gate.py`,
+which parses `git status --porcelain -z` and fails on any changed path outside the
+declared allowlist. Declared entries ending in `/` are directory prefixes; other
+entries must match a file exactly. Staged renames contribute both the old and the
+new path, and untracked files are checked too. `.omp/graph/` and `.omp/worktrees/`
+are ignored.
+
+The previous implementation queried a Ladybug graph for `DECLARES`/`CALLS` edges
+that the skeleton importer never created, and it mis-parsed staged renames. It could
+not fail for the cases that mattered, so the graph is no longer part of the gate.
+Declare every directory you will touch honestly; the gate is a tripwire, not a
+proof.
+
+## Mutation Baseline
+
+`just mutate` runs mutmut 3 over `src/autonomedia/core/database.py` only, because
+mutmut 3 skips FastAPI-decorated functions and constants-only modules. Baseline
+recorded 2026-12-11: 155 killed, 21 without tests, 8 survived, remainder skipped.
+There is no pass/fail threshold; the command is a smoke oracle. If a change touches
+`database.py`, compare `mutmut results` against that baseline and explain any new
+survivor rather than assuming green.
+
+## State Plane and HITL Mode
+
+`.omp/run_state.json` and `.omp/work_ledger.json` are the state plane. `run_state`
+supports `ACTIVE` with `active_increment`, `active_worktree`, and lease fields, but
+the INC-01..INC-17 run was human-in-the-loop: it stayed `IDLE` between increments
+and every lease field remained null. Nothing in the runtime enforces a lease.
+Until an increment actually exercises acquire/release, treat `run_state` as a
+reporting record, not a lock, and do not schedule two writers against one worktree.
