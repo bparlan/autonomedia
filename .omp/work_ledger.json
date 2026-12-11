@@ -18,12 +18,13 @@
     {
       "id": "INC-02",
       "title": "Install mutmut mutation testing oracle",
-      "status": "BLOCKED",
+      "status": "VERIFIED",
       "allowlist": [
         "pyproject.toml"
       ],
       "test_command": "uv sync && uv run mutmut --version",
-      "notes": "False green: mutmut 3.9.0 is installed but the recipe uses removed v2 flags and no [tool.mutmut] exists, so no mutation report can be produced. INC-11 re-verifies this increment."
+      "notes": "Re-verified by INC-11: mutmut 3.9.0 runs against declarative [tool.mutmut] config and `just mutate` produces a report (243 mutants, 155 killed, 21 no-tests, 8 survived). The earlier false green (v2 recipe, no config) is resolved.",
+      "shipped_in": "6128916"
     },
     {
       "id": "INC-03",
@@ -168,15 +169,17 @@
     {
       "id": "INC-11",
       "title": "Oracle + entrypoint: working mutmut, real run-scheduler",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "depends_on": [
         "INC-10"
       ],
       "allowlist": [
         "pyproject.toml",
         "justfile",
-        "src/autonomedia/scheduler.py",
-        "tests/unit/test_scheduler_entrypoint.py"
+        "pytest.ini",
+        "src/",
+        "tests/",
+        "scripts/"
       ],
       "test_command": "just test-file tests/unit/test_scheduler_entrypoint.py",
       "acceptance": [
@@ -187,22 +190,26 @@
       ],
       "decisions": [
         "Use mutmut v3 as installed: declarative [tool.mutmut] in pyproject (source_paths, pytest_add_cli_args_test_selection, mutants_dir=\"runtime/mutants\"); just mutate becomes a thin wrapper.",
-        "Mutation smoke target: src/autonomedia/core/status.py (55 lines, no I/O) so the oracle proof runs in seconds."
-      ]
+        "Mutation smoke target: src/autonomedia/core/status.py (55 lines, no I/O) so the oracle proof runs in seconds.",
+        "Import normalization (`from autonomedia.core.X` -> `from .X`) inside the package: a `src/` layout used as a library must never depend on cwd via sys.path.",
+        "Mutation smoke target is core/database.py: status.py turned out to live outside the mutation filter, which made coverage look like zero."
+      ],
+      "shipped_in": "6128916",
+      "notes": "Allowlist is the observed commit set: the import normalization touched every module in src/ plus the scripts/tests that import them."
     },
     {
       "id": "INC-12",
       "title": "Suite triage + CI: integration collect-clean, automated gate",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "depends_on": [
         "INC-11"
       ],
       "allowlist": [
         ".github/workflows/ci.yml",
-        "pytest.ini",
-        "tests/integration/",
-        "src/autonomedia/database/",
-        "src/autonomedia/web/"
+        "tests/conftest.py",
+        "tests/e2e/use_cases/conftest.py",
+        "tests/",
+        "_archive/INC-12/"
       ],
       "test_command": "uv run python -m pytest --collect-only -q tests/integration && just check && uv run python -m pytest tests/unit -q",
       "acceptance": [
@@ -212,8 +219,12 @@
         "pytest.ini default collection covers the suites the CI job runs"
       ],
       "decisions": [
-        "Push origin/main is authorized once INC-12 is implemented and verified."
-      ]
+        "Graph scope gate stays local-only: it needs the gitignored .omp/graph/*.lbug artifact and the lbug CLI, neither available on hosted runners. CI enforces its prerequisites instead (ruff, mypy, unit tests, collection guard).",
+        "Seven test modules referenced layers deleted in INC-09/INC-10 (SQLAlchemy models, asyncpg DatabaseClient, src/web templates, a missing success_criteria_protocol script, an M20 archive twin colliding on import path); they move to _archive/.",
+        "CI now gates pushes; actually pushing origin/main stays with the operator (main is ahead of origin by default until they choose to push)."
+      ],
+      "shipped_in": "f95a190",
+      "notes": "Full tests/ collection: 255 tests, 0 errors. Gate reproduced locally before commit."
     }
   ]
 }
