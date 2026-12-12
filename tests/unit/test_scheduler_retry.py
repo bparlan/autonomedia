@@ -6,13 +6,11 @@ cycle, and the idea stays queued for the next pass until it turns terminal.
 """
 
 import json
-import logging
 
 import pytest
 from fastapi.testclient import TestClient
 
 from autonomedia import scheduler
-from autonomedia.ai.rewrites import deterministic_rewrite, rewrite_for_platform
 from autonomedia.browser.session import write_session
 from autonomedia.core.config import settings
 from autonomedia.core.database import (
@@ -184,26 +182,3 @@ def test_posts_endpoint_returns_404_for_unknown_idea(client, db):
     assert response.status_code == 404
 
 
-@pytest.mark.parametrize("platform", ["mastodon", "linkedin", "x"])
-def test_rewrite_stays_deterministic_when_gemini_key_is_set(
-    monkeypatch, caplog, platform
-):
-    """A configured Gemini key must not switch paths or log a missing module."""
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-used")
-    base_content = "A base post that exercises the deterministic template."
-    reference_link = "https://example.test/ref"
-
-    with caplog.at_level(logging.WARNING):
-        result = rewrite_for_platform(base_content, platform, reference_link)
-
-    assert result == deterministic_rewrite(base_content, platform, reference_link)
-    warnings = [
-        record.getMessage()
-        for record in caplog.records
-        if record.levelno >= logging.WARNING
-    ]
-    assert not [
-        message
-        for message in warnings
-        if "module" in message.lower() or "gemini" in message.lower()
-    ]

@@ -1,9 +1,9 @@
 """Deterministic per-platform draft rendering.
 
 The template provider owns no posting logic: it reuses each platform's handler
-formatter (the same rules the runtime composes with) and produces the same
-text for the same input every time. A future LLM provider plugs in beside it
-without touching these rules.
+formatter, and the runtime types the rendered text into the composer verbatim.
+This module is the only place formatting happens. A future LLM provider plugs in
+beside it without touching these rules.
 """
 
 from collections.abc import Sequence

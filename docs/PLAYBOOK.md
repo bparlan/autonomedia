@@ -4,12 +4,19 @@
 
 - The runtime **composes** drafts; it never submits them.
 - `PlatformHandler.compose(content, options)` opens the platform composer, types
-  the draft at human speed, and returns `{"status": "composed"}`. Handlers do
-  not implement `post()`, and nowhere under `src/autonomedia/platforms/` is a
-  publish control clicked.
+  `content` verbatim at human speed, and returns
+  `{"status", "content", "platform", "character_count", "observed_text",
+  "evidence_path", "text_matches"}`. Handlers do not implement `post()`, and
+  nowhere under `src/autonomedia/platforms/` is a publish control clicked.
+- Nothing re-formats inside the composer: `src/autonomedia/content/render.py` is
+  the only formatter, so the text typed into the platform is the text previewed
+  and stored. Handlers call `capture_compose_evidence()`, which reads the
+  composer back, screenshots it, and holds it for `COMPOSE_HOLD_SECONDS`
+  (default 5) so the operator can inspect it.
 - Composing records an attempt in `post_history` (`success` or `failed` plus the
-  draft's `content_id`) and leaves the idea status unchanged. Nothing is
-  submitted and no publish control is clicked.
+  draft's `content_id`; on success also `observed_text` and `evidence_path`) and
+  leaves the idea status unchanged. Nothing is submitted and no publish control
+  is clicked. A read-back mismatch only logs a warning; it never retries.
 - Login state lives only in the persistent browser profile created by
   `just connect <platform>` and in its `session.json`. The runtime reads no API
   token, logs no cookie, and never types into a credential field.
@@ -262,11 +269,13 @@ that records a `post_history` row after composing.
 **Detection:**
 - `rg '\.click\(' src/autonomedia/platforms` returns a hit.
 - `rg 'def post\(' src/autonomedia` returns a handler method.
-- `get_post_history(idea_id)` is non-empty after a compose run.
+- `post_history` holds a row with a non-null `published_url` that no operator
+  action explains. A `post_history` row alone proves only that a compose ran.
 
 **Mitigation:** Handlers implement `compose(content, options)` only. Composing
-leaves idea status unchanged and writes no history row. Publishing is a human
-decision made in the browser the runtime opened.
+leaves idea status unchanged and writes a `success`/`failed` attempt row, never
+a `published_url`. Publishing is a human decision made in the browser the
+runtime opened.
 
 ---
 

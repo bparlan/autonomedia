@@ -16,6 +16,14 @@ from autonomedia.core.platform import base as platform_base
 MASTODON_MODULE = "autonomedia.platforms.mastodon.task_handler"
 
 
+def _write_png(path: str) -> None:
+    Path(path).write_bytes(b"png")
+
+
+def _png_exists(path: str) -> bool:
+    return Path(path).exists()
+
+
 class RecordingLocator:
     """Locator double that records the typing stream instead of pressing keys."""
 
@@ -26,6 +34,9 @@ class RecordingLocator:
     async def press_sequentially(self, chunk: str, delay: float) -> None:
         self.chunks.append(chunk)
         self.delays.append(delay)
+
+    async def inner_text(self) -> str:
+        return "".join(self.chunks)
 
 
 class RecordedRhythm:
@@ -70,9 +81,14 @@ class FakePage:
 
     def __init__(self, locator: RecordingLocator) -> None:
         self.composer = FakeComposer(locator)
+        self.screenshots: list[str] = []
 
     async def goto(self, url: str) -> None:
         self.url = url
+
+    async def screenshot(self, path: str) -> None:
+        self.screenshots.append(path)
+        _write_png(path)
 
     def get_by_placeholder(self, placeholder: str) -> FakeComposer:
         return self.composer
@@ -161,15 +177,19 @@ async def test_repeated_and_trailing_spaces_are_typed_verbatim(
     assert "".join(locator.chunks) == text
 
 
-async def test_compose_reaches_type_like_human_with_the_formatted_draft(
+async def test_compose_types_the_stored_draft_and_captures_evidence(
     tmp_path, monkeypatch, rhythm
 ):
     profile = tmp_path / "profile"
     profile.mkdir()
     (profile / "Cookies").write_text("session state")
+    evidence_dir = tmp_path / "evidence"
+    monkeypatch.setattr(platform_base, "EVIDENCE_DIR", evidence_dir)
+    monkeypatch.setenv("COMPOSE_HOLD_SECONDS", "0")
 
     locator = RecordingLocator()
-    context = FakeBrowserContext(FakePage(locator))
+    page = FakePage(locator)
+    context = FakeBrowserContext(page)
 
     class FakeBrowserProvider:
         def __init__(self, browser_data_dir, task_id=None):
@@ -192,6 +212,11 @@ async def test_compose_reaches_type_like_human_with_the_formatted_draft(
 
     monkeypatch.setattr(handler, "random_delay", skip_delay)
 
-    await handler.compose("draft words", options={})
+    result = await handler.compose("draft words", options={})
 
     assert "".join(locator.chunks) == "draft words"
+    assert result["observed_text"] == "draft words"
+    assert result["text_matches"] is True
+    assert page.screenshots == [result["evidence_path"]]
+    assert Path(result["evidence_path"]).parent == evidence_dir
+    assert _png_exists(result["evidence_path"])

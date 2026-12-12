@@ -152,17 +152,17 @@ class XHandler(PlatformHandler):
     async def compose(
         self, content: str, options: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """Open X, type the draft into the composer, and stop.
+        """Open X, type the stored draft verbatim into the composer, and stop.
 
+        Formatting happens once in ``render_draft``; this method never re-formats
+        or normalizes, so the composer receives exactly the stored draft.
         No send control is located or clicked, so this cannot publish.
         """
         options = options or {}
-        content = self.normalize_content(content)
-        hashtags = options.get("hashtags") or self.extract_hashtags(content)
-        formatted = self.format_tweet(content, hashtags, options.get("article_link"))
+        text = content
 
         self.ensure_profile()
-        self.log_event(f"Composing on X: {formatted[:50]}...")
+        self.log_event(f"Composing on X: {text[:50]}...")
 
         async with BrowserProvider(
             self.browser_data_dir, task_id=self.task_id
@@ -175,12 +175,20 @@ class XHandler(PlatformHandler):
             ).first
             await composer.wait_for(state="visible", timeout=20000)
             await self.random_delay(0.4, 1.2)
-            await self.type_like_human(composer, formatted)
-            self.log_event("Draft typed; no submit performed")
+            await self.type_like_human(composer, text)
+            evidence = await self.capture_compose_evidence(
+                composer, page, text=text, options=options
+            )
+            self.log_event(
+                "Draft typed; no submit performed "
+                f"(matches={evidence['text_matches']}, "
+                f"evidence={evidence['evidence_path']})"
+            )
 
         return {
             "status": "composed",
-            "content": formatted,
+            "content": text,
             "platform": "x",
-            "character_count": len(formatted),
+            "character_count": len(text),
+            **evidence,
         }

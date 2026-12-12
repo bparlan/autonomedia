@@ -150,24 +150,17 @@ class LinkedInHandler(PlatformHandler):
     async def compose(
         self, content: str, options: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """Open LinkedIn, type the draft into the composer, and stop.
+        """Open LinkedIn, type the stored draft verbatim into the composer, and stop.
 
+        Formatting happens once in ``render_draft``; this method never re-formats
+        or normalizes, so the composer receives exactly the stored draft.
         No post control is located or clicked, so this cannot publish.
         """
         options = options or {}
-        content = self.normalize_content(content)
-        if options.get("no_summary"):
-            title, summary = content, ""
-        else:
-            title = self.extract_title(content)
-            summary = self.extract_summary(content)
-        tags = self.extract_tags(content)
-        formatted = self.format_post(
-            title, summary, tags, options.get("article_link")
-        )
+        text = content
 
         self.ensure_profile()
-        self.log_event(f"Composing on LinkedIn: {title[:50]}...")
+        self.log_event(f"Composing on LinkedIn: {text[:50]}...")
 
         async with BrowserProvider(
             self.browser_data_dir, task_id=self.task_id
@@ -181,12 +174,20 @@ class LinkedInHandler(PlatformHandler):
             if await composer.count() == 0:
                 raise ValueError("LinkedIn compose area not found")
             await self.random_delay(0.4, 1.2)
-            await self.type_like_human(composer.first, formatted)
-            self.log_event("Draft typed; no submit performed")
+            await self.type_like_human(composer.first, text)
+            evidence = await self.capture_compose_evidence(
+                composer.first, page, text=text, options=options
+            )
+            self.log_event(
+                "Draft typed; no submit performed "
+                f"(matches={evidence['text_matches']}, "
+                f"evidence={evidence['evidence_path']})"
+            )
 
         return {
             "status": "composed",
-            "content": formatted,
+            "content": text,
             "platform": "linkedin",
-            "title": title,
+            "character_count": len(text),
+            **evidence,
         }

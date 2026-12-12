@@ -2,13 +2,18 @@
 
 import asyncio
 import logging
+import os
 import random
 import re
 from abc import ABC, abstractmethod
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("platform_base")
+
+EVIDENCE_DIR = Path("storage/screenshots")
+DEFAULT_HOLD_SECONDS = 5.0
 
 
 class ProfileMissing(RuntimeError):
@@ -113,12 +118,16 @@ class PlatformHandler(ABC):
     ) -> dict[str, Any]:
         """Open the platform composer and type the draft. Never submits.
 
+        ``content`` is the stored draft and is typed verbatim: formatting
+        happens once, in ``content.render.render_draft``, before storage.
+
         Args:
-            content: The draft text
-            options: Platform-specific formatting options
+            content: The stored draft text
+            options: Runtime knobs (``hold_seconds``); never formatting
 
         Returns:
-            Dictionary with ``status="composed"`` and metadata
+            Dictionary with ``status="composed"``, the read-back
+            ``observed_text``, the ``evidence_path`` and ``text_matches``
         """
         pass
 
@@ -159,6 +168,58 @@ class PlatformHandler(ABC):
             )
             if index < len(words) - 1:
                 await asyncio.sleep(random.uniform(0.15, 0.6))
+
+    async def read_composer_text(self, locator: Any) -> str:
+        """Read back what the composer holds; empty string when unreadable."""
+        for reader in ("inner_text", "input_value"):
+            method = getattr(locator, reader, None)
+            if method is None:
+                continue
+            try:
+                text = await method()
+            except Exception:
+                continue
+            if text:
+                return text
+        return ""
+
+    def hold_seconds(self, options: dict[str, Any] | None = None) -> float:
+        """Seconds the composed draft stays on screen for a human to see."""
+        if options and options.get("hold_seconds") is not None:
+            return float(options["hold_seconds"])
+        try:
+            return float(os.getenv("COMPOSE_HOLD_SECONDS", DEFAULT_HOLD_SECONDS))
+        except ValueError:
+            return DEFAULT_HOLD_SECONDS
+
+    async def capture_compose_evidence(
+        self,
+        locator: Any,
+        page: Any,
+        *,
+        text: str,
+        options: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Prove the composer holds the draft: read it back and screenshot it."""
+        observed = await self.read_composer_text(locator)
+        await asyncio.to_thread(EVIDENCE_DIR.mkdir, parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+        task = self.task_id or "manual"
+        path = EVIDENCE_DIR / f"{task}_{self.get_platform_name()}_{stamp}.png"
+        evidence_path: str | None = str(path)
+        try:
+            await page.screenshot(path=evidence_path)
+        except Exception as exc:
+            self.log_event(f"evidence screenshot failed: {exc}", level="warning")
+            evidence_path = None
+        hold = self.hold_seconds(options)
+        if hold > 0:
+            await asyncio.sleep(hold)
+        return {
+            "observed_text": observed,
+            "evidence_path": evidence_path,
+            "text_matches": " ".join(observed.split()) == " ".join(text.split()),
+        }
 
     @abstractmethod
     async def get_rate_limit_status(self) -> dict:

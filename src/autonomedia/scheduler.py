@@ -13,10 +13,10 @@ import logging
 from typing import Any
 
 from autonomedia.browser.session import connection_status
-from autonomedia.content.render import MODEL, PROVIDER, render_draft
+from autonomedia.content.drafts import ensure_draft
 from autonomedia.core.config import load_settings, settings
 from autonomedia.core.database import async_get_ready_ideas as get_ready_ideas
-from autonomedia.core.database import latest_content, record_post, save_content
+from autonomedia.core.database import record_post
 from autonomedia.core.logging import configure_logging
 from autonomedia.core.platform.base import ProfileMissing
 from autonomedia.core.status import GREEN
@@ -58,17 +58,8 @@ def _target_platforms(idea: dict[str, Any]) -> list[str]:
 
 
 def _draft_for(idea: dict[str, Any], platform: str) -> dict[str, Any]:
-    """Return the newest stored draft, rendering one on first use."""
-    idea_id = idea["id"]
-    draft = latest_content(idea_id, platform)
-    if draft is not None:
-        return draft
-    body = render_draft(
-        platform,
-        idea.get("base_content") or "",
-        profile_dir=str(settings.profile_dir(platform)),
-    )
-    return save_content(idea_id, platform, body, provider=PROVIDER, model=MODEL)
+    """Return the draft the composer will receive (shared with the preview API)."""
+    return ensure_draft(idea, platform)
 
 
 async def compose_platform(
@@ -94,7 +85,7 @@ async def compose_platform(
     draft = _draft_for(idea, platform)
     handler = handler_class(str(settings.profile_dir(platform)), task_id=idea_id)
     try:
-        await handler.compose(draft["body"], options={})
+        result = await handler.compose(draft["body"], options={})
     except ProfileMissing as e:
         logger.warning(f"Idea {idea_id} skipped {platform}: {e}")
         return False
@@ -104,8 +95,23 @@ async def compose_platform(
             idea_id, platform, success=False, error=str(e), content_id=draft["id"]
         )
         return False
-    record_post(idea_id, platform, success=True, content_id=draft["id"])
-    logger.info(f"Composed idea {idea_id} for {platform} from {draft['spec_id']}")
+    record_post(
+        idea_id,
+        platform,
+        success=True,
+        content_id=draft["id"],
+        observed_text=result.get("observed_text"),
+        evidence_path=result.get("evidence_path"),
+    )
+    if not result.get("text_matches", True):
+        logger.warning(
+            f"Idea {idea_id} {platform}: composer text differs from the stored "
+            f"draft; evidence at {result.get('evidence_path')}"
+        )
+    logger.info(
+        f"Composed idea {idea_id} for {platform} from {draft['spec_id']}; "
+        f"evidence {result.get('evidence_path')}"
+    )
     return True
 
 

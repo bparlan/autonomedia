@@ -8,13 +8,15 @@ records a failed attempt and never propagates out of ``process_idea``.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
 
 from autonomedia import scheduler
 from autonomedia.browser.session import write_session
-from autonomedia.content.render import MODEL, PROVIDER
+from autonomedia.content.render import MODEL, PROVIDER, render_draft
 from autonomedia.core.config import settings
 from autonomedia.core.database import (
     approve_idea,
@@ -29,6 +31,7 @@ from autonomedia.core.database import (
 )
 from autonomedia.core.platform.base import ProfileMissing
 from autonomedia.core.status import FAILED, POSTED, READY_TO_POST
+from autonomedia.web.main import app
 
 
 @pytest.fixture
@@ -45,6 +48,12 @@ def db(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def client(db) -> TestClient:
+    """HTTP client sharing the throwaway database from ``db``."""
+    return TestClient(app)
+
+
+@pytest.fixture
 def no_sleep(monkeypatch):
     async def _sleep(_seconds: float) -> None:
         return None
@@ -57,7 +66,13 @@ def handlers(monkeypatch):
     """A handler registry that records the text and profile each handler got."""
     calls: dict[str, list[tuple[str | None, str, str]]] = {}
 
-    def register(platform: str, *, error: Exception | None = None, missing=False):
+    def register(
+        platform: str,
+        *,
+        error: Exception | None = None,
+        missing: bool = False,
+        observed: str | None = None,
+    ):
         class FakeHandler:
             def __init__(self, browser_data_dir, *, task_id=None):
                 self.browser_data_dir = browser_data_dir
@@ -71,7 +86,20 @@ def handlers(monkeypatch):
                     raise ProfileMissing(f"{platform}: profile missing")
                 if error is not None:
                     raise error
-                return {"status": "composed"}
+                read_back = text if observed is None else observed
+                evidence_path = (
+                    f"storage/screenshots/{platform}_{self.task_id}.png"
+                )
+                return {
+                    "status": "composed",
+                    "content": text,
+                    "platform": platform,
+                    "character_count": len(text),
+                    "observed_text": read_back,
+                    "evidence_path": evidence_path,
+                    "text_matches": " ".join(read_back.split())
+                    == " ".join(text.split()),
+                }
 
         monkeypatch.setitem(scheduler.HANDLERS, platform, FakeHandler)
 
@@ -84,15 +112,24 @@ def _green(platform: str, *, now: datetime | None = None) -> None:
 
 def _attempts(db, idea_id: str) -> list[dict]:
     rows = db.execute(
-        "SELECT content_id, status, error_log FROM post_history "
-        "WHERE idea_id = ? ORDER BY id",
+        "SELECT content_id, status, error_log, observed_text, evidence_path "
+        "FROM post_history WHERE idea_id = ? ORDER BY id",
         (idea_id,),
     ).fetchall()
     return [dict(row) for row in rows]
 
 
-def _queued_idea(platforms: list[str], *, verified: bool = True) -> dict:
-    idea_id = store_idea("topic", "Base content", platforms)
+def _draft_count(db, idea_id: str, platform: str) -> int:
+    return db.execute(
+        "SELECT COUNT(*) FROM contents WHERE idea_id = ? AND platform = ?",
+        (idea_id, platform),
+    ).fetchone()[0]
+
+
+def _queued_idea(
+    platforms: list[str], *, verified: bool = True, content: str = "Base content"
+) -> dict:
+    idea_id = store_idea("topic", content, platforms)
     if verified:
         for platform in platforms:
             approve_idea(idea_id, platform)
@@ -119,6 +156,8 @@ async def test_green_verified_platform_composes_the_stored_draft(db, handlers):
         "content_id": draft["id"],
         "status": POSTED,
         "error_log": None,
+        "observed_text": "Base content",
+        "evidence_path": f"storage/screenshots/mastodon_{idea['id']}.png",
     }
     assert get_idea(idea["id"])["status"] == POSTED
 
@@ -188,6 +227,8 @@ async def test_handler_exception_records_a_failed_attempt_and_returns_false(
         "composer crashed",
     )
     assert attempts[0]["content_id"] == draft["id"]
+    assert attempts[0]["observed_text"] is None
+    assert attempts[0]["evidence_path"] is None
     assert get_idea(idea["id"])["status"] == READY_TO_POST
 
 
@@ -250,8 +291,49 @@ async def test_existing_draft_is_reused_byte_for_byte(db, handlers):
 
     assert calls["mastodon"][0][2] == edited
     assert latest_content(idea["id"], "mastodon")["id"] == saved["id"]
-    count = db.execute(
-        "SELECT COUNT(*) FROM contents WHERE idea_id = ? AND platform = ?",
-        (idea["id"], "mastodon"),
-    ).fetchone()[0]
-    assert count == 1
+    assert _draft_count(db, idea["id"], "mastodon") == 1
+
+
+async def test_composer_mismatch_is_recorded_and_warned(db, handlers, caplog):
+    _calls, register = handlers
+    register("mastodon", observed="Base")
+    _green("mastodon")
+    idea = _queued_idea(["mastodon"])
+    caplog.set_level(logging.WARNING, logger="autonomedia.scheduler")
+
+    assert await scheduler.compose_platform(idea, "mastodon") is True
+
+    attempt = _attempts(db, idea["id"])[0]
+    assert attempt["status"] == POSTED
+    assert attempt["observed_text"] == "Base"
+    assert attempt["evidence_path"] == f"storage/screenshots/mastodon_{idea['id']}.png"
+    assert "composer text differs from the stored draft" in caplog.text
+
+
+@pytest.mark.parametrize("platform", ["mastodon", "linkedin", "x"])
+async def test_preview_renders_the_draft_the_scheduler_composes(
+    db, handlers, client, platform
+):
+    calls, register = handlers
+    register(platform)
+    _green(platform)
+    content = "  Hook line\n\nbody #Build  "
+    idea = _queued_idea([platform], content=content)
+    endpoint = f"/api/ideas/{idea['id']}/preview"
+
+    first = client.post(endpoint, json={"platforms": [platform]})
+    assert first.status_code == 200
+    preview = first.json()["results"][platform]["rewrite"]
+    stored = latest_content(idea["id"], platform)
+
+    assert preview == render_draft(platform, content)
+    assert stored["body"] == preview
+    assert _draft_count(db, idea["id"], platform) == 1
+
+    second = client.post(endpoint, json={"platforms": [platform]})
+    assert second.json()["results"][platform]["rewrite"] == preview
+    assert _draft_count(db, idea["id"], platform) == 1
+
+    assert await scheduler.compose_platform(idea, platform) is True
+    assert calls[platform][0][2] == preview
+    assert latest_content(idea["id"], platform)["id"] == stored["id"]

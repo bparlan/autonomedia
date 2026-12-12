@@ -129,14 +129,12 @@ class MastodonHandler(PlatformHandler):
         title = self.extract_title(content)
         summary = self.extract_summary(content, title)
 
-        # Extract hashtags from content
-        extracted_hashtags = self.extract_hashtags(content)
-        options_hashtags = hashtags if hashtags else extracted_hashtags
-
-        # Format hashtags
+        # Only caller-supplied tags are appended: tags written in the content
+        # stay where the author put them, and extracting them here duplicated
+        # them in the rendered draft (and therefore in the composer).
         formatted_hashtags = []
         seen = set()
-        for tag in options_hashtags[: self.FIELD_LIMITS["tags"]["max_count"]]:
+        for tag in (hashtags or [])[: self.FIELD_LIMITS["tags"]["max_count"]]:
             if tag in seen:
                 continue
             seen.add(tag)
@@ -186,17 +184,17 @@ class MastodonHandler(PlatformHandler):
     async def compose(
         self, content: str, options: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """Open Mastodon, type the draft into the composer, and stop.
+        """Open Mastodon, type the stored draft verbatim into the composer, and stop.
 
+        Formatting happens once in ``render_draft``; this method never re-formats
+        or normalizes, so the composer receives exactly the stored draft.
         No publish control is located or clicked, so this cannot publish.
         """
         options = options or {}
-        content = self.normalize_content(content)
-        hashtags = options.get("hashtags") or self.extract_hashtags(content)
-        formatted = self.format_post(content, hashtags, options.get("article_link"))
+        text = content
 
         self.ensure_profile()
-        self.log_event(f"Composing on Mastodon: {formatted[:50]}...")
+        self.log_event(f"Composing on Mastodon: {text[:50]}...")
 
         async with BrowserProvider(
             self.browser_data_dir, task_id=self.task_id
@@ -213,12 +211,20 @@ class MastodonHandler(PlatformHandler):
             if await composer.count() == 0:
                 raise ValueError("Compose area not found")
             await self.random_delay(0.4, 1.2)
-            await self.type_like_human(composer.first, formatted)
-            self.log_event("Draft typed; no submit performed")
+            await self.type_like_human(composer.first, text)
+            evidence = await self.capture_compose_evidence(
+                composer.first, page, text=text, options=options
+            )
+            self.log_event(
+                "Draft typed; no submit performed "
+                f"(matches={evidence['text_matches']}, "
+                f"evidence={evidence['evidence_path']})"
+            )
 
         return {
             "status": "composed",
-            "content": formatted,
+            "content": text,
             "platform": "mastodon",
-            "character_count": len(formatted),
+            "character_count": len(text),
+            **evidence,
         }

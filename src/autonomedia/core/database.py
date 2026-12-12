@@ -92,6 +92,8 @@ CREATE TABLE IF NOT EXISTS {table} (
     execution_duration REAL,
     last_posted_at TIMESTAMP,
     content_id TEXT,
+    observed_text TEXT,
+    evidence_path TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );"""
 
@@ -398,6 +400,8 @@ def record_post(
     error: str | None = None,
     url: str | None = None,
     content_id: str | None = None,
+    observed_text: str | None = None,
+    evidence_path: str | None = None,
 ) -> int:
     """Record exactly one posting attempt and update the retry state.
 
@@ -416,9 +420,9 @@ def record_post(
             """
             INSERT INTO post_history (
                 idea_id, platform, status, error_log, published_url,
-                last_posted_at, content_id
+                last_posted_at, content_id, observed_text, evidence_path
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 idea_id,
@@ -428,6 +432,8 @@ def record_post(
                 url,
                 now if success else None,
                 content_id,
+                observed_text,
+                evidence_path,
             ),
         )
         row = conn.execute(
@@ -483,7 +489,8 @@ def get_post_history(idea_id: str) -> list[dict[str, Any]]:
         rows = conn.execute(
             """
             SELECT id, idea_id, platform, status, error_log, published_url,
-                   execution_duration, last_posted_at, created_at
+                   execution_duration, last_posted_at, content_id,
+                   observed_text, evidence_path, created_at
             FROM post_history
             WHERE idea_id = ?
             ORDER BY id DESC
@@ -741,6 +748,8 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             "execution_duration REAL",
             "last_posted_at TIMESTAMP",
             "content_id TEXT",
+            "observed_text TEXT",
+            "evidence_path TEXT",
         ],
     }
     for table, cols in columns.items():

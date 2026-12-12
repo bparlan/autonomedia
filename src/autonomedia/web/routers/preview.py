@@ -1,4 +1,4 @@
-"""Preview router: deterministic per-platform rewrites, no publishing."""
+"""Preview router: the exact draft the composer will receive, no publishing."""
 
 import json
 import logging
@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
-from autonomedia.ai.rewrites import rewrite_for_platform
+from autonomedia.content.drafts import ensure_draft
 from autonomedia.core.database import async_get_idea
 from autonomedia.core.status import FAILED
 
@@ -32,9 +32,6 @@ async def preview_rewrites(
             detail=f"Idea {idea_id} not found",
         )
 
-    base_content = idea["base_content"]
-    reference_link = idea.get("link_url")
-
     # Determine target platforms
     target_platforms = payload.platforms if payload and payload.platforms else []
     if not target_platforms:
@@ -53,15 +50,15 @@ async def preview_rewrites(
     results = {}
     for platform in target_platforms:
         platform = platform.lower()
-        logger.info("API generating rewrite for idea %s to %s", idea_id, platform)
+        logger.info("API rendering draft for idea %s to %s", idea_id, platform)
         try:
-            # 1. Generate rewrite for platform (preview only — no post executed)
-            rewritten = rewrite_for_platform(base_content, platform, reference_link)
-            results[platform] = {"rewrite": rewritten}
+            # The draft the scheduler types, so preview cannot drift from compose.
+            rendered = ensure_draft(idea, platform)["body"]
+            results[platform] = {"rewrite": rendered}
 
         except Exception as e:
             err_msg = str(e)
-            logger.exception("Error rewriting idea %s for %s: %s", idea_id, platform, e)
+            logger.exception("Error rendering idea %s for %s: %s", idea_id, platform, e)
             results[platform] = {"status": FAILED, "error": err_msg}
 
     return {
