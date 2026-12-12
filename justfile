@@ -11,10 +11,14 @@ help:
 	@echo "  just compose-one-shot ID "PLATFORMS"    # Type the draft into the composer, once"
 	@echo "  just connect PLATFORM    # Open the platform so the operator can sign in"
 	@echo "  just revoke PLATFORM     # Delete the profile and its session.json"
+	@echo "  just health          # Probe each connected profile against the platform"
 	@echo "  just run-scheduler   # Start the background scheduler (runs forever)"
 	@echo "  just serve          # Start the web server and dashboard"
 	@echo "  just test-e2e     # Run Playwright use-case E2E suite (self-contained)"
 	@echo "  just mutate       # Mutation-test cross-module behavior (see [tool.mutmut])"
+
+health:
+	@uv run autonomedia-ideas health
 
 init-db:
 	@uv run autonomedia-ideas init-db

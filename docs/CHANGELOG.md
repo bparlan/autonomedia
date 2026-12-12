@@ -23,6 +23,13 @@ and the preview keep reading that same row.
   platform handler so the prompt cannot drift from the formatter.
 - `POST /api/ideas/{id}/preview` results now carry `provider` and `model`
   beside the exact rewrite the composer will receive.
+- `GET /api/connections/health` and `autonomedia-ideas health` (`just health`):
+  a read-only liveness check for the connected profiles. Each platform with a
+  session gets that profile launched headless (four in parallel) and one
+  authenticated-only endpoint is read with its own cookies: `200` is `live`, a
+  login redirect is `needs refresh`, a blocked probe is `unknown`. Bluesky and
+  X read their signed-in shell instead (IndexedDB session, headless bot wall).
+  Platforms without a session are reported without launching anything.
 
 ### Changed
 - `content.drafts.ensure_draft` is async and calls the model on first use

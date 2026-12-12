@@ -132,8 +132,12 @@ literals:
   server's authenticated entry point, Bluesky by the signed-in shell it renders,
   and the rest by the cookie each site sets for a signed-in account. `connection_status()` derives `green` / `expired` /
   `uninitialized` / `unknown` from `session.json` and the profile dir, with no
-  browser launch and no request. The dashboard's Platforms page drives all three
-  actions against the same functions.
+  browser launch and no request. A real liveness check is explicit:
+  `just health` (or `GET /api/connections/health`) launches each connected
+  profile headless, four at a time, and reads one authenticated-only endpoint
+  with that profile's own cookies — `live`, `needs refresh` or `unknown`, with
+  no typing, no clicking and no state change. The dashboard's Platforms page
+  drives all three actions against the same functions.
 - **Platforms (`src/autonomedia/platforms/`)** — per-platform handlers behind
   `src/autonomedia/core/platform/`: `compose(content, options)` opens the
   platform composer, types the draft (45–140 ms per key, 150–600 ms between
@@ -143,7 +147,8 @@ literals:
   `compose` subcommands used by the `just` recipes; it delegates to the same
   `scheduler.compose_platform` for explicitly named platforms.
 - **Operator CLI (`src/autonomedia/cli/main.py`)** — `init-db`, `scheduler`,
-  `connect <platform>`, `revoke <platform>` (packaged as `autonomedia-ideas`).
+  `connect <platform>`, `revoke <platform>`, `health [platform ...]` (packaged
+  as `autonomedia-ideas`).
 - **Web (`src/autonomedia/web/`)** — FastAPI app serving the dashboard at `/`
   and JSON under `/api`: `health`, `ideas` (including `publish`), `preview`,
   `compose` (dry-run typing plus its evidence screenshot), `connections` (list,
@@ -199,6 +204,7 @@ just create-idea "Topic" "Base content" "mastodon"
 just approve <idea-id> mastodon # verify one platform for this idea
 just connect mastodon           # headed browser, operator logs in; writes session.json
 just revoke mastodon            # delete the profile, back to uninitialized
+just health                     # read-only: are the connected sessions still accepted?
 just compose-one-shot <idea-id> mastodon # type the draft into the composer, once
 just run-scheduler              # poll every 60s and compose ready ideas
 just serve                      # http://localhost:8000
@@ -224,6 +230,9 @@ Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`
   has no draft; `404` for an unknown idea; `429` inside the minimum interval.
 - `GET /api/ideas/{id}/posts` — recorded compose and publish attempts.
 - `GET /api/connections` — per-platform session status derived from `session.json`.
+- `GET /api/connections/health` — read-only liveness probe: launches each
+  connected profile headless and reads an authenticated-only endpoint with its
+  cookies; `live`, `needs refresh` or `unknown` per platform.
 - `GET /api/contents[?idea_id=]` — the draft matrix; `PUT /api/contents/{idea}/{platform}`
   stores an edit as a new spec row.
 - `GET /api/health` — `{version, increment, db, runtime, tests, src}`; a failing

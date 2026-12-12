@@ -36,9 +36,16 @@
   never types into a credential field.
 - `autonomedia.__version__` is the only version in the tree; `pyproject.toml`,
   `/api/health`, and the `docs/CHANGELOG.md` heading all derive from it.
-- Connection health is derived, never probed: `connection_status()` reads
-  `session.json` and the profile dir (`green` < 24 h with a handle, `expired`,
-  `uninitialized`, `unknown`). No browser is launched on a read path.
+- Connection health is derived on read, never probed: `connection_status()`
+  reads `session.json` and the profile dir (`green` < 24 h with a handle,
+  `expired`, `uninitialized`, `unknown`). No browser is launched on a read path.
+- A real liveness check is explicit: `just health` (or
+  `GET /api/connections/health`) launches each connected profile headless, four
+  at a time, and reads one authenticated-only endpoint with that profile's own
+  cookies (`200` -> `live`, a login redirect -> `needs refresh`, a blocked
+  probe -> `unknown`). Bluesky reads its signed-in shell (session lives in
+  IndexedDB); X falls back to its shell because headless requests are refused.
+  Nothing is typed, clicked, composed or stored.
 - Drafts live in `contents`, one row per (idea, platform, spec id). An operator
   edit appends a new spec row; earlier rows are never mutated.
 

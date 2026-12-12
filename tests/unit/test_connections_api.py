@@ -77,15 +77,19 @@ def test_roster_lists_every_declared_platform(client):
     ]
 
 
-def test_roster_offers_every_connectable_platform(client):
+def test_roster_offers_every_connectable_platform(client, tmp_path):
     """Threads, Bluesky and Facebook Pages have session connectors, so they
     appear as operable accounts awaiting a first connect."""
+    for platform in ("threads", "bluesky", "facebook_pages"):
+        database.upsert_connection(
+            platform, str(tmp_path / "profiles" / platform), status=GREEN
+        )
     rows = {row["platform"]: row for row in client.get("/api/connections").json()}
 
     for platform in ("threads", "bluesky", "facebook_pages"):
         assert rows[platform]["connectable"] is True
         assert rows[platform]["status"] == UNINITIALIZED
-        assert rows[platform]["profile_path"]
+        assert rows[platform]["profile_path"] == str(tmp_path / "profiles" / platform)
         assert rows[platform]["label"]
     assert rows["mastodon"]["connectable"] is True
 

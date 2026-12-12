@@ -8,12 +8,14 @@ Platforms page always show the same live answer. Connect, refresh and remove
 are the operator actions the Platforms page drives.
 """
 
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from autonomedia.browser.connect import ConnectTimeoutError, connect, revoke
+from autonomedia.browser.health import check_all
 from autonomedia.browser.session import connection_status, read_session
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META, settings
 from autonomedia.core.database import async_list_connections, upsert_connection
@@ -87,6 +89,13 @@ async def _roster() -> list[dict[str, Any]]:
 async def list_connections() -> list[dict[str, Any]]:
     """Return each supported platform with its live status and account."""
     return await _roster()
+
+
+@router.get("/health")
+async def connection_health() -> dict[str, Any]:
+    """Probe the connected profiles against their platforms; read-only."""
+    results = await check_all()
+    return {"checked_at": datetime.now(UTC).isoformat(), "results": results}
 
 
 @router.post("/{platform}/connect")
