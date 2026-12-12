@@ -32,12 +32,13 @@ async function updateHealth() {
 }
 
 function statusSummary(rows) {
-    const green = rows.filter((row) => row.status === 'green').length;
-    if (!rows.length) return { text: 'No platforms configured', tone: 'warning' };
-    if (green === rows.length) {
-        return { text: `All ${rows.length} platforms connected`, tone: 'healthy' };
+    const operable = rows.filter((row) => row.connectable !== false);
+    const green = operable.filter((row) => row.status === 'green').length;
+    if (!operable.length) return { text: 'No platforms configured', tone: 'warning' };
+    if (green === operable.length) {
+        return { text: `All ${operable.length} supported platforms connected`, tone: 'healthy' };
     }
-    return { text: `${green} of ${rows.length} platforms connected`, tone: 'warning' };
+    return { text: `${green} of ${operable.length} supported connected`, tone: 'warning' };
 }
 
 function renderRoster(rows) {
@@ -58,9 +59,13 @@ function renderRoster(rows) {
         dot.setAttribute('aria-label', row.status);
         const text = document.createElement('span');
         text.textContent = `${row.platform}: ${row.status}`;
-        text.title = row.verified_at
-            ? `account ${row.handle || 'unknown'} · verified ${row.verified_at}`
-            : 'never verified';
+        if (row.connectable === false) {
+            text.title = 'declared platform, no connector yet';
+        } else {
+            text.title = row.verified_at
+                ? `account ${row.handle || 'unknown'} · verified ${row.verified_at}`
+                : 'never verified';
+        }
         entry.append(dot, text);
         roster.appendChild(entry);
     }
@@ -73,31 +78,100 @@ function renderRailStatus(rows) {
     badge.className = `status-badge rail-status ${summary.tone}`;
 }
 
-function renderPlatformCards(rows) {
-    for (const row of rows) {
-        const card = document.querySelector(`.platform-card[data-platform="${row.platform}"]`);
-        if (!card) continue;
-        const status = card.querySelector('.platform-status');
-        status.innerHTML = '';
-        status.appendChild(indicator('status', row.status));
-        const account = document.createElement('span');
-        account.className = 'muted';
-        account.textContent = row.handle ? `account ${row.handle}` : 'no account recorded';
-        const verified = document.createElement('span');
-        verified.className = 'muted';
-        verified.textContent = row.verified_at
-            ? `verified ${row.verified_at}`
-            : 'never verified';
-        const path = document.createElement('span');
-        path.className = 'muted';
-        path.textContent = row.profile_path;
-        path.title = row.profile_path;
-        status.append(account, verified, path);
-        const input = card.querySelector('[data-handle]');
-        if (input && document.activeElement !== input && !input.value.trim()) {
-            input.value = row.handle || '';
-        }
+function actionButton(row, action, text, extraClass) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.action = action;
+    button.dataset.platform = row.platform;
+    button.textContent = text;
+    button.setAttribute('aria-label', `${text} ${row.label || row.platform}`);
+    if (extraClass) button.className = extraClass;
+    return button;
+}
+
+function platformCard(row, typedHandles) {
+    const card = document.createElement('div');
+    card.className = 'platform-card';
+    card.dataset.platform = row.platform;
+
+    const heading = document.createElement('h3');
+    heading.textContent = row.label || row.platform;
+    card.appendChild(heading);
+
+    if (row.blurb) {
+        const blurb = document.createElement('p');
+        blurb.className = 'muted';
+        blurb.textContent = row.blurb;
+        card.appendChild(blurb);
     }
+
+    const status = document.createElement('div');
+    status.className = 'platform-status';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+
+    if (row.connectable === false) {
+        // Declared, not enabled: a label and a note, never controls for a
+        // connector that does not exist.
+        card.classList.add('planned');
+        status.appendChild(indicator('status', row.status));
+        const note = document.createElement('span');
+        note.className = 'muted';
+        note.textContent = 'No connector yet - status only.';
+        status.appendChild(note);
+        card.appendChild(status);
+        return card;
+    }
+
+    status.appendChild(indicator('status', row.status));
+    const account = document.createElement('span');
+    account.className = 'muted';
+    account.textContent = row.handle ? `account ${row.handle}` : 'no account recorded';
+    const verified = document.createElement('span');
+    verified.className = 'muted';
+    verified.textContent = row.verified_at
+        ? `verified ${row.verified_at}`
+        : 'never verified';
+    const path = document.createElement('span');
+    path.className = 'muted';
+    path.textContent = row.profile_path;
+    path.title = row.profile_path;
+    status.append(account, verified, path);
+    card.appendChild(status);
+
+    const group = document.createElement('div');
+    group.className = 'form-group';
+    const label = document.createElement('label');
+    label.htmlFor = `handle-${row.platform}`;
+    label.textContent = 'Account handle';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = `handle-${row.platform}`;
+    input.dataset.handle = row.platform;
+    input.placeholder = row.handle_placeholder || '';
+    input.value = typedHandles[row.platform] ?? row.handle ?? '';
+    group.append(label, input);
+    card.appendChild(group);
+
+    const actions = document.createElement('div');
+    actions.className = 'platform-actions';
+    actions.append(
+        actionButton(row, 'connect', 'Connect'),
+        actionButton(row, 'refresh', 'Refresh'),
+        actionButton(row, 'remove', 'Remove', 'danger')
+    );
+    card.appendChild(actions);
+    return card;
+}
+
+function renderPlatformCards(rows) {
+    const grid = document.getElementById('platform-grid');
+    // Keep a half-typed handle across the periodic refresh.
+    const typed = {};
+    for (const input of grid.querySelectorAll('[data-handle]')) {
+        typed[input.dataset.handle] = input.value;
+    }
+    grid.replaceChildren(...rows.map((row) => platformCard(row, typed)));
 }
 
 async function loadConnections() {
@@ -303,6 +377,8 @@ function switchView(viewName) {
     document.getElementById('nav-toggle').setAttribute('aria-expanded', 'false');
     if (viewName === 'platforms') {
         loadConnections();
+    } else if (viewName === 'contents') {
+        loadContents();
     }
 }
 
@@ -490,6 +566,15 @@ async function loadContents() {
                 editBtn.setAttribute('aria-label', `Edit draft for ${draft.idea_id} on ${draft.platform}`);
                 editBtn.addEventListener('click', () => toggleDraftEditor(bodyCell, draft));
                 bodyCell.appendChild(editBtn);
+                const checkBtn = document.createElement('button');
+                checkBtn.type = 'button';
+                checkBtn.textContent = 'Composer check';
+                checkBtn.setAttribute(
+                    'aria-label',
+                    `Type the ${draft.platform} draft for ${draft.idea_id} into its composer without submitting`,
+                );
+                checkBtn.addEventListener('click', () => runComposerCheck(draft.idea_id, draft.platform, checkBtn));
+                bodyCell.appendChild(checkBtn);
             } else {
                 const stale = document.createElement('div');
                 stale.className = 'muted';
@@ -542,6 +627,67 @@ function toggleDraftEditor(cell, draft) {
         }
     });
     cell.append(textarea, save);
+}
+
+// Composer check: type one stored draft into the real post box, never submit.
+function resetComposerPanel(platform) {
+    document.getElementById('composer-check').hidden = false;
+    document.getElementById('composer-platform').textContent = platform;
+    document.getElementById('composer-draft').textContent = '\u2026';
+    document.getElementById('composer-observed').textContent = '\u2026';
+    const image = document.getElementById('composer-image');
+    image.hidden = true;
+    image.removeAttribute('src');
+    return document.getElementById('composer-note');
+}
+
+async function runComposerCheck(ideaId, platform, button) {
+    const note = resetComposerPanel(platform);
+    note.className = 'composer-note muted';
+    note.textContent = `Typing the stored draft into ${platform}'s composer. Nothing is submitted.`;
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/ideas/${encodeURIComponent(ideaId)}/compose`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ platform }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        renderComposerCheck(result);
+    } catch (err) {
+        note.className = 'composer-note error';
+        note.textContent = `Composer check failed: ${err.message}`;
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function renderComposerCheck(result) {
+    const note = document.getElementById('composer-note');
+    const attempt = result.attempt;
+    document.getElementById('composer-draft').textContent =
+        result.draft ? result.draft.body : '(no draft recorded for this attempt)';
+    document.getElementById('composer-observed').textContent =
+        attempt && attempt.observed_text ? attempt.observed_text : '(nothing read back)';
+    if (attempt && attempt.evidence_path) {
+        const image = document.getElementById('composer-image');
+        image.src = `${result.evidence_url}?t=${Date.now()}`;
+        image.alt = `Screenshot of the ${result.platform} post box holding the draft`;
+        image.hidden = false;
+    }
+    note.className = 'composer-note';
+    if (!attempt || attempt.status !== 'composed') {
+        note.classList.add('error');
+        const reason = (attempt && attempt.error) || 'no attempt recorded';
+        note.textContent = `Composer check failed on ${result.platform}: ${reason}`;
+    } else if (attempt.text_matches) {
+        note.classList.add('healthy');
+        note.textContent = `${result.platform}'s post box holds the draft verbatim. Nothing was submitted.`;
+    } else {
+        note.classList.add('warning');
+        note.textContent = `The ${result.platform} post box text differs from the draft; compare both panes.`;
+    }
 }
 
 // Initial update

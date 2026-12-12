@@ -10,16 +10,12 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .platforms import PLATFORM_META
+
 DEFAULT_DB_PATH = Path("runtime/autonomedia.db")
 DEFAULT_BROWSER_DATA_DIR = Path("runtime/browser_profiles")
 
-PLATFORMS: tuple[str, ...] = ("mastodon", "linkedin", "x")
-
-_DEFAULT_URLS = {
-    "mastodon": "https://mastodon.social",
-    "linkedin": "https://www.linkedin.com",
-    "x": "https://x.com",
-}
+_DEFAULT_URLS = {name: spec.login_url for name, spec in PLATFORM_META.items()}
 
 
 class Settings:
@@ -57,6 +53,37 @@ class Settings:
     @property
     def publish_min_interval_seconds(self) -> float:
         return float(os.getenv("PUBLISH_MIN_INTERVAL_SECONDS", "30"))
+
+    @property
+    def llm_enabled(self) -> bool:
+        """Kill switch for the model rewrite; ``off`` renders the idea verbatim."""
+        return os.getenv("AUTONOMEDIA_LLM", "on").strip().lower() not in {
+            "0",
+            "false",
+            "no",
+            "off",
+        }
+
+    @property
+    def freellmapi_base_url(self) -> str:
+        """OpenAI-compatible gateway; local by default, never a remote host."""
+        return (
+            os.getenv("FREELLMAPI_BASE_URL")
+            or os.getenv("OPENAI_BASE_URL")
+            or "http://localhost:3001/v1"
+        )
+
+    @property
+    def freellmapi_api_key(self) -> str:
+        return os.getenv("FREELLMAPI_API_KEY") or os.getenv("OPENAI_API_KEY") or ""
+
+    @property
+    def freellmapi_model(self) -> str:
+        return os.getenv("FREELLMAPI_MODEL", "auto")
+
+    @property
+    def freellmapi_reasoning_effort(self) -> str:
+        return os.getenv("FREELLMAPI_REASONING_EFFORT", "low")
 
 
     # Legacy uppercase names kept for platform handlers written against them.

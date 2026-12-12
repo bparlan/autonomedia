@@ -115,7 +115,7 @@ class MastodonHandler(PlatformHandler):
         return ""
 
     def format_post(
-        self, content: str, hashtags: list, article_link: str | None = None
+        self, content: str, tags: list[str], link: str | None = None
     ) -> str:
         """Format Mastodon toot with title, summary, hashtags, and article link.
 
@@ -134,7 +134,7 @@ class MastodonHandler(PlatformHandler):
         # them in the rendered draft (and therefore in the composer).
         formatted_hashtags = []
         seen = set()
-        for tag in (hashtags or [])[: self.FIELD_LIMITS["tags"]["max_count"]]:
+        for tag in (tags or [])[: self.FIELD_LIMITS["tags"]["max_count"]]:
             if tag in seen:
                 continue
             seen.add(tag)
@@ -156,8 +156,8 @@ class MastodonHandler(PlatformHandler):
             post_parts.append(" ".join(formatted_hashtags))
 
         # Add article link at the end
-        if article_link:
-            post_parts.append(article_link)
+        if link:
+            post_parts.append(link)
 
         # Combine all parts
         final_content = " ".join(post_parts)

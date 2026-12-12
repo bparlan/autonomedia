@@ -106,7 +106,9 @@ file only.
 
 One draft per (idea, platform, spec). An operator edit appends a new row with an
 incremented `spec_id`; earlier rows are never mutated, so every draft stays
-traceable. `provider='template'`, `model='v1'` for the deterministic renderer.
+traceable. `provider='freellmapi'` plus the gateway's resolved model for a
+model-written draft, or `provider='template'`, `model='v1'` when
+`AUTONOMEDIA_LLM=off`; the stored row is never rewritten.
 
 ```sql
 CREATE TABLE IF NOT EXISTS contents (

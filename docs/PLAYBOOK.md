@@ -201,9 +201,12 @@ Fix:
 ## AI Overreach (for Idea Rewriting)
 
 Fix:
-- deterministic orchestration of AI rewrite module for `Idea` content.
-- AI only for transformations defined by `Idea`'s `AI Style Presets`.
-- Strict adherence to `Whitelist Contact Truth Registry` for `Idea` content.
+- the model only supplies the body: one rewrite per idea/platform at first
+  draft, stored in `contents` and never regenerated while that row exists
+  (INV-3). Formatting stays deterministic in `content/render.py`.
+- a failed rewrite leaves the idea `pending_rewrite` and stores no draft row;
+  the next pass retries.
+- the model never touches browser state, the queue or platform selectors.
 
 
 ## Logging Blindness (for Idea Workflow)

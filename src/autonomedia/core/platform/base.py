@@ -30,9 +30,12 @@ class PlatformHandler(ABC):
     Provides common functionality:
     - BrowserProvider integration with anti-detection
     - Structured logging with timestamps
-    - Retry logic with exponential backoff
     - Human-like delays for anti-detection
     - Content normalization
+
+    Each handler owns two contracts: ``format_post`` renders the canonical draft
+    body for its platform, and ``compose`` types that rendered text into the
+    site's composer without submitting.
     """
 
     # Platform-specific constants (default values, can be overridden)
@@ -61,11 +64,6 @@ class PlatformHandler(ABC):
         """
         self.browser_data_dir = browser_data_dir
         self.task_id = task_id
-        self._retry_count = 0
-        self._max_retries = 3
-        self._base_delay = 1.0
-        self._max_delay = 30.0
-        self._exponential_base = 2.0
 
     def log_event(self, message: str, level: str = "info", **kwargs):
         """Log structured event with timestamp, task ID, and platform name.
@@ -80,37 +78,17 @@ class PlatformHandler(ABC):
             f"{message} | platform={self.get_platform_name()} | task_id={self.task_id}"
         )
 
-    async def with_retry(self, func, *args, **kwargs) -> Any:
-        """Execute function with exponential backoff and retry logic.
+    @abstractmethod
+    def format_post(
+        self, content: str, tags: list[str], link: str | None = None
+    ) -> str:
+        """Render the canonical draft body with this platform's own rules.
 
-        Args:
-            func: Async function to execute
-            *args: Arguments for the function
-            **kwargs: Keyword arguments for the function
-
-        Returns:
-            Result of the function
-
-        Raises:
-            Exception: If all retry attempts fail
+        ``content`` is the raw body an idea produced; ``tags`` and ``link`` are
+        the caller-supplied envelope. Handlers split, truncate and join as their
+        platform requires. Output is deterministic: no clock, RNG, or network.
         """
-        for attempt in range(self._max_retries):
-            try:
-                self._retry_count = attempt
-                return await func(*args, **kwargs)
-            except Exception as e:
-                if attempt == self._max_retries - 1:
-                    raise
-                delay = self._base_delay * (self._exponential_base**attempt)
-                delay = min(delay, self._max_delay)
-                delay += random.uniform(0, 0.5)  # Add jitter
-                self.log_event(
-                    f"Attempt {attempt + 1}/{self._max_retries} failed: "
-                    f"{str(e)}. Retrying in {delay:.2f}s",
-                    level="warning",
-                )
-                await asyncio.sleep(delay)
-        raise RuntimeError("Unexpected retry loop exit")
+        pass
 
     @abstractmethod
     async def compose(
@@ -163,9 +141,7 @@ class PlatformHandler(ABC):
         words = text.split(" ")
         for index, word in enumerate(words):
             chunk = word if index == len(words) - 1 else f"{word} "
-            await locator.press_sequentially(
-                chunk, delay=random.uniform(45, 140)
-            )
+            await locator.press_sequentially(chunk, delay=random.uniform(45, 140))
             if index < len(words) - 1:
                 await asyncio.sleep(random.uniform(0.15, 0.6))
 

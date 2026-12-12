@@ -10,30 +10,32 @@ what it must not become.
 
 ## Purpose
 
-A local-first authoring workspace for a solo creator: capture ideas, render per-platform
-drafts deterministically, edit them in a local rail UI, observe connection health, and — when
+A local-first authoring workspace for a solo creator: capture ideas, turn them into per-platform
+drafts with a local model, edit them in a local rail UI, observe connection health, and — when
 the operator explicitly asks — publish one approved draft on Mastodon.
 
 Autonomous publishing is **not** part of this contract. Nothing posts on a timer.
 
-## Capabilities (shipped, `0.12.0`)
+## Capabilities (shipped, `0.13.0`)
 
 | Capability | Surface |
 |---|---|
 | Capture and list ideas | `POST /api/ideas`, `GET /api/ideas`, `GET /api/ideas/{id}/posts` |
 | Approve an idea for a platform | `POST /api/ideas/{id}/approve` (sets `approved_at`; editing a stored draft revokes it) |
-| Render a draft for review | `POST /api/ideas/{id}/preview` |
+| Render a draft for review | `POST /api/ideas/{id}/preview` — rewrites through FreeLLMAPI on first use, then returns the stored row with its `provider` and `model` |
 | Read and edit the contents matrix | `GET /api/contents`, `PUT /api/contents/{idea_id}/{platform}` |
-| Compose a draft into a composer | scheduler loop, `just compose-one-shot` — types only |
+| Compose a draft into a composer | scheduler loop, `just compose-one-shot`, or `POST /api/ideas/{id}/compose/{platform}` — types only, never submits |
+| Check a composer without posting | `POST /api/ideas/{id}/compose/{platform}` types the stored draft, reads the box back and screenshots it; `GET /api/ideas/{id}/compose/{platform}/evidence.png` serves that screenshot |
 | Publish one approved draft | `POST /api/ideas/{id}/publish` -> `202`, Mastodon only, `PUBLISH_ENABLED` |
 | Connection health per platform | `GET /api/connections` — `green` / `expired` / `uninitialized` / `unknown`, derived from `connections` + `session.json`, no browser launch |
 | System health | `GET /api/health` — version, database and section status, no browser launch |
 | Operator UI | `frontend/public/index.html` + `frontend/static/app.js` (vanilla, no build step) |
 | Operator CLI | `just init-db`, `just connect`, `just revoke`, `just serve`, `just run-scheduler` |
 
-Draft rendering is deterministic: the saved template plus the idea's fields produce the same
-bytes every time. The `ai/` adapters are stubs; nothing on the draft path imports a provider
-client or performs network I/O.
+Draft text is model-written once per idea/platform: `ai/freellmapi` sends the idea to the local
+gateway, `content/render.py` applies the platform's formatting rules, and the result is stored in
+`contents`. Preview, compose and publish then read that stored row, so the reviewed text and the
+typed text are the same bytes. `AUTONOMEDIA_LLM=off` skips the model and renders the idea verbatim.
 
 ## Invariants
 
@@ -47,7 +49,10 @@ These are requirements, not descriptions; each has a test (M18 in
   `POST /api/ideas/{id}/publish`, and requires `PUBLISH_ENABLED=true`.
 - **INV-2 — Credentials are profile-only.** Secrets live in the browser profile; no credential
   file is produced or read.
-- **INV-3 — Drafts are deterministic.** Same inputs, same output; no model call, no sampling.
+- **INV-3 — Drafts are written once and stored.** The model runs only at the first render for an
+  idea/platform and never in the compose or publish path; preview, compose and publish read the
+  same `contents` row, so the composer receives exactly what was reviewed. `AUTONOMEDIA_LLM=off`
+  renders the idea verbatim with no network call.
 - **INV-4 — Health is side-effect free.** `GET /api/health` and `GET /api/connections` never
   launch a browser.
 - **INV-5 — One version source.** `src/autonomedia/__init__.py:__version__`.

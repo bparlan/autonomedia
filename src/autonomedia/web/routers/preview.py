@@ -53,8 +53,12 @@ async def preview_rewrites(
         logger.info("API rendering draft for idea %s to %s", idea_id, platform)
         try:
             # The draft the scheduler types, so preview cannot drift from compose.
-            rendered = ensure_draft(idea, platform)["body"]
-            results[platform] = {"rewrite": rendered}
+            draft = await ensure_draft(idea, platform)
+            results[platform] = {
+                "rewrite": draft["body"],
+                "provider": draft["provider"],
+                "model": draft["model"],
+            }
 
         except Exception as e:
             err_msg = str(e)

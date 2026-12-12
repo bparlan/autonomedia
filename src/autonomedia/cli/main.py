@@ -13,7 +13,7 @@ import sys
 from collections.abc import Sequence
 
 from autonomedia.browser.connect import connect, revoke
-from autonomedia.core.config import PLATFORMS, load_settings
+from autonomedia.core.config import CONNECTABLE_PLATFORMS, load_settings
 from autonomedia.core.database import init_db
 from autonomedia.core.logging import configure_logging
 from autonomedia.scheduler import process_ready_ideas
@@ -70,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
     connect_parser = subparsers.add_parser(
         "connect", help="Log in to a platform once and record its session"
     )
-    connect_parser.add_argument("platform", choices=PLATFORMS)
+    connect_parser.add_argument("platform", choices=CONNECTABLE_PLATFORMS)
     connect_parser.add_argument(
         "--handle", default=None, help="Account handle; prompted when omitted"
     )
@@ -79,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     revoke_parser = subparsers.add_parser(
         "revoke", help="Wipe a platform profile and forget its session"
     )
-    revoke_parser.add_argument("platform", choices=PLATFORMS)
+    revoke_parser.add_argument("platform", choices=CONNECTABLE_PLATFORMS)
     revoke_parser.add_argument(
         "--yes", action="store_true", help="Skip the confirmation prompt"
     )

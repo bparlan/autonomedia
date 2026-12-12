@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORMS
 from autonomedia.core.status import GREEN, UNINITIALIZED
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,7 +59,18 @@ def clean_settings_env(monkeypatch):
 
 
 def test_platform_registry_is_the_supported_three():
-    assert settings_module.PLATFORMS == _PLATFORMS
+    assert PLATFORMS == _PLATFORMS
+
+
+def test_every_declared_platform_has_a_session_connector():
+    assert CONNECTABLE_PLATFORMS == (
+        "mastodon",
+        "linkedin",
+        "x",
+        "threads",
+        "bluesky",
+        "facebook_pages",
+    )
 
 
 def test_db_path_honors_autonomedia_db_path(clean_settings_env, monkeypatch, tmp_path):
@@ -166,6 +178,13 @@ def test_connect_parser_accepts_platform_and_handle():
     )
 
 
+@pytest.mark.parametrize("platform", ["threads", "bluesky", "facebook_pages"])
+def test_connect_parser_accepts_every_session_platform(platform):
+    args = cli_main.parse_args(["connect", platform, "--handle", "@operator"])
+
+    assert args.platform == platform
+
+
 @pytest.mark.parametrize("platform", ["myspace", "mastodon.social"])
 def test_connect_parser_rejects_unknown_platform(platform):
     with pytest.raises(SystemExit) as excinfo:
@@ -262,14 +281,26 @@ class _FakePage:
         *,
         request_status: int = 200,
         request_error: Exception | None = None,
+        storage: dict[str, str] | None = None,
+        probe_result: bool = False,
     ) -> None:
         self.events = events
         self.goto_calls: list[str] = []
         self.request = _FakeRequest(request_status, request_error)
+        self.storage = storage or {}
+        self.probe_result = probe_result
+        self.evaluate_calls: list[str] = []
 
     async def goto(self, url: str) -> None:
         self.events.append("goto")
         self.goto_calls.append(url)
+
+    async def evaluate(self, script: str, key: str | None = None) -> object:
+        """Answer a keyed read from ``storage`` or a whole-page probe."""
+        self.evaluate_calls.append(script)
+        if key is None:
+            return self.probe_result
+        return self.storage.get(key)
 
 
 class _FakeProviderContext:
@@ -470,9 +501,7 @@ async def test_session_present_requires_a_page_to_verify_mastodon():
         pytest.param(
             "x", ({"name": "auth_token", "value": "live"},), True, id="x-live"
         ),
-        pytest.param(
-            "x", ({"name": "auth_token", "value": ""},), False, id="x-blank"
-        ),
+        pytest.param("x", ({"name": "auth_token", "value": ""},), False, id="x-blank"),
         pytest.param("x", (), False, id="x-missing"),
         pytest.param(
             "x", ({"name": "li_at", "value": "live"},), False, id="x-foreign-cookie"
@@ -489,15 +518,96 @@ async def test_session_present_requires_the_platform_cookie_for_linkedin_and_x(
     assert page.request.calls == []
 
 
+async def test_session_present_refuses_a_platform_without_a_declared_cookie():
+    """A platform with no declared cookie and no dedicated probe has no way to
+    prove a login: an unrelated cookie must never read as signed in."""
+    page = _FakePage([], request_status=200)
+    context = _FakeProviderContext(
+        [], page, [], cookies=({"name": "datr", "value": "guest"},)
+    )
+
+    assert await connect_module.session_present(context, "myspace") is False
+
+
+@pytest.mark.parametrize(
+    ("platform", "cookies", "expected"),
+    [
+        pytest.param(
+            "threads",
+            ({"name": "sessionid", "value": "live"},),
+            True,
+            id="threads-live",
+        ),
+        pytest.param(
+            "threads", ({"name": "sessionid", "value": ""},), False, id="threads-blank"
+        ),
+        pytest.param("threads", (), False, id="threads-missing"),
+        pytest.param(
+            "facebook_pages",
+            ({"name": "c_user", "value": "42"},),
+            True,
+            id="facebook-live",
+        ),
+        pytest.param(
+            "facebook_pages",
+            ({"name": "datr", "value": "guest"},),
+            False,
+            id="facebook-guest",
+        ),
+    ],
+)
+async def test_session_present_reads_the_new_platforms_declared_cookie(
+    platform, cookies, expected
+):
+    page = _FakePage([], request_status=200)
+    context = _FakeProviderContext([], page, [], cookies=cookies)
+
+    assert await connect_module.session_present(context, platform) is expected
+
+
+@pytest.mark.parametrize("expected", [True, False])
+async def test_session_present_trusts_the_bluesky_page_probe(expected):
+    """bsky.app keeps its session in IndexedDB and the signed-in shell is the
+    only thing page script can see, so the probe's answer is the signal."""
+    page = _FakePage([], probe_result=expected)
+    context = _FakeProviderContext([], page, [])
+
+    assert await connect_module.session_present(context, "bluesky", page) is expected
+    assert page.evaluate_calls == [connect_module.BLUESKY_SIGNED_IN_JS]
+
+
+def test_bluesky_probe_checks_the_did_and_the_signed_in_navigation():
+    script = connect_module.BLUESKY_SIGNED_IN_JS
+
+    assert connect_module.BLUESKY_SUB_KEY in script
+    assert connect_module.BLUESKY_DID_PREFIX in script
+    assert all(name in script for name in connect_module.BLUESKY_SIGNED_IN_NAV)
+
+
+async def test_session_present_needs_a_page_to_verify_bluesky():
+    context = _FakeProviderContext([], _FakePage([]), [])
+
+    assert await connect_module.session_present(context, "bluesky") is False
+
+
+async def test_session_present_treats_a_bluesky_probe_failure_as_signed_out():
+    class _BrokenPage(_FakePage):
+        async def evaluate(self, script: str, key: str | None = None) -> object:
+            raise RuntimeError("Execution context was destroyed")
+
+    broken = _BrokenPage([])
+    context = _FakeProviderContext([], broken, [])
+
+    assert await connect_module.session_present(context, "bluesky", broken) is False
+
+
 async def test_connect_never_greens_mastodon_from_the_guest_cookie_alone(
     monkeypatch, tmp_path, clean_settings_env, cli_db
 ):
     root = tmp_path / "profiles"
     monkeypatch.setenv("BROWSER_DATA_DIR", str(root))
     page = _FakePage([], request_status=302)
-    context = _FakeProviderContext(
-        [], page, [], cookies=_MASTODON_GUEST_COOKIE
-    )
+    context = _FakeProviderContext([], page, [], cookies=_MASTODON_GUEST_COOKIE)
 
     with pytest.raises(connect_module.ConnectTimeoutError):
         await connect_module.connect(

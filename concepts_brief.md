@@ -1,27 +1,20 @@
-# concepts_brief - INC-18 rail + contents
-7 lenses. Locked: 2 specs | merged Contents matrix | profile-only creds | OpenRouter adapter.
+# concepts_brief - Platforms: Threads, Bluesky, Facebook Pages
 
-## Reality
-- rewrites are fake: `ai/rewrites.py:33` slices strings, 0 `openrouter` hits, `gemini.py:102` invents a body -> 600 rewrites = $0.00.
-- `platform_health:117` is fed only by dormant `monitor.py`/`worker.py:189` -> dots would lie.
-- 6 platforms share one profile dir (`platform/__init__.py:181`) -> cookies collide.
-- version in 5 places, all different; `__init__.py` empty.
+All seven lenses rejected appending to `PLATFORMS`: it is a capability registry (seeds `connections`, admits `PUT /contents`, raises from `get_handler`), not a display list. Declare, don't enable: read-only `planned` rows until a real connector exists.
 
-## Do first
-1. `schema_version` + `init_db` on startup (`serve` skips it; `INIT_SCHEMA:90` != `_migrate_schema:541`).
-2. `connections(platform PK, profile_path, status, last_check)` replaces `platform_health`/`is_paused`; dots = DB reads, never probes (ban risk).
-3. `<slug>/session.json {handle, verified_at}`; green = fresh evidence and success > failure.
-4. One version source -> pyproject dynamic, `/api/health` + version (now 503 -> "HTTP 500"), `just bump` + CHANGELOG stub.
-5. Delete `gemini.py`.
+## Lenses
+- **contrarian** - `PLATFORMS += 3` invents support; ship a reserved list surfaced as `planned`, excluded from the green count.
+- **cost** - ~0.5 ms per row per 30 s poll; real cost is per connected profile (51 MB) and per false green: `connect.py:76` accepts any cookie, so `did`/`datr` go green.
+- **ux** - slugs leak (`facebook_pages: uninitialized`), un-fixable rows get error red, Connect 422s, badge divides by 6 so "all connected" is unreachable. Split Connected (operable) from Planned (muted, no buttons); count operable only.
+- **migration** - additive, rollback-safe; flip `PLATFORMS` last, atomically with URLs/cookies/handlers. `preview.py:48` hardcodes three; `PUBLISHABLE_PLATFORMS` stays `{mastodon}`.
+- **sre** - one new terminal state `unsupported`; one predicate gates above `connection_status()`; `connect` answers 501; warn once at startup.
+- **debt** - ten hand-written lists; `if (!card) continue` makes HTML authoritative. Consume `/api/connections`; delete the hardcoded blocks; fold `PLATFORMS` + URL defaults + `SESSION_COOKIES` into one record.
+- **catalyst** - `PlatformSpec(name, label, login_url, session_cookies|None, composer, stage)`: going live means flipping `stage` and filling cookie names.
 
-## Shape
-A: 240 px rail, `height:100vh`, right pane scrolls: version | Connected | db/runtime/tests/src | dots | nav | theme; `--radius:0` + literal-radius test; inline head theme script.
-B: connections -> adapter (`rewriting/base.py`) -> `contents(idea_id, platform, spec_id, provider, model, UNIQUE)` + `post_history.content_id` -> matrix; rewrite = `create_task` + semaphore + `rewrite_jobs` (202+poll), never inline.
+## Build order
+1. `PLATFORM_META` single source; `PLATFORMS` = operable names; any-cookie fallback refuses.
+2. `/api/connections` appends planned rows (`status: planned`, `connectable: false`); badge counts operable.
+3. Cards render from the API; planned cards show label + note, no input/buttons; rail muted.
+4. Move the three-tuple pins and the `PLATFORM_ABSTRACTION.md` table.
 
-## Verdicts
-contrary: 3x oversized, keep approve gate. cost: $0.06/100 ideas, 12x on retry. ux: `setApproval→loadIdeas()` loses focus (`app.js:137`). migration: mechanism risky. sre: `tests`=`is_dir()`, always green. debt: delete `health.jsx`, dup `api/router.py`, `planner.py:27`. catalyst: `spec_id` per cell; `capabilities()` kills the 3-handler hardcode.
-
-ponytail: one Contents route, no history until 2nd provider.
-
-## Safety (locked)
-compose only: type at human speed, never submit. Never automate login. Health = local evidence, no probes. Deterministic drafts; `gemini.py` deleted.
+`ponytail:` no schema change, no handler stubs, no new colors - existing status vocabulary plus one string.

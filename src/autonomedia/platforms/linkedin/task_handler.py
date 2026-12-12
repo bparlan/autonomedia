@@ -32,6 +32,14 @@ logger = logging.getLogger("linkedin_handler")
 JITTER_FACTOR = 0.1
 
 
+def _split_title(content: str) -> tuple[str, str]:
+    """Return the first non-empty line as a title and the rest as a summary."""
+    lines = [line for line in content.strip().splitlines() if line.strip()]
+    if not lines:
+        return "", ""
+    return lines[0].strip(), "\n".join(lines[1:]).strip()
+
+
 class LinkedInHandler(PlatformHandler):
     """Handler for LinkedIn posting."""
 
@@ -126,9 +134,15 @@ class LinkedInHandler(PlatformHandler):
         return unique_tags
 
     def format_post(
-        self, title: str, summary: str, tags: list[str], article_link: str | None = None
+        self, content: str, tags: list[str], link: str | None = None
     ) -> str:
-        """Format LinkedIn post with title, summary, and tags."""
+        """Format the draft for LinkedIn: title line, body, then ``#tag`` list.
+
+        The first non-empty line becomes the title; the remainder is the body.
+        ``link`` is accepted for contract symmetry but not appended: LinkedIn
+        renders pasted URLs through its own unfurl, so it is dropped here.
+        """
+        title, summary = _split_title(content)
         lines = []
 
         # Add title

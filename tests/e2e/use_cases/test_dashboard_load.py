@@ -40,9 +40,16 @@ def test_dashboard_loads_with_health_and_connections(
     expect(health_region).to_contain_text("tests: ok")
     expect(health_region).to_contain_text("src: ok")
 
-    roster = page.get_by_role("region", name="Connected platforms")
+    roster = page.get_by_role("region", name="Platform roster")
     expect(roster).to_be_visible()
-    expect(roster.locator(".connection")).to_have_count(3)
-    expect(roster.locator(".dot")).to_have_count(3)
-    for platform in ("linkedin", "mastodon", "x"):
+    expect(roster.locator(".connection")).to_have_count(6)
+    expect(roster.locator(".dot")).to_have_count(6)
+    for platform in (
+        "linkedin",
+        "mastodon",
+        "x",
+        "threads",
+        "bluesky",
+        "facebook_pages",
+    ):
         expect(roster).to_contain_text(f"{platform}:")

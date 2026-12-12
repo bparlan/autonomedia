@@ -1,11 +1,12 @@
 """Compose-only scheduler loop.
 
-Each pass picks ready ideas that have at least one verified platform, renders a
-deterministic per-platform draft into ``contents`` (once; later passes reuse
-it), types that draft into the platform's composer and records the attempt in
-``post_history`` with the draft's ``content_id``. Nothing is submitted: the
-publish path lives in ``autonomedia.publish`` and is only reachable through the
-operator endpoint. A draft already composed for a platform is not typed twice.
+Each pass picks ready ideas that have at least one verified platform, makes sure
+a per-platform draft exists in ``contents`` (one model rewrite per idea/platform
+on first use; later passes reuse the stored row), types that draft into the
+platform's composer and records the attempt in ``post_history`` with the draft's
+``content_id``. Nothing is submitted: the publish path lives in
+``autonomedia.publish`` and is only reachable through the operator endpoint. A
+draft already composed for a platform is not typed twice.
 """
 
 import asyncio
@@ -61,11 +62,6 @@ def _target_platforms(idea: dict[str, Any]) -> list[str]:
     return json.loads(raw) if isinstance(raw, str) else list(raw or [])
 
 
-def _draft_for(idea: dict[str, Any], platform: str) -> dict[str, Any]:
-    """Return the draft the composer will receive (shared with the preview API)."""
-    return ensure_draft(idea, platform)
-
-
 async def compose_platform(
     idea: dict[str, Any], platform: str, *, require_verified: bool = True
 ) -> bool:
@@ -86,7 +82,7 @@ async def compose_platform(
             f"run `autonomedia connect {platform}`"
         )
         return False
-    draft = _draft_for(idea, platform)
+    draft = await ensure_draft(idea, platform)
     if await async_has_compose_attempt(idea_id, platform, draft["id"]):
         logger.info(
             f"Idea {idea_id} {platform}: draft {draft['spec_id']} already "

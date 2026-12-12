@@ -21,8 +21,6 @@ class XHandler(PlatformHandler):
         "hashtags": {"max_count": 3, "max_length": 25},
         "mentions": {"max_count": 1, "max_length": 50},
     }
-    MAX_RETRIES = 3
-    BASE_DELAY = 2.0  # seconds
 
     def __init__(
         self,
@@ -98,16 +96,15 @@ class XHandler(PlatformHandler):
         link = f"\n\n{article_link}"
         return content.rstrip() + link
 
-    def format_tweet(
-        self, content: str, hashtags: list[str], article_link: str | None = None
+    def format_post(
+        self, content: str, tags: list[str], link: str | None = None
     ) -> str:
-        """Format X tweet with hook, hashtags, and article link, respecting
-        character limits.
+        """Format the draft as a tweet: hook, hashtags, link, then truncate.
 
         Args:
             content: The main content of the tweet.
-            hashtags: A list of hashtags to include.
-            article_link: The URL of the article to append.
+            tags: Hashtags to include, already supplied by the caller.
+            link: The URL to append at the end.
 
         Returns:
             The formatted tweet string, truncated if necessary.
@@ -116,23 +113,20 @@ class XHandler(PlatformHandler):
         processed_content = self.preserve_hook(content)
 
         # 2. Append hashtags, ensuring a space before them.
-        if hashtags:
+        if tags:
             # Format hashtags as: #Tag1 #Tag2
             # The character limit will be checked after all components are added.
-            processed_content += " " + " ".join(hashtags)
+            processed_content += " " + " ".join(tags)
 
         # 3. Append article link if provided.
         # preserve_article_link adds necessary newlines and handles trailing content.
-        if article_link:
-            processed_content = self.preserve_article_link(
-                processed_content, article_link
-            )
+        if link:
+            processed_content = self.preserve_article_link(processed_content, link)
 
         # 4. Truncate the entire combined string to fit the character limit.
         # truncate_tweet handles adding ellipsis and ensuring the final string is
         # within the limit.
-        formatted_tweet = self.truncate_tweet(processed_content)
-        return formatted_tweet
+        return self.truncate_tweet(processed_content)
 
     async def get_rate_limit_status(self) -> dict:
         """Get rate limit status for X (Twitter).

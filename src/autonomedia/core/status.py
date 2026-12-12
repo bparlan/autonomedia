@@ -3,15 +3,21 @@
 Single source of truth so every module agrees on idea and platform statuses,
 preventing subtle bugs from diverging string literals.
 
-Idea lifecycle:
-    pending_rewrite → needs_review → ready_to_post → publishing → published
-                                    ↳ failed / needs_auth / missed (parked)
+Idea lifecycle (what the runtime writes today):
+    pending_rewrite ↔ ready_to_post
+A new idea starts ``pending_rewrite``; approving a platform verification sets
+``ready_to_post``; clearing every verification returns it to ``pending_rewrite``.
+Composing never changes an idea's status, because nothing is submitted.
 
+Reserved vocabulary for a future review/publish recorder: ``needs_review``,
+``publishing``, ``published``, ``failed``, ``needs_auth``, ``missed``.
 Legacy statuses ``rewriting``, ``prepared``, ``posted`` and ``approved`` stay in
 the vocabulary for older rows; no new code path writes them.
 
 Platform health statuses:
     healthy ↔ unhealthy; halted on repeated failure; uninitialized until first check.
+``planned`` marks a platform that is declared in the roster but has no
+connector: it appears in the roster and the rail, and nothing writes it.
 """
 
 # --- Idea statuses ---------------------------------------------------------
@@ -61,6 +67,8 @@ HEALTHY = "healthy"
 UNHEALTHY = "unhealthy"
 HALTED = "halted"
 UNINITIALIZED = "uninitialized"
+# A platform declared in the roster with no connector yet: listed, never operable.
+PLANNED = "planned"
 
 __all__ = [
     "PENDING_REWRITE",
@@ -82,6 +90,7 @@ __all__ = [
     "UNHEALTHY",
     "HALTED",
     "UNINITIALIZED",
+    "PLANNED",
     "GREEN",
     "EXPIRED",
     "OK",

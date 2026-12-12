@@ -1,0 +1,276 @@
+"""Contract tests for the FreeLLMAPI draft rewrite.
+
+The rewrite is the one place a model touches stored text, so these tests pin
+its observable contract without a network: the kill switch and the API key
+both gate it, a gateway reply becomes the draft's text and identity, unusable
+gateway answers raise ``RewriteError``, and ``ensure_draft`` formats and stores
+exactly one draft per idea/platform, reusing it afterwards.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from autonomedia.ai import freellmapi
+from autonomedia.ai.freellmapi import Rewrite, RewriteError
+from autonomedia.content import drafts
+from autonomedia.content.render import render_draft
+from autonomedia.core.config import settings
+from autonomedia.core.database import (
+    close_connection,
+    get_idea,
+    get_pool,
+    init_db,
+    latest_content,
+    store_idea,
+)
+from autonomedia.core.status import FAILED
+from autonomedia.web.main import app
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    """Point the database and the browser profiles at throwaway paths."""
+    close_connection()
+    monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(tmp_path / "drafts.db"))
+    monkeypatch.setenv("BROWSER_DATA_DIR", str(tmp_path / "profiles"))
+    init_db()
+    try:
+        yield get_pool()
+    finally:
+        close_connection()
+
+
+@pytest.fixture
+def client(db) -> TestClient:
+    """HTTP client sharing the throwaway database from ``db``."""
+    return TestClient(app)
+
+
+@pytest.fixture
+def gateway(monkeypatch):
+    """A fake OpenAI-compatible gateway that records the one chat request."""
+    state = SimpleNamespace(
+        reply="  Draft from the model  ",
+        model="resolved-model",
+        error=None,
+        request=None,
+    )
+
+    class _Completions:
+        async def create(self, **kwargs):
+            state.request = kwargs
+            if state.error is not None:
+                raise state.error
+            message = SimpleNamespace(content=state.reply)
+            return SimpleNamespace(
+                model=state.model,
+                choices=[SimpleNamespace(message=message)],
+            )
+
+    class _FakeAsyncOpenAI:
+        def __init__(self, **kwargs):
+            self.chat = SimpleNamespace(completions=_Completions())
+
+        async def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(freellmapi, "AsyncOpenAI", _FakeAsyncOpenAI)
+    return state
+
+
+def _turn_model_on(monkeypatch, *, model: str = "pinned-model") -> None:
+    monkeypatch.setenv("AUTONOMEDIA_LLM", "on")
+    monkeypatch.setenv("FREELLMAPI_API_KEY", "test-key")
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://gateway.test/v1")
+    monkeypatch.setenv("FREELLMAPI_MODEL", model)
+
+
+def _stored_idea(topic: str = "Topic", content: str = "Base content") -> dict:
+    return get_idea(store_idea(topic, content, ["mastodon"]))
+
+
+def _draft_count(db, idea_id: str, platform: str = "mastodon") -> int:
+    return db.execute(
+        "SELECT COUNT(*) FROM contents WHERE idea_id = ? AND platform = ?",
+        (idea_id, platform),
+    ).fetchone()[0]
+
+
+def _expected_body(content: str) -> str:
+    return render_draft(
+        "mastodon", content, profile_dir=str(settings.profile_dir("mastodon"))
+    )
+
+
+@pytest.mark.parametrize(
+    ("switch", "api_key", "expected"),
+    [
+        ("off", "test-key", False),
+        ("on", None, False),
+        ("on", "test-key", True),
+    ],
+    ids=["switch-off", "missing-key", "configured"],
+)
+def test_enabled_requires_the_switch_and_an_api_key(
+    monkeypatch, switch, api_key, expected
+):
+    monkeypatch.setenv("AUTONOMEDIA_LLM", switch)
+    monkeypatch.setenv("FREELLMAPI_BASE_URL", "http://gateway.test/v1")
+    monkeypatch.delenv("FREELLMAPI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    if api_key is not None:
+        monkeypatch.setenv("FREELLMAPI_API_KEY", api_key)
+
+    assert freellmapi.enabled() is expected
+
+
+async def test_model_off_returns_the_idea_as_a_template_draft(monkeypatch):
+    monkeypatch.setenv("AUTONOMEDIA_LLM", "off")
+
+    result = await freellmapi.rewrite_for_platform(
+        "mastodon", "Base content", topic="Topic"
+    )
+
+    assert result == Rewrite("Base content", "template", "v1")
+
+
+async def test_gateway_reply_becomes_the_stripped_draft(monkeypatch, gateway):
+    _turn_model_on(monkeypatch)
+
+    result = await freellmapi.rewrite_for_platform(
+        "mastodon", "Idea body", topic="Topic"
+    )
+
+    assert result == Rewrite("Draft from the model", "freellmapi", "resolved-model")
+    assert gateway.request["model"] == "pinned-model"
+    user_messages = [
+        message
+        for message in gateway.request["messages"]
+        if message["role"] == "user"
+    ]
+    assert len(user_messages) == 1
+    assert "Idea body" in user_messages[0]["content"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "error"),
+    [
+        ("   \n\t ", None),
+        (None, RuntimeError("gateway down")),
+    ],
+    ids=["blank-reply", "gateway-exception"],
+)
+async def test_unusable_gateway_answers_raise_rewrite_error(
+    monkeypatch, gateway, reply, error
+):
+    _turn_model_on(monkeypatch)
+    gateway.reply = reply
+    gateway.error = error
+
+    with pytest.raises(RewriteError) as excinfo:
+        await freellmapi.rewrite_for_platform("mastodon", "Idea body")
+
+    assert "mastodon" in str(excinfo.value)
+
+
+async def test_first_draft_stores_the_model_body_and_identity(db, monkeypatch):
+    replays = []
+
+    async def fake_rewrite(platform, content, *, topic=""):
+        replays.append((platform, content, topic))
+        return Rewrite("model body", "freellmapi", "resolved-x")
+
+    monkeypatch.setattr(drafts, "rewrite_for_platform", fake_rewrite)
+    idea = _stored_idea()
+
+    draft = await drafts.ensure_draft(idea, "mastodon")
+
+    assert draft["body"] == _expected_body("model body")
+    assert (draft["provider"], draft["model"]) == ("freellmapi", "resolved-x")
+    assert latest_content(idea["id"], "mastodon")["id"] == draft["id"]
+    assert replays == [("mastodon", "Base content", "Topic")]
+
+
+async def test_a_stored_draft_is_reused_without_calling_the_model(db, monkeypatch):
+    calls = 0
+
+    async def fake_rewrite(platform, content, *, topic=""):
+        nonlocal calls
+        calls += 1
+        return Rewrite("model body", "freellmapi", "resolved-x")
+
+    monkeypatch.setattr(drafts, "rewrite_for_platform", fake_rewrite)
+    idea = _stored_idea()
+
+    first = await drafts.ensure_draft(idea, "mastodon")
+    second = await drafts.ensure_draft(idea, "mastodon")
+
+    assert calls == 1
+    assert second["id"] == first["id"]
+    assert second["body"] == first["body"]
+    assert _draft_count(db, idea["id"]) == 1
+
+
+async def test_model_off_stores_the_formatted_idea_as_a_template_draft(
+    db, monkeypatch
+):
+    monkeypatch.setenv("AUTONOMEDIA_LLM", "off")
+    idea = _stored_idea()
+
+    draft = await drafts.ensure_draft(idea, "mastodon")
+
+    assert draft["body"] == _expected_body("Base content")
+    assert (draft["provider"], draft["model"]) == ("template", "v1")
+
+
+async def test_preview_reports_a_rewrite_failure_and_stores_no_row(
+    db, monkeypatch, client
+):
+    idea_id = store_idea("Topic", "Base content", ["mastodon"])
+
+    async def boom(platform, content, *, topic=""):
+        raise RewriteError("boom")
+
+    monkeypatch.setattr(drafts, "rewrite_for_platform", boom)
+
+    response = client.post(
+        f"/api/ideas/{idea_id}/preview", json={"platforms": ["mastodon"]}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["results"]["mastodon"] == {
+        "status": FAILED,
+        "error": "boom",
+    }
+    assert _draft_count(db, idea_id) == 0
+
+
+async def test_preview_returns_the_rewrite_identity_and_stores_one_row(
+    db, monkeypatch, client
+):
+    idea_id = store_idea("Topic", "Base content", ["mastodon"])
+
+    async def fake_rewrite(platform, content, *, topic=""):
+        return Rewrite("model body", "freellmapi", "resolved-x")
+
+    monkeypatch.setattr(drafts, "rewrite_for_platform", fake_rewrite)
+
+    response = client.post(
+        f"/api/ideas/{idea_id}/preview", json={"platforms": ["mastodon"]}
+    )
+
+    assert response.status_code == 200
+    result = response.json()["results"]["mastodon"]
+    assert (result["provider"], result["model"]) == ("freellmapi", "resolved-x")
+    assert result["rewrite"] == _expected_body("model body")
+    stored = latest_content(idea_id, "mastodon")
+    assert (stored["provider"], stored["model"], stored["body"]) == (
+        "freellmapi",
+        "resolved-x",
+        result["rewrite"],
+    )
+    assert _draft_count(db, idea_id) == 1

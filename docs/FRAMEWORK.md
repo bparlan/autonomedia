@@ -2,7 +2,7 @@
 
 ## System Architecture Overview
 
-Autonomedia is a local-first, modular authoring runtime: it captures ideas, renders per-platform drafts deterministically, lets a solo creator review and edit them in a local rail, and publishes one approved draft on Mastodon only when the operator explicitly asks. The scheduler and platform handlers stay compose-only (M19, INV-1); the contract lives in [SPEC.md](./SPEC.md).
+Autonomedia is a local-first, modular authoring runtime: it captures ideas, turns each into per-platform drafts with a local model (once, then stored), lets a solo creator review and edit them in a local rail, and publishes one approved draft on Mastodon only when the operator explicitly asks. The scheduler and platform handlers stay compose-only (M19, INV-1); the contract lives in [SPEC.md](./SPEC.md).
 
 ### Core Architectural Principles
 1.  **Local-First Autonomous Runtime:** Operates on the user's machine for direct control and offline capability.
@@ -34,7 +34,7 @@ Reasoning:
 
 ## Platform Integration Strategy
 
--   **Modular Adapters:** Each social platform is integrated via a dedicated `Platform Adapter` (e.g., MastodonTaskHandler) in `src/autonomedia/platforms/`. These adapters encapsulate platform-specific logic, API interactions, and authentication.
+-   **Modular Adapters:** Each social platform is integrated via a dedicated `Platform Adapter` (e.g., MastodonTaskHandler) in `src/autonomedia/platforms/`. These adapters hold the site URL, selectors and formatting rules, drive a real browser session, and type a draft into the composer without submitting it. They contain no API or OAuth code: authentication lives in the browser profile.
 -   **Content Adaptation:** As part of Milestone 1 (Multi-Platform Expansion), content will be dynamically adapted for platform-specific constraints (character limits, media types) and tone guidelines (professional for LinkedIn, punchy for X, community-focused for Mastodon). This ensures optimal presentation across diverse networks.
 
 
@@ -346,7 +346,7 @@ autonomedia/
 │   │   ├── scheduler.py    # Compose-only scheduler loop
 │   │   ├── run_manual.py   # One-shot manual compose entrypoint
 │   │   ├── agents/         # Local agent helpers (analytics_assistant)
-│   │   ├── ai/             # provider adapters (moderation/, ollama/, openrouter/)
+│   │   ├── ai/             # freellmapi/ (live draft rewrite), moderation/, ollama/, openrouter/
 │   │   ├── api/            # API helpers (health.py, router.py)
 │   │   ├── browser/        # Playwright provider (profile, fingerprint, human-speed typing)
 │   │   ├── checks/         # runtime checks
@@ -356,7 +356,8 @@ autonomedia/
 │   │   │                   # config/settings.py, platform/{base,__init__}.py,
 │   │   │                   # observability/, analytics/, storage/, utils/
 │   │   ├── ingestion/      # content ingestor
-│   │   ├── platforms/      # mastodon/, linkedin/, x/, threads/, bluesky/, facebook_pages/
+│   │   ├── platforms/      # mastodon/, linkedin/, x/ (live handlers);
+│   │   │                   # threads/, bluesky/, facebook_pages/ (reserved, empty)
 │   │   └── web/            # app.py (FastAPI), main.py, routers/{health,ideas,preview,
 │   │                       # connections,contents}.py; rail UI in frontend/
 │   └── ...

@@ -14,8 +14,13 @@ verified session plus an approved stored draft.
 
 - Composes drafts in persistent local Chromium profiles (`mastodon`, `linkedin`,
   `x`) using accessibility-first selectors and human-paced typing.
+- Writes each platform draft once through the local FreeLLMAPI gateway, then
+  stores it: the preview, the composer and the publish path all read the same
+  row. `AUTONOMEDIA_LLM=off` renders the idea verbatim instead.
 - Keeps the operator in the loop: ideas are created, approved per platform, and
-  only then picked up by the scheduler.
+  only then picked up by the scheduler. `Composer check` on the Contents page
+  types a stored draft into the live post box and shows the read-back beside the
+  draft plus a screenshot — a dry run that never clicks publish.
 - Publishes only on an explicit operator action: `Publish now` on an approved,
   previewed draft, with `PUBLISH_ENABLED=true`, one platform at a time. Exactly
   one control is clicked; the result is proven by a permalink or timeline entry
@@ -110,9 +115,9 @@ literals:
   connection state in `connections` plus each profile's `session.json`.
 - **Scheduler (`src/autonomedia/scheduler.py`)** — `process_ready_ideas` loops
   every 60 seconds and calls `process_idea`: for each verified platform with a
-  green connection it resolves the newest draft (rendering one on first use) and
-  calls `handler.compose()`, then records the attempt in `post_history`. It never
-  changes idea status and never submits.
+  green connection it resolves the newest draft (rewriting and storing one on
+  first use), calls `handler.compose()`, then records the attempt in
+  `post_history`. It never changes idea status and never submits.
 - **Publish path (`src/autonomedia/publish/`)** — one operator-triggered run:
   `check_publish_ready` gates, `claim_idea_for_publish` takes the idea atomically,
   `start_publish_attempt` writes the attempt, the platform handler types the
@@ -121,7 +126,11 @@ literals:
   `published`, `needs_review` or `needs_auth`. There is no retry loop.
 - **Session plane (`src/autonomedia/browser/`)** — `connect` opens the platform
   in the operator's own profile and waits for the human; `revoke` wipes the
-  recorded profile. `connection_status()` derives `green` / `expired` /
+  recorded profile. Six platforms are connectable (`mastodon`, `linkedin`, `x`,
+  `threads`, `bluesky`, `facebook_pages`); only the first three also have a
+  handler, so only they can be composed into. Mastodon proves the login on the
+  server's authenticated entry point, Bluesky by the signed-in shell it renders,
+  and the rest by the cookie each site sets for a signed-in account. `connection_status()` derives `green` / `expired` /
   `uninitialized` / `unknown` from `session.json` and the profile dir, with no
   browser launch and no request. The dashboard's Platforms page drives all three
   actions against the same functions.
@@ -137,7 +146,8 @@ literals:
   `connect <platform>`, `revoke <platform>` (packaged as `autonomedia-ideas`).
 - **Web (`src/autonomedia/web/`)** — FastAPI app serving the dashboard at `/`
   and JSON under `/api`: `health`, `ideas` (including `publish`), `preview`,
-  `connections` (list, connect, refresh, remove), `contents`.
+  `compose` (dry-run typing plus its evidence screenshot), `connections` (list,
+  connect, refresh, remove), `contents`.
 - **Logging (`src/autonomedia/core/logging.py`)** — stdlib logging configuration
   used by the runtime.
 

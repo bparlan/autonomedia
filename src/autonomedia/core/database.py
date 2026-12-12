@@ -35,6 +35,7 @@ __all__ = [
     "close_connection",
     "approve_idea",
     "async_approve_idea",
+    "async_get_content",
     "async_get_contents",
     "async_get_idea",
     "async_get_ideas_by_status",
@@ -47,6 +48,7 @@ __all__ = [
     "async_list_contents",
     "async_mark_posted",
     "async_has_compose_attempt",
+    "async_latest_compose_attempt",
     "async_record_compose",
     "async_release_claim",
     "async_start_publish_attempt",
@@ -59,6 +61,7 @@ __all__ = [
     "get_ideas_by_status",
     "get_post_history",
     "has_compose_attempt",
+    "latest_compose_attempt",
     "record_compose",
     "claim_idea_for_publish",
     "finish_publish_attempt",
@@ -524,6 +527,27 @@ def has_compose_attempt(idea_id: str, platform: str, content_id: str) -> bool:
     return row is not None
 
 
+def latest_compose_attempt(idea_id: str, platform: str) -> dict[str, Any] | None:
+    """Return the newest compose attempt for one idea and platform, if any.
+
+    Compose rows are the ones carrying a ``content_id``: they hold the text read
+    back from the composer and the evidence screenshot path, which is what the
+    operator inspects when a draft and the post box disagree.
+    """
+    with _db_lock:
+        row = get_pool().execute(
+            """
+            SELECT id, idea_id, platform, status, error_log, content_id,
+                   observed_text, evidence_path, created_at
+            FROM post_history
+            WHERE idea_id = ? AND platform = ? AND content_id IS NOT NULL
+            ORDER BY id DESC LIMIT 1
+            """,
+            (idea_id, platform),
+        ).fetchone()
+        return dict(row) if row else None
+
+
 def record_compose(
     idea_id: str,
     platform: str,
@@ -913,6 +937,7 @@ async_get_ready_ideas = _to_async(get_ready_ideas)
 async_record_post = _to_async(record_post)
 async_record_compose = _to_async(record_compose)
 async_has_compose_attempt = _to_async(has_compose_attempt)
+async_latest_compose_attempt = _to_async(latest_compose_attempt)
 async_mark_posted = _to_async(mark_posted)
 async_claim_idea_for_publish = _to_async(claim_idea_for_publish)
 async_start_publish_attempt = _to_async(start_publish_attempt)
@@ -924,6 +949,7 @@ async_init_db = _to_async(init_db)
 async_list_connections = _to_async(list_connections)
 async_list_contents = _to_async(list_contents)
 async_get_contents = _to_async(get_contents)
+async_get_content = _to_async(get_content)
 async_save_content = _to_async(save_content)
 
 

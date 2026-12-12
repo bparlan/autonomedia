@@ -1,267 +1,120 @@
 # Platform Abstraction Layer
 
-## Overview
+## What this layer is
 
-A unified platform abstraction layer for posting content to multiple social media platforms while maintaining Open/Closed Principle and anti-detection techniques.
+One contract for platform-specific browser interaction. A handler formats a
+draft for its platform and types that text into the site's composer. It never
+submits: the compose path publishes nothing.
 
-## Architecture
+Publishing, when an operator triggers it, lives in `autonomedia.publish` and is
+reached only through the operator endpoint. No handler carries a publish path.
 
-### Base Class (`src/autonomedia/core/platform/base.py`)
+## Layering
 
-Abstract base class `PlatformHandler` providing:
+| Layer | Owns |
+|---|---|
+| `browser/` | profile directory, fingerprint and viewport, session TTL, `connection_status` |
+| `platforms/<name>/task_handler.py` | site URL, selectors, `format_post`, `compose` |
+| `core/platform/` | handler registry and the `compose()` facade |
+| `content/render.py` | deterministic formatting dispatch (`render_draft`, `draft_limit`) |
+| `publish/` | the single operator-triggered submit, outside this layer |
 
-- **Abstract Methods**:
-  - `post(content, options)` - Platform-specific posting
-  - `validate_auth()` - Authentication validation
+Anti-detection, session and viewport configuration belong to `browser/`, not to
+handlers. A handler receives a profile directory and reuses whatever session
+that profile holds.
 
-- **Common Behavior**:
-  - Logging with timestamps and task IDs
-  - Error handling and structured logging
-  - Retry logic with exponential backoff (max 3 attempts)
-  - Randomized delays for anti-detection
-  - Content normalization (markdown stripping, whitespace normalization)
-  - Randomized viewport sizes for browser automation
+## Handler contract (`src/autonomedia/core/platform/base.py`)
 
-- **Configuration**:
-  - Platform-specific character limits
-  - Field limits (title, summary, hashtags, etc.)
+Abstract methods — every handler implements all three:
 
-### Platform Handlers
+- `format_post(content, tags, link) -> str` — render the canonical draft body
+  with the platform's own rules. Pure and deterministic: no clock, RNG, network,
+  or browser. `tags` and `link` are the caller-supplied envelope.
+- `async compose(content, options) -> dict` — open the composer, type `content`
+  verbatim, hold for evidence, and stop. Never clicks publish.
+- `async get_rate_limit_status() -> dict` — the platform's configured limit.
 
-#### LinkedIn (`src/autonomedia/platforms/linkedin/task_handler.py`)
+Shared helpers provided by the base class: `ensure_profile`, `validate_auth`,
+`type_like_human`, `read_composer_text`, `hold_seconds`,
+`capture_compose_evidence`, `normalize_content`, `random_delay`, `log_event`,
+plus the `CHARACTER_LIMITS` and `FIELD_LIMITS` tables.
 
-Features:
-- **Title Extraction**: First 200 chars (max 300), no trailing period
-- **Summary Extraction**: Remaining content (max 3000)
-- **Tag Extraction**: Max 5 tags, 25 chars each, uppercase format (#TAG), no duplicates
-- **Article Link**: Included in all posts
-- **Formatting**: Professional tone, no trailing period on title
-- **Anti-Detection**: Randomized delays (0.5-2.5s), randomized viewports
+`content` is always the stored draft. Formatting happened once, before storage
+(`content/render.py`), so composing and previewing cannot disagree.
 
-#### X (Twitter) (`src/autonomedia/platforms/x/task_handler.py`)
+## Registry (`src/autonomedia/core/platform/__init__.py`)
 
-Features:
-- **280-Character Limit**: Truncation with ellipsis
-- **Hashtag Formatting**: #Hashtag camelCase, max 3 tags, no duplicates
-- **Hook Preservation**: First line as strong hook
-- **Article Link**: Preserved at end of tweet
-- **Randomized Delays**: 5-10 seconds between posts
-- **Batch Posting**: Support for posting multiple tweets sequentially
-- **Anti-Detection**: Randomized delays, randomized viewports
+| Function | Purpose |
+|---|---|
+| `get_handler(platform, browser_data_dir, task_id=None)` | handler instance by name |
+| `get_supported_platforms()` | registered names, sorted |
+| `register_handler(name, cls)` | add a platform without editing existing handlers |
+| `get_handler(...).compose(...)` | the runtime path used by scheduler, preview, publish |
+| `compose(content, options)` | facade: normalizes whitespace, then calls the handler |
+| `normalize_content(content, options)` | markdown/whitespace normalization and field extraction |
+| `get_platform_constraints(platform)` | declared limits and tone per platform |
+| `adapt_content_for_platform(content, platform)` | constraint-aware adaptation |
 
-#### Mastodon (Existing Handler)
+The `compose()` facade normalizes whitespace before typing. The scheduler,
+preview and publish paths call `handler.compose()` directly with the stored
+draft, so the composer receives exactly the text the preview showed.
 
-- Already inherits from `PlatformHandler`
-- Compatible with the abstraction layer
-- Uses same pattern for posting
+## Supported platforms
 
-### Unified Abstraction Layer (`src/autonomedia/core/platform/__init__.py`)
+| Platform | Module | Draft limit used | Link appended by `format_post` |
+|---|---|---|---|
+| `mastodon` | `platforms/mastodon/task_handler.py` | `note` (500) | yes, last |
+| `linkedin` | `platforms/linkedin/task_handler.py` | `summary` (3000) | no (LinkedIn unfurls pasted URLs) |
+| `x` | `platforms/x/task_handler.py` | `tweet` (280) | yes, last, then truncation |
 
-Main entry point with:
+`platforms/threads/`, `platforms/bluesky/` and `platforms/facebook_pages/` are
+reserved, empty packages: they hold no handler and are not registered.
+`get_supported_platforms()` returns the three rows above.
 
-- **Routing Function**: `post(content, options) -> dict`
-  - Normalizes content
-  - Routes to correct platform handler
-  - Validates authentication
-  - Handles retries and errors
-  - Returns structured result
-
-- **Content Normalization**: `normalize_content(content, options)`
-  - Strips markdown formatting
-  - Normalizes whitespace
-  - Extracts title and summary
-  - Platform-specific adjustments
-
-- **Helper Functions**:
-  - `post_to_linkedin(content, options)` - Convenience function
-  - `post_to_x(content, options)` - Convenience function
-  - `batch_post(contents, options)` - Batch posting to same platform
-  - `get_handler(platform_name, browser_data_dir, task_id)` - Get handler instance
-  - `register_handler(platform_name, handler_class)` - Register new platforms
-  - `get_supported_platforms()` - Get list of supported platforms
+The session plane is wider than the compose plane. `core.config.platforms`
+declares six connectable platforms (these three plus `threads`, `bluesky` and
+`facebook_pages`), each with its sign-in URL, handle field and the cookie that
+proves a login; only the three rows above have a handler, so only they can be
+composed into.
 
 ## Usage
 
-### Basic Usage
-
 ```python
-from autonomedia.core.platform import post
+from autonomedia.core.platform import get_handler, get_supported_platforms
 
-# Post to LinkedIn
-result = await post(
-    content="Your content here...",
-    options={
-        "platform": "linkedin",
-        "browser_data_dir": "./runtime/browser_profiles",
-        "task_id": "task_123",
-        "article_link": "https://example.com/article",
-    }
-)
-
-# Post to X (Twitter)
-result = await post(
-    content="Your content here...",
-    options={
-        "platform": "x",
-        "browser_data_dir": "./runtime/browser_profiles",
-        "task_id": "task_123",
-    }
-)
+handler = get_handler("mastodon", "runtime/browser_profiles/mastodon")
+text = handler.format_post(idea_body, ["Alpha"], "https://example.com/post")
+result = await handler.compose(text, {"hold_seconds": 5})
 ```
 
-### Using Convenience Functions
+## Extending to a new platform
 
-```python
-from autonomedia.core.platform import post_to_linkedin, post_to_x
+1. Create `src/autonomedia/platforms/<name>/task_handler.py` with a subclass of
+   `PlatformHandler`.
+2. Implement `format_post`, `compose` and `get_rate_limit_status`; set
+   `CHARACTER_LIMITS`, `FIELD_LIMITS`, and the selector lists `compose` uses.
+3. Add the class to `_HANDLERS` in `core/platform/__init__.py` and to
+   `_HANDLERS` plus `_LIMIT_KEYS` in `content/render.py`.
+4. Add a profile row for the platform so `connections` can report it.
 
-# LinkedIn
-result = await post_to_linkedin(
-    content="Your content here...",
-    options={
-        "browser_data_dir": "./runtime/browser_profiles",
-        "task_id": "task_123",
-    }
-)
+## What the runtime actually does for anti-detection
 
-# X (Twitter)
-result = await post_to_x(
-    content="Your content here...",
-    options={
-        "browser_data_dir": "./runtime/browser_profiles",
-        "task_id": "task_123",
-        "batch_mode": True,
-    }
-)
-```
+- One fixed fingerprint per host (Chromium UA for the host OS, viewport
+  1440x900) taken from the session file; viewports are not randomized.
+- Human-speed typing, jittered delays between actions, and session health
+  checks before composing.
+- No retry loop inside handlers: a failed compose is recorded in
+  `post_history` and surfaced to the operator, not retried silently.
 
-### Batch Posting
+## Evidence
 
-```python
-from autonomedia.core.platform import batch_post
+Every compose attempt writes a screenshot to `storage/screenshots/` and a
+`post_history` row carrying the draft `content_id`, status, read-back match and
+evidence path. That pair is the proof the text reached the composer.
 
-# Post multiple tweets
-results = await batch_post(
-    contents=[
-        "Tweet 1 content...",
-        "Tweet 2 content...",
-        "Tweet 3 content...",
-    ],
-    options={
-        "platform": "x",
-        "browser_data_dir": "./runtime/browser_profiles",
-        "task_id": "task_123",
-    }
-)
-```
+## Non-goals
 
-## Authentication
-
-Authentication is not yet implemented (TODO). Platforms require:
-- OAuth 2.0 token
-- API token
-- Or session cookies
-
-Tokens should be retrieved from:
-- Environment variables
-- Secure storage
-- Configuration files
-
-## Anti-Detection Techniques
-
-1. **Randomized Delays**:
-   - Human-like delays between actions
-   - Jitter added to exponential backoff
-
-2. **Randomized Viewports**:
-   - Different viewport sizes simulate different devices
-   - LinkedIn: 1280x800, 1366x768, 1536x864
-   - X: Same range
-
-3. **Human-like Behavior**:
-   - Wait times between operations
-   - Session health checks before posting
-   - Patient UI interaction
-
-## Error Handling
-
-- **Retry Logic**: Exponential backoff with max 3 attempts
-- **Error Logging**: Structured logging with timestamps and task IDs
-- **Validation**: Content validation and authentication checks
-- **Structured Results**: Clear status codes and error messages
-
-## Extending to New Platforms
-
-1. Create handler class inheriting from `PlatformHandler`
-2. Implement abstract methods: `post()` and `validate_auth()`
-3. Add platform-specific constants and formatting logic
-4. Register handler in `core/platform/__init__.py`:
-
-```python
-from autonomedia.platforms.mastodon.task_handler import MastodonHandler
-
-register_handler("mastodon", MastodonHandler)
-```
-
-5. Use via unified API:
-
-```python
-result = await post(
-    content="Your content here...",
-    options={
-        "platform": "mastodon",
-        "browser_data_dir": "./runtime/browser_profiles",
-        "task_id": "task_123",
-    }
-)
-```
-
-## Files
-
-### Core
-- `src/autonomedia/core/platform/__init__.py` - Unified abstraction layer
-- `src/autonomedia/core/platform/base.py` - Abstract base class
-
-### Platforms
-- `src/autonomedia/platforms/linkedin/task_handler.py` - LinkedIn handler
-- `src/autonomedia/platforms/x/task_handler.py` - X (Twitter) handler
-- `src/autonomedia/platforms/mastodon/task_handler.py` - Mastodon handler (existing)
-
-### Modules
-- `src/autonomedia/core/__init__.py` - Exports platform functions
-- `src/autonomedia/platforms/__init__.py` - Platform handler exports
-
-### Settings
-- `src/autonomedia/core/config/settings.py` - Added LINKEDIN_URL and X_URL
-
-## Testing
-
-Run logic tests to verify implementation:
-
-```bash
-python test_platform_logic.py
-```
-
-Tests cover:
-- Handler class structure
-- LinkedIn handler components
-- X handler components
-- Unified abstraction layer
-- Content normalization logic
-- Tag/hashtag extraction and formatting
-- Retry logic structure
-
-## Compatibility
-
-- **Open/Closed Principle**: New platforms can be added without modifying existing handlers
-- **Existing Mastodon Handler**: Already inherits from PlatformHandler, remains compatible
-- **No Hardcoded Tokens**: Authentication requires configuration
-- **Structured Logging**: All operations logged with metadata
-
-## Future Enhancements
-
-1. OAuth 2.0 implementation for all platforms
-2. Authentication token management in secure storage
-3. Rate limiting and quota management
-4. Content scheduling and queuing
-5. Platform-specific content optimization
-6. Analytics and posting metrics
+- Submitting content, retry queues, scheduling dispatch.
+- API or OAuth authentication: the runtime drives real browser sessions.
+- Batch posting multiple drafts in one call.
+- Analytics on published performance, because nothing is published.

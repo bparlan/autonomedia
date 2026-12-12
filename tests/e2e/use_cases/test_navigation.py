@@ -79,8 +79,22 @@ def test_platforms_section_lists_supported_platforms(
     expect(platforms_view).to_contain_text("X (Twitter)")
     expect(platforms_view).to_contain_text("280")
     expect(platforms_view).to_contain_text("session.json")
-    expect(platforms_view).to_contain_text("autonomedia connect")
-    expect(platforms_view).to_contain_text("autonomedia revoke")
+
+    cards = platforms_view.locator(".platform-card")
+    expect(cards).to_have_count(6)
+    for label in (
+        "Mastodon",
+        "LinkedIn",
+        "X (Twitter)",
+        "Threads",
+        "Bluesky",
+        "Facebook Pages",
+    ):
+        card = cards.filter(has_text=label)
+        expect(card).to_have_count(1)
+        expect(card.get_by_role("button", name=f"Connect {label}")).to_be_visible()
+        expect(card.get_by_role("button", name=f"Refresh {label}")).to_be_visible()
+        expect(card.get_by_role("button", name=f"Remove {label}")).to_be_visible()
 
 
 def test_scheduler_section_shows_runtime_contract(

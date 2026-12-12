@@ -196,6 +196,7 @@
             padding: 1rem;
         }
         .platform-card h3 { margin-top: 0; font-size: 1rem; }
+        .platform-card.planned { border-style: dashed; }
         .muted { color: var(--muted); }
         .facts {
             display: grid;
@@ -216,6 +217,32 @@
         th { color: var(--muted); font-weight: bold; }
         .draft-body { white-space: pre-wrap; font-size: 0.85rem; }
         .draft-editor { min-height: 6rem; margin-top: 0.5rem; }
+        .composer-check {
+            margin-top: 1.5rem;
+            padding-top: 1rem;
+            border-top: 1px solid var(--border);
+        }
+        .composer-check h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+        .composer-check h4 {
+            margin: 0 0 0.35rem;
+            font-size: 0.8rem;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+        .composer-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1rem;
+        }
+        .composer-grid img {
+            max-width: 100%;
+            border: 1px solid var(--border);
+            margin-top: 0.25rem;
+        }
+        .composer-note.warning { color: var(--warning); }
+        .composer-note.error { color: var(--error); }
+        .composer-note.healthy { color: var(--success); }
         [hidden] { display: none !important; }
         #nav-toggle { display: none; margin: 0.75rem; }
         @media (max-width: 768px) {
@@ -241,8 +268,8 @@
                 <div class="indicator"><span class="dot"></span><span>loading…</span></div>
             </div>
 
-            <div class="rail-section">Connected</div>
-            <div id="connection-roster" role="region" aria-label="Connected platforms">
+            <div class="rail-section">Platforms</div>
+            <div id="connection-roster" role="region" aria-label="Platform roster">
                 <div class="connection"><span class="dot"></span><span>loading…</span></div>
             </div>
 
@@ -335,6 +362,21 @@
                             </tbody>
                         </table>
                     </div>
+                    <article id="composer-check" class="composer-check" aria-live="polite" hidden>
+                        <h3>Composer check — <span id="composer-platform"></span></h3>
+                        <p id="composer-note" class="composer-note muted">Nothing is submitted; the draft is typed into the platform's post box only.</p>
+                        <div class="composer-grid">
+                            <div>
+                                <h4>Draft the composer receives</h4>
+                                <pre id="composer-draft">…</pre>
+                            </div>
+                            <div>
+                                <h4>Post box, read back from the site</h4>
+                                <pre id="composer-observed">…</pre>
+                                <img id="composer-image" alt="" hidden>
+                            </div>
+                        </div>
+                    </article>
                 </div>
             </section>
 
@@ -342,49 +384,8 @@
                 <div class="card">
                     <h2>Platform Accounts</h2>
                     <p class="muted">Sessions are established here. Sign in through the browser window that opens; the runtime never types credentials. Status is derived live from each local profile and its <code>session.json</code>. Removing a platform wipes its profile and recorded account.</p>
-                    <div class="grid">
-                        <div class="platform-card" data-platform="mastodon">
-                            <h3>Mastodon</h3>
-                            <p class="muted">Conversational and friendly. Up to 500 characters, hashtags welcome.</p>
-                            <div class="platform-status" role="status" aria-live="polite"><span class="muted">loading…</span></div>
-                            <div class="form-group">
-                                <label for="handle-mastodon">Account handle</label>
-                                <input type="text" id="handle-mastodon" data-handle="mastodon" placeholder="@you@mastodon.social">
-                            </div>
-                            <div class="platform-actions">
-                                <button type="button" data-action="connect" data-platform="mastodon" aria-label="Connect Mastodon">Connect</button>
-                                <button type="button" data-action="refresh" data-platform="mastodon" aria-label="Refresh Mastodon status">Refresh</button>
-                                <button type="button" class="danger" data-action="remove" data-platform="mastodon" aria-label="Remove Mastodon account">Remove</button>
-                            </div>
-                        </div>
-                        <div class="platform-card" data-platform="linkedin">
-                            <h3>LinkedIn</h3>
-                            <p class="muted">Professional title plus summary. Up to 3000 characters.</p>
-                            <div class="platform-status" role="status" aria-live="polite"><span class="muted">loading…</span></div>
-                            <div class="form-group">
-                                <label for="handle-linkedin">Account handle</label>
-                                <input type="text" id="handle-linkedin" data-handle="linkedin" placeholder="your-name">
-                            </div>
-                            <div class="platform-actions">
-                                <button type="button" data-action="connect" data-platform="linkedin" aria-label="Connect LinkedIn">Connect</button>
-                                <button type="button" data-action="refresh" data-platform="linkedin" aria-label="Refresh LinkedIn status">Refresh</button>
-                                <button type="button" class="danger" data-action="remove" data-platform="linkedin" aria-label="Remove LinkedIn account">Remove</button>
-                            </div>
-                        </div>
-                        <div class="platform-card" data-platform="x">
-                            <h3>X (Twitter)</h3>
-                            <p class="muted">Punchy hook. Up to 280 characters, up to 3 hashtags.</p>
-                            <div class="platform-status" role="status" aria-live="polite"><span class="muted">loading…</span></div>
-                            <div class="form-group">
-                                <label for="handle-x">Account handle</label>
-                                <input type="text" id="handle-x" data-handle="x" placeholder="@yourhandle">
-                            </div>
-                            <div class="platform-actions">
-                                <button type="button" data-action="connect" data-platform="x" aria-label="Connect X">Connect</button>
-                                <button type="button" data-action="refresh" data-platform="x" aria-label="Refresh X status">Refresh</button>
-                                <button type="button" class="danger" data-action="remove" data-platform="x" aria-label="Remove X account">Remove</button>
-                            </div>
-                        </div>
+                    <div class="grid" id="platform-grid" aria-live="polite">
+                        <p class="muted">Loading platforms…</p>
                     </div>
                 </div>
             </section>

@@ -1,3 +1,44 @@
+## [0.13.0] - 2026-12-12
+
+Agentic draft rewrite: the first draft for an idea/platform is written by a
+local model once, formatted by the platform's rules, and stored; the scheduler
+and the preview keep reading that same row.
+
+### Added
+- `POST /api/ideas/{id}/compose/{platform}`: a dry run of one draft in the
+  platform's real post box. It reuses the scheduler's `compose_platform` (so the
+  draft is typed exactly once), then returns the recorded text, the read-back
+  and an evidence screenshot served by
+  `GET /api/ideas/{id}/compose/{platform}/evidence.png`. Nothing is submitted.
+- `Composer check` on the Contents page renders that attempt side by side with
+  the draft; the Contents view now loads its rows when the operator opens it.
+- `src/autonomedia/ai/freellmapi/`: OpenAI-compatible client for the FreeLLMAPI
+  gateway. One chat completion per idea/platform at first render, with the
+  platform's character limit and title rule in the prompt; the resolved model
+  name is stored for audit.
+- `AUTONOMEDIA_LLM` kill switch (`off` renders the idea verbatim) and
+  `FREELLMAPI_BASE_URL`, `FREELLMAPI_API_KEY`, `FREELLMAPI_MODEL` (default
+  `auto`), `FREELLMAPI_REASONING_EFFORT` settings.
+- `content.render.draft_limit()`: the per-platform body limit, read from the
+  platform handler so the prompt cannot drift from the formatter.
+- `POST /api/ideas/{id}/preview` results now carry `provider` and `model`
+  beside the exact rewrite the composer will receive.
+
+### Changed
+- `content.drafts.ensure_draft` is async and calls the model on first use
+  instead of only rendering the saved text; the stored row is never rewritten.
+  `scheduler.compose_platform` and the preview router await it.
+- Stored drafts carry `provider='freellmapi'` plus the gateway's resolved model,
+  or `provider='template'`, `model='v1'` when the model is off.
+- `tests/conftest.py` forces `AUTONOMEDIA_LLM=off` so the suite never reaches a
+  live gateway.
+- `threads`, `bluesky` and `facebook_pages` are connectable: `core.config`
+  declares their sign-in URL, handle field and proving cookie (Bluesky instead
+  proves the login by the signed-in shell bsky.app renders), `connect` accepts
+  them, and the Platforms page shows all six as operable cards instead of
+  dashed planned ones. The compose plane is unchanged: these three have no
+  handler.
+
 ## [0.12.0] - 2026-12-12
 
 Bounded Mastodon publish (M19): an operator-triggered `Publish now` path that

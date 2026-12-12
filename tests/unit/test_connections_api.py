@@ -64,10 +64,30 @@ def test_roster_derives_uninitialized_from_a_missing_profile(client, tmp_path):
     assert _connection(client, "mastodon")["status"] == UNINITIALIZED
 
 
-def test_roster_lists_every_seeded_platform(client):
+def test_roster_lists_every_declared_platform(client):
     rows = client.get("/api/connections").json()
 
-    assert [row["platform"] for row in rows] == ["linkedin", "mastodon", "x"]
+    assert [row["platform"] for row in rows] == [
+        "bluesky",
+        "facebook_pages",
+        "linkedin",
+        "mastodon",
+        "threads",
+        "x",
+    ]
+
+
+def test_roster_offers_every_connectable_platform(client):
+    """Threads, Bluesky and Facebook Pages have session connectors, so they
+    appear as operable accounts awaiting a first connect."""
+    rows = {row["platform"]: row for row in client.get("/api/connections").json()}
+
+    for platform in ("threads", "bluesky", "facebook_pages"):
+        assert rows[platform]["connectable"] is True
+        assert rows[platform]["status"] == UNINITIALIZED
+        assert rows[platform]["profile_path"]
+        assert rows[platform]["label"]
+    assert rows["mastodon"]["connectable"] is True
 
 
 def test_upsert_updates_one_row_per_platform(client, tmp_path):
@@ -171,16 +191,16 @@ def test_connect_maps_a_login_timeout_to_408(client, monkeypatch):
 @pytest.mark.parametrize(
     ("method", "path", "kwargs"),
     [
-        ("post", "/api/connections/bluesky/connect", {"json": {"handle": "operator"}}),
-        ("post", "/api/connections/bluesky/refresh", {}),
-        ("delete", "/api/connections/bluesky?confirm=true", {}),
+        ("post", "/api/connections/myspace/connect", {"json": {"handle": "operator"}}),
+        ("post", "/api/connections/myspace/refresh", {}),
+        ("delete", "/api/connections/myspace?confirm=true", {}),
     ],
 )
 def test_unknown_platform_is_404(client, method, path, kwargs):
     response = getattr(client, method)(path, **kwargs)
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "unknown platform: bluesky"
+    assert response.json()["detail"] == "unknown platform: myspace"
 
 
 def test_refresh_persists_the_derived_status_at_the_recorded_path(client, tmp_path):
