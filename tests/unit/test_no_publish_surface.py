@@ -24,9 +24,7 @@ PLATFORM_SOURCES = sorted(
     for path in (ROOT / "src" / "autonomedia" / "platforms").rglob("*.py")
     if "__pycache__" not in path.parts
 )
-PLATFORM_SOURCE_IDS = [
-    path.relative_to(ROOT).as_posix() for path in PLATFORM_SOURCES
-]
+PLATFORM_SOURCE_IDS = [path.relative_to(ROOT).as_posix() for path in PLATFORM_SOURCES]
 
 # Substrings that only belong to a submit control. Anything matching one of
 # these lives in the publish path this milestone deleted.
@@ -55,33 +53,40 @@ HANDLER_IDS = [
 ]
 
 
-def _called_names(tree: ast.AST) -> list[str]:
-    names = []
+# Receivers that may receive a click: keyboard focus into an already-open
+# composer, plus the control that opens it. Any other receiver - in particular
+# a submit control - fails the guard.
+CLICK_RECEIVERS = {
+    "src/autonomedia/platforms/linkedin/task_handler.py": {"trigger", "editor"},
+}
+
+
+def _click_receivers(tree: ast.AST) -> list[str]:
+    receivers = []
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
-        func = node.func
-        if isinstance(func, ast.Attribute):
-            names.append(func.attr)
-        elif isinstance(func, ast.Name):
-            names.append(func.id)
-    return names
+        if node.func.attr.startswith("click"):
+            value = node.func.value
+            receivers.append(value.id if isinstance(value, ast.Name) else "<expr>")
+    return receivers
 
 
-@pytest.mark.parametrize(
-    "source", PLATFORM_SOURCES, ids=PLATFORM_SOURCE_IDS
-)
-def test_platform_module_never_clicks(source):
-    """No platform module calls a click API: a composer has nothing to click."""
-    calls = _called_names(ast.parse(source.read_text()))
-    clicks = [name for name in calls if name.startswith("click")]
+@pytest.mark.parametrize("source", PLATFORM_SOURCES, ids=PLATFORM_SOURCE_IDS)
+def test_platform_module_clicks_only_composer_entry_points(source):
+    """Composing may enter/focus a composer; it never clicks a submit control."""
+    relative = source.relative_to(ROOT).as_posix()
+    allowed = CLICK_RECEIVERS.get(relative, set())
+    unexpected = [
+        name
+        for name in _click_receivers(ast.parse(source.read_text()))
+        if name not in allowed
+    ]
 
-    assert clicks == []
+    assert unexpected == []
 
 
-@pytest.mark.parametrize(
-    "source", PLATFORM_SOURCES, ids=PLATFORM_SOURCE_IDS
-)
+@pytest.mark.parametrize("source", PLATFORM_SOURCES, ids=PLATFORM_SOURCE_IDS)
 def test_platform_module_has_no_submit_selectors(source):
     text = source.read_text()
     hits = [

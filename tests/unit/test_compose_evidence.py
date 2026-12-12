@@ -62,6 +62,16 @@ class RecordingLocator:
     async def wait_for(self, **kwargs) -> None:
         return None
 
+    async def is_visible(self) -> bool:
+        return True
+
+    async def count(self) -> int:
+        return 1
+
+    async def click(self) -> None:
+        """Focusing an already-open composer is the only click compose makes."""
+        return None
+
 
 class ComposerQuery:
     """Playwright locator-query double with exactly one match."""

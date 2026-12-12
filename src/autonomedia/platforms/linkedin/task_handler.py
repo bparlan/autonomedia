@@ -47,6 +47,22 @@ class LinkedInHandler(PlatformHandler):
         "tags": {"max_count": 5, "max_length": 25},
     }
 
+    # The feed renders no editor until the operator-facing "Start a post"
+    # control opens the share dialog, so compose has to click that first.
+    COMPOSER_TRIGGERS = (
+        "button[aria-label='Start a post']",
+        "div[role='button'][aria-label='Start a post']",
+        ".share-box-feed-entry__trigger",
+    )
+
+    COMPOSER_EDITORS = (
+        "div[role='dialog'] div[role='textbox'][contenteditable='true']",
+        "div[role='dialog'] div[aria-label='Text editor for creating content']",
+        "div[role='dialog'] div[contenteditable='true']",
+        "textarea[aria-label='Post editor']",
+        "div[contenteditable='true']",
+    )
+
     def __init__(
         self,
         browser_data_dir: str,
@@ -147,14 +163,63 @@ class LinkedInHandler(PlatformHandler):
             "note": "LinkedIn has 100 posts per hour limit",
         }
 
+    async def _visible_composer(self, page: Any) -> Any | None:
+        """Return a visible composer editor without waiting, or ``None``."""
+        for selector in self.COMPOSER_EDITORS:
+            locator = page.locator(selector).first
+            try:
+                if await locator.count() and await locator.is_visible():
+                    return locator
+            except Exception:
+                continue
+        return None
+
+    async def _open_composer(self, page: Any) -> bool:
+        """Click LinkedIn's "Start a post" control; ``False`` when it is absent.
+
+        The trigger is a button or a role=button container depending on the
+        LinkedIn build, so every shape is tried before giving up.
+        """
+        for selector in self.COMPOSER_TRIGGERS:
+            trigger = page.locator(selector).first
+            try:
+                if await trigger.count() and await trigger.is_visible():
+                    await trigger.click()
+                    return True
+            except Exception:
+                continue
+        try:
+            trigger = page.get_by_role(
+                "button", name=re.compile(r"start a post", re.IGNORECASE)
+            ).first
+            if await trigger.count() and await trigger.is_visible():
+                await trigger.click()
+                return True
+        except Exception:
+            pass
+        return False
+
+    async def _wait_for_composer(
+        self, page: Any, timeout_ms: int = 20000
+    ) -> Any | None:
+        """Wait for any composer editor to become visible, then return it."""
+        combined = ", ".join(self.COMPOSER_EDITORS)
+        try:
+            await page.wait_for_selector(combined, state="visible", timeout=timeout_ms)
+        except Exception:
+            return None
+        return await self._visible_composer(page)
+
     async def compose(
         self, content: str, options: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         """Open LinkedIn, type the stored draft verbatim into the composer, and stop.
 
-        Formatting happens once in ``render_draft``; this method never re-formats
-        or normalizes, so the composer receives exactly the stored draft.
-        No post control is located or clicked, so this cannot publish.
+        The feed shows no editor until "Start a post" is clicked, so this opens
+        the share dialog first and then types. Formatting happens once in
+        ``render_draft``; this method never re-formats or normalizes, so the
+        composer receives exactly the stored draft. No post control is located
+        or clicked, so this cannot publish.
         """
         options = options or {}
         text = content
@@ -168,15 +233,22 @@ class LinkedInHandler(PlatformHandler):
             page = context.pages[0] if context.pages else await context.new_page()
             await page.goto(self.linkedin_url)
             await self.random_delay(1.0, 3.0)
-            composer = page.locator("textarea[aria-label='Post editor']")
-            if await composer.count() == 0:
-                composer = page.locator("div[contenteditable='true']")
-            if await composer.count() == 0:
+            editor = await self._visible_composer(page)
+            if editor is None:
+                if await self._open_composer(page):
+                    await self.random_delay(0.6, 1.4)
+                    editor = await self._wait_for_composer(page)
+                else:
+                    self.log_event(
+                        "LinkedIn start-post control not found", level="warning"
+                    )
+            if editor is None:
                 raise ValueError("LinkedIn compose area not found")
+            await editor.click()
             await self.random_delay(0.4, 1.2)
-            await self.type_like_human(composer.first, text)
+            await self.type_like_human(editor, text)
             evidence = await self.capture_compose_evidence(
-                composer.first, page, text=text, options=options
+                editor, page, text=text, options=options
             )
             self.log_event(
                 "Draft typed; no submit performed "
