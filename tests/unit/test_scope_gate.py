@@ -61,6 +61,29 @@ def run_gate(repo: Path, scope: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def status(repo: Path) -> str:
+    result = subprocess.run(
+        ["git", "status", "--porcelain=v1", "-z", "-uall"],
+        cwd=repo,
+        env=GIT_ENV,
+        check=True,
+        capture_output=True,
+    )
+    return result.stdout.decode("utf-8", errors="surrogateescape")
+
+
+def working_tree_files(repo: Path) -> list[str]:
+    return sorted(
+        path.relative_to(repo).as_posix()
+        for path in repo.rglob("*")
+        if path.is_file() and ".git" not in path.relative_to(repo).parts
+    )
+
+
+def snapshot(repo: Path) -> tuple[str, list[str]]:
+    return status(repo), working_tree_files(repo)
+
+
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     path = tmp_path / "repo"
@@ -160,3 +183,22 @@ def test_graph_artifacts_are_ignored_outside_declared_scope(repo):
     write(repo, ".omp/graph/x.lbug", "graph")
 
     assert run_gate(repo, "src/").returncode == 0
+
+
+def test_gate_is_a_pure_reader_of_the_working_tree(repo):
+    write(repo, "src/a.py")
+    commit(repo)
+    git(repo, "mv", "src/a.py", "src/b.py")
+    write(repo, "stray.txt")
+
+    before_drift = snapshot(repo)
+    drifting = run_gate(repo, "src/")
+    assert drifting.returncode == 1
+    assert "stray.txt" in drifting.stdout
+    assert snapshot(repo) == before_drift
+
+    (repo / "stray.txt").unlink()
+    before_pass = snapshot(repo)
+    passing = run_gate(repo, "src/")
+    assert passing.returncode == 0
+    assert snapshot(repo) == before_pass
