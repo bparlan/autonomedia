@@ -47,6 +47,19 @@ LOG.old
 *.lock
 *.log
 
+# A live session is state, never source: session records, Chromium cookie
+# stores and the web storage an OAuth session lives in. These catch a profile
+# an operator points outside runtime/ with a *_BROWSER_DATA_DIR override.
+**/session.json
+**/Cookies
+**/Cookies-journal
+**/Network/Cookies
+**/IndexedDB/
+**/Local Storage/
+
+# Local data exports
+docs/n8n-autonomedia_db_1.csv
+
 # Local operator notes
 human_notes.md
 untitled.md

@@ -176,6 +176,15 @@ def test_connect_parser_accepts_platform_and_handle():
         "x",
         "@operator",
     )
+    assert args.wait_seconds is None
+
+
+def test_connect_parser_accepts_a_wait_window():
+    args = cli_main.parse_args(
+        ["connect", "threads", "--handle", "@operator", "--wait-seconds", "1800"]
+    )
+
+    assert args.wait_seconds == 1800.0
 
 
 @pytest.mark.parametrize("platform", ["threads", "bluesky", "facebook_pages"])
@@ -206,8 +215,8 @@ def test_main_exits_with_usage_error_for_unknown_connect_platform(monkeypatch):
 def test_main_dispatches_connect_to_the_session_flow(monkeypatch):
     dispatched = []
 
-    async def fake_connect(platform, *, handle=None):
-        dispatched.append((platform, handle))
+    async def fake_connect(platform, *, handle=None, wait_seconds=None):
+        dispatched.append((platform, handle, wait_seconds))
         return {
             "platform": platform,
             "status": "green",
@@ -220,8 +229,12 @@ def test_main_dispatches_connect_to_the_session_flow(monkeypatch):
     monkeypatch.setattr(cli_main, "configure_logging", lambda *args, **kwargs: None)
 
     cli_main.main(["connect", "mastodon", "--handle", "@operator"])
+    cli_main.main(
+        ["connect", "x", "--handle", "@operator", "--wait-seconds", "60"],
+    )
 
-    assert dispatched == [("mastodon", "@operator")]
+    # The default window belongs to ``connect``: the CLI must not pass None.
+    assert dispatched == [("mastodon", "@operator", None), ("x", "@operator", 60.0)]
 
 
 @pytest.mark.parametrize(

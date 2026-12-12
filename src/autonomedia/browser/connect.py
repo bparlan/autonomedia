@@ -120,7 +120,7 @@ async def connect(
     handle: str | None = None,
     provider_factory: ProviderFactory | None = None,
     prompt: Callable[[str], str] | None = None,
-    wait_seconds: float = 300.0,
+    wait_seconds: float = 900.0,
     poll_seconds: float = 2.0,
     now: datetime | None = None,
 ) -> dict[str, Any]:

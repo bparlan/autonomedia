@@ -35,7 +35,8 @@ def cmd_scheduler(args: argparse.Namespace) -> None:
 
 def cmd_connect(args: argparse.Namespace) -> None:
     """Log in once, record the session and mark the platform connected."""
-    record = asyncio.run(connect(args.platform, handle=args.handle))
+    window = {} if args.wait_seconds is None else {"wait_seconds": args.wait_seconds}
+    record = asyncio.run(connect(args.platform, handle=args.handle, **window))
     print(
         f"{record['platform']}: {record['status']} as {record['handle']} "
         f"(verified {record['verified_at']})"
@@ -73,6 +74,12 @@ def build_parser() -> argparse.ArgumentParser:
     connect_parser.add_argument("platform", choices=CONNECTABLE_PLATFORMS)
     connect_parser.add_argument(
         "--handle", default=None, help="Account handle; prompted when omitted"
+    )
+    connect_parser.add_argument(
+        "--wait-seconds",
+        type=float,
+        default=None,
+        help="How long to wait for the operator's sign-in (default 900)",
     )
     connect_parser.set_defaults(func=cmd_connect)
 

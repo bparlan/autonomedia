@@ -68,7 +68,9 @@ just approve <idea-id> mastodon
 
 # 4. Connect once; a headed browser opens so you can sign in yourself. On
 #    success it writes runtime/browser_profiles/<platform>/session.json and the
-#    rail dot turns green. `just revoke <platform>` wipes it again.
+#    rail dot turns green. `just revoke <platform>` wipes it again. The window
+#    waits 15 minutes, long enough for a password plus a 2FA code; for more,
+#    run `uv run autonomedia-ideas connect <platform> --wait-seconds <n>`.
 just connect mastodon
 
 # 5. Type the approved draft into the composer once, or let the scheduler
@@ -280,6 +282,29 @@ React build and no server-side template engine.
 -   **Problem:** `Idea` UI or API changes without corresponding tests.
 -   **Solution:** Always write tests before/after changes, focusing on `Idea` lifecycle.
 
+
+# FAILURE MODE: CONNECT BLOCKED BY A PASSKEY PROMPT
+
+**Symptom:** The connect window sits on the platform's "confirm that it's you"
+passkey sheet (Threads shows Instagram's "Use face scan, fingerprint or screen
+lock"), the operator completes it or dismisses it, and the connection still ends
+`uninitialized` with `ConnectTimeoutError: <platform>: login not detected
+within <window>s`.
+
+**Cause:** The automation profile is a Playwright Chromium, not the operator's
+default browser and not entitled for the macOS platform authenticator, so a
+WebAuthn passkey cannot complete there. The probe is not at fault: `sessionid`
+never appears because the login never finishes.
+
+**Detection:** `runtime/browser_profiles/<platform>/` has no `session.json`
+after a connect, and the roster row stays `uninitialized`.
+
+**Mitigation:** Pick "Try another way" in the window and sign in with the
+password plus the emailed or texted code. Never paste credentials into the
+runtime, and never copy cookies out of the operator's own browser into a
+profile — the profile is the only place a session may live.
+
+---
 
 # FAILURE MODE: COMPOSE INTERRUPT
 
