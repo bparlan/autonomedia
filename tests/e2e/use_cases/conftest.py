@@ -51,6 +51,11 @@ def dashboard_base_url() -> Iterator[str]:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(REPO_ROOT / "src")
     port = _free_port()
+    # Log to a file, never a pipe: uvicorn's access log would fill an unread
+    # pipe and block the server mid-suite.
+    log_path = REPO_ROOT / "runtime" / "tmp" / "e2e-uvicorn.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_file = log_path.open("w", encoding="utf-8")
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -64,7 +69,7 @@ def dashboard_base_url() -> Iterator[str]:
         ],
         cwd=str(REPO_ROOT),
         env=env,
-        stdout=subprocess.PIPE,
+        stdout=log_file,
         stderr=subprocess.STDOUT,
         text=True,
         start_new_session=True,
@@ -78,5 +83,5 @@ def dashboard_base_url() -> Iterator[str]:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 proc.kill()
-        if proc.stdout is not None:
-            proc.stdout.close()
+                proc.wait(timeout=5)
+        log_file.close()
