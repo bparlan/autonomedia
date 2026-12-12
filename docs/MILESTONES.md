@@ -21,10 +21,13 @@ brainstorm → milestone → spec → verification → approve → implement →
 
 ## Current state
 
-- Active milestone: **none** — M18 closed 2026-12-12 (`docs/archive/M18-closure.md`).
-- Open specs or verifications: none.
-- Next contract: not started. It needs a new milestone, a new spec, and a new ledger entry
-  with a bumped `spec_id`.
+- Active milestone: none. **M19 closed** 2026-12-12 (`0.12.0`);
+  `docs/archive/M19-closure.md`.
+- Open specs or verifications: none. M19 shipped as `docs/specs/M19S1.md` with
+  `docs/verifications/V-19S1-01.md`.
+- Next contract: needs a new milestone, a new spec, and a new ledger entry with
+  a bumped `spec_id`. M20 (LLM rewrite + review) and M21 (unattended scheduling)
+  remain proposals in `plans/autonomedia-mvp-plan-v3.md`.
 
 ## History
 
@@ -36,6 +39,7 @@ brainstorm → milestone → spec → verification → approve → implement →
 | MVP (INC-01..INC-17) | Shipped MVP surface | Complete | `0.9.0` |
 | M18 / M18S1 (INC-18) | Publish path removed; drafts become the contents plane | Complete | `0.10.0` |
 | M18 / M18S2 (INC-19) | Session plane, contents matrix, rail UI; INV-1..INV-5 | **Closed** 2026-12-12 | `0.11.0` |
+| M19 (INC-20) | Bounded operator-triggered Mastodon publish; `approved_at`; publish attempts; compose status correction | **Closed** 2026-12-12 | `0.12.0` |
 
 Historical detail: `plans/autonomedia-mvp-plan-v2.md` (INC-01..INC-17 commit table and
 plan-vs-reality deltas). Retired milestone and system-map documents are in

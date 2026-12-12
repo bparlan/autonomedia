@@ -18,10 +18,14 @@ from typing import Any
 from autonomedia.browser.session import connection_status
 from autonomedia.core.config import PLATFORMS, settings
 from autonomedia.core.status import (
+    ATTEMPTING,
+    COMPOSED,
     FAILED,
+    NEEDS_REVIEW,
     PENDING_REWRITE,
     POSTED,
     PUBLISHED,
+    PUBLISHING,
     READY_TO_POST,
     UNINITIALIZED,
 )
@@ -38,8 +42,14 @@ __all__ = [
     "async_get_ready_ideas",
     "async_init_db",
     "async_list_connections",
+    "async_claim_idea_for_publish",
+    "async_finish_publish_attempt",
     "async_list_contents",
     "async_mark_posted",
+    "async_has_compose_attempt",
+    "async_record_compose",
+    "async_release_claim",
+    "async_start_publish_attempt",
     "async_record_post",
     "async_save_content",
     "async_set_verification",
@@ -48,6 +58,10 @@ __all__ = [
     "get_idea",
     "get_ideas_by_status",
     "get_post_history",
+    "has_compose_attempt",
+    "record_compose",
+    "claim_idea_for_publish",
+    "finish_publish_attempt",
     "get_pool",
     "list_connections",
     "list_contents",
@@ -58,6 +72,8 @@ __all__ = [
     "init_db",
     "mark_posted",
     "record_post",
+    "release_claim",
+    "start_publish_attempt",
     "set_verification",
     "store_idea",
     "update_idea_status",
@@ -71,7 +87,7 @@ COLUMNS_STR = (
     "id, topic, base_content, status, platforms, verification_status, "
     "created_at, cooldown_hours, type, source_idea, link_url, batch_id, "
     "hashtags, mentions, ai_rewrites, prepared_content, scheduled_at, "
-    "error_log, metadata, attempt_count, last_attempt_at"
+    "error_log, metadata, attempt_count, last_attempt_at, approved_at"
 )
 
 # Retry policy shared by the scheduler loop and manual one-shot posting.
@@ -122,6 +138,7 @@ CREATE TABLE IF NOT EXISTS ideas (
     error_log TEXT,
     metadata TEXT DEFAULT '{}',
     verification_status TEXT DEFAULT '{}',
+    approved_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     cooldown_hours REAL DEFAULT 168
 );
@@ -176,6 +193,9 @@ def get_pool() -> sqlite3.Connection:
         conn = sqlite3.connect(path, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA busy_timeout = 5000")
+        if path != ":memory:":
+            conn.execute("PRAGMA journal_mode = WAL")
         cursor = conn.cursor()
         cursor.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='ideas';"
@@ -362,10 +382,24 @@ def approve_idea(
             if _verified_platforms(json.dumps(v_status))
             else PENDING_REWRITE
         )
+        # ``approved_at`` is the publish gate; revoking the last verified
+        # platform clears it so nothing can return to the queue approved.
+        if verified:
+            # Keep the first approval time: re-approving is idempotent.
+            approved_at = conn.execute(
+                "SELECT approved_at FROM ideas WHERE id = ?", (idea_id,)
+            ).fetchone()["approved_at"] or datetime.now(UTC).isoformat()
+        elif status == PENDING_REWRITE:
+            approved_at = None
+        else:
+            approved_at = conn.execute(
+                "SELECT approved_at FROM ideas WHERE id = ?", (idea_id,)
+            ).fetchone()["approved_at"]
 
         conn.execute(
-            "UPDATE ideas SET verification_status = ?, status = ? WHERE id = ?",
-            (json.dumps(v_status), status, idea_id),
+            "UPDATE ideas SET verification_status = ?, status = ?, approved_at = ? "
+            "WHERE id = ?",
+            (json.dumps(v_status), status, approved_at, idea_id),
         )
         conn.commit()
         updated = conn.execute(
@@ -477,9 +511,181 @@ def record_post(
         return attempts
 
 
+def has_compose_attempt(idea_id: str, platform: str, content_id: str) -> bool:
+    """Return True when this exact draft was already typed for the platform."""
+    with _db_lock:
+        conn = get_pool()
+        row = conn.execute(
+            "SELECT 1 FROM post_history "
+            "WHERE idea_id = ? AND platform = ? AND status = ? AND content_id = ? "
+            "LIMIT 1",
+            (idea_id, platform, COMPOSED, content_id),
+        ).fetchone()
+    return row is not None
+
+
+def record_compose(
+    idea_id: str,
+    platform: str,
+    *,
+    success: bool,
+    error: str | None = None,
+    content_id: str | None = None,
+    observed_text: str | None = None,
+    evidence_path: str | None = None,
+) -> int:
+    """Record one compose attempt without closing or reopening the idea.
+
+    Composing publishes nothing, so a success leaves the idea status untouched
+    (an approved idea stays publishable) and resets the failure streak. A
+    failure grows ``attempt_count``; only a ``ready_to_post`` idea is parked as
+    ``failed`` once the retry budget is exhausted.
+
+    Returns the idea's current consecutive-failure count (0 after success).
+    """
+    with _db_lock:
+        conn = get_pool()
+        now = datetime.now(UTC).isoformat()
+        conn.execute(
+            """
+            INSERT INTO post_history (
+                idea_id, platform, status, error_log, content_id,
+                observed_text, evidence_path
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                idea_id,
+                platform,
+                COMPOSED if success else FAILED,
+                error,
+                content_id,
+                observed_text,
+                evidence_path,
+            ),
+        )
+        row = conn.execute(
+            "SELECT status, attempt_count FROM ideas WHERE id = ?", (idea_id,)
+        ).fetchone()
+        if row is None:
+            conn.commit()
+            return 0
+        if success:
+            conn.execute(
+                "UPDATE ideas SET attempt_count = 0 WHERE id = ?", (idea_id,)
+            )
+            conn.commit()
+            return 0
+
+        attempts = int(row["attempt_count"] or 0) + 1
+        if attempts >= MAX_ATTEMPTS and row["status"] == READY_TO_POST:
+            conn.execute(
+                "UPDATE ideas SET attempt_count = ?, last_attempt_at = ?, "
+                "status = ? WHERE id = ?",
+                (attempts, now, FAILED, idea_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE ideas SET attempt_count = ?, last_attempt_at = ? WHERE id = ?",
+                (attempts, now, idea_id),
+            )
+        conn.commit()
+        return attempts
+
+
 def mark_posted(idea_id: str, platform: str, url: str | None) -> None:
     """Record a successful post through the shared record path."""
     record_post(idea_id, platform, True, url=url)
+
+
+# --- Publish transaction ----------------------------------------------------
+# Unlike ``record_post`` these never touch ``attempt_count``: a publish that is
+# ambiguous must not consume the compose retry budget or auto-retry.
+def claim_idea_for_publish(idea_id: str) -> bool:
+    """Atomically move an approved idea to ``publishing``.
+
+    Returns ``True`` only for the caller whose ``UPDATE`` matched one row; a
+    second concurrent caller gets ``False`` and must not launch a browser.
+    """
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute(
+            "UPDATE ideas SET status = ? "
+            "WHERE id = ? AND status = ? AND approved_at IS NOT NULL",
+            (PUBLISHING, idea_id, READY_TO_POST),
+        )
+        conn.commit()
+        return cursor.rowcount == 1
+
+
+def start_publish_attempt(idea_id: str, platform: str, content_id: str) -> int:
+    """Insert the ``attempting`` row before the browser launches."""
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute(
+            "INSERT INTO post_history (idea_id, platform, status, content_id) "
+            "VALUES (?, ?, ?, ?)",
+            (idea_id, platform, ATTEMPTING, content_id),
+        )
+        conn.commit()
+        return int(cursor.lastrowid or 0)
+
+
+def finish_publish_attempt(
+    attempt_id: int,
+    idea_id: str,
+    status: str,
+    *,
+    url: str | None = None,
+    observed_text: str | None = None,
+    evidence_path: str | None = None,
+    error: str | None = None,
+) -> None:
+    """Close one attempt and park the idea in its outcome status.
+
+    ``status`` is an idea status: ``published``, ``needs_review`` or
+    ``needs_auth``. Only ``published`` closes the idea; the others leave it
+    parked for the operator.
+    """
+    with _db_lock:
+        conn = get_pool()
+        now = datetime.now(UTC).isoformat()
+        conn.execute(
+            "UPDATE post_history SET status = ?, published_url = ?, "
+            "observed_text = ?, evidence_path = ?, error_log = ?, "
+            "last_posted_at = ? WHERE id = ?",
+            (
+                status,
+                url,
+                observed_text,
+                evidence_path,
+                error,
+                now if status == PUBLISHED else None,
+                attempt_id,
+            ),
+        )
+        if status == PUBLISHED:
+            conn.execute(
+                "UPDATE ideas SET status = ?, attempt_count = 0 WHERE id = ?",
+                (PUBLISHED, idea_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE ideas SET status = ? WHERE id = ? AND status = ?",
+                (status, idea_id, PUBLISHING),
+            )
+        conn.commit()
+
+
+def release_claim(idea_id: str, status: str = NEEDS_REVIEW) -> None:
+    """Release a claim that never reached a closed attempt."""
+    with _db_lock:
+        conn = get_pool()
+        conn.execute(
+            "UPDATE ideas SET status = ? WHERE id = ? AND status = ?",
+            (status, idea_id, PUBLISHING),
+        )
+        conn.commit()
 
 
 def get_post_history(idea_id: str) -> list[dict[str, Any]]:
@@ -573,10 +779,20 @@ def save_content(
     """Append one draft row and return it.
 
     Rows are never mutated: an edit passes no ``spec_id`` and gets the next
-    ``v<N>`` for that idea and platform, so every draft stays traceable.
+    ``v<N>`` for that idea and platform, so every draft stays traceable. An
+    edit of an already-stored draft revokes approval: the operator approved
+    different text, so the idea returns to ``pending_rewrite`` and must be
+    approved again before publishing. Creating the first draft does not revoke.
     """
     with _db_lock:
         conn = get_pool()
+        replaced = (
+            conn.execute(
+                "SELECT 1 FROM contents WHERE idea_id = ? AND platform = ? LIMIT 1",
+                (idea_id, platform),
+            ).fetchone()
+            is not None
+        )
         if spec_id is None:
             numbers = [
                 _spec_number(row["spec_id"])
@@ -596,6 +812,12 @@ def save_content(
             """,
             (content_id, idea_id, platform, spec_id, provider, model, body),
         )
+        if replaced:
+            conn.execute(
+                "UPDATE ideas SET status = ?, approved_at = NULL "
+                "WHERE id = ? AND status = ?",
+                (PENDING_REWRITE, idea_id, READY_TO_POST),
+            )
         conn.commit()
         return {
             "id": content_id,
@@ -689,7 +911,13 @@ async_set_verification = _to_async(set_verification)
 async_approve_idea = _to_async(approve_idea)
 async_get_ready_ideas = _to_async(get_ready_ideas)
 async_record_post = _to_async(record_post)
+async_record_compose = _to_async(record_compose)
+async_has_compose_attempt = _to_async(has_compose_attempt)
 async_mark_posted = _to_async(mark_posted)
+async_claim_idea_for_publish = _to_async(claim_idea_for_publish)
+async_start_publish_attempt = _to_async(start_publish_attempt)
+async_finish_publish_attempt = _to_async(finish_publish_attempt)
+async_release_claim = _to_async(release_claim)
 async_get_ideas_by_status = _to_async(get_ideas_by_status)
 async_get_post_history = _to_async(get_post_history)
 async_init_db = _to_async(init_db)
@@ -707,6 +935,11 @@ def _rebuild_post_history_without_unique(conn: sqlite3.Connection) -> None:
     so rebuild and copy the existing history when the index is present.
     """
     for index in conn.execute("PRAGMA index_list(post_history)").fetchall():
+        # A partial index (e.g. ``ux_post_history_published``) has the same
+        # column list but a WHERE clause; rebuilding on it would drop it and
+        # needlessly copy the table.
+        if index["partial"]:
+            continue
         if not index["unique"]:
             continue
         columns = [
@@ -721,10 +954,12 @@ def _rebuild_post_history_without_unique(conn: sqlite3.Connection) -> None:
             """
             INSERT INTO post_history (
                 idea_id, platform, status, error_log, published_url,
-                execution_duration, last_posted_at, created_at
+                execution_duration, last_posted_at, content_id,
+                observed_text, evidence_path, created_at
             )
             SELECT idea_id, platform, status, error_log, published_url,
-                   execution_duration, last_posted_at, created_at
+                   execution_duration, last_posted_at, content_id,
+                   observed_text, evidence_path, created_at
             FROM post_history_legacy
             """
         )
@@ -734,7 +969,6 @@ def _rebuild_post_history_without_unique(conn: sqlite3.Connection) -> None:
 
 def _migrate_schema(conn: sqlite3.Connection) -> None:
     """Add new columns to existing tables if they don't exist yet."""
-    _rebuild_post_history_without_unique(conn)
     columns = {
         "ideas": [
             "attempt_count INTEGER DEFAULT 0",
@@ -743,6 +977,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             "last_posted_at TIMESTAMP",
             "duration_days INTEGER DEFAULT NULL",
             "post_count INTEGER DEFAULT 0",
+            "approved_at TIMESTAMP",
         ],
         "post_history": [
             "execution_duration REAL",
@@ -758,6 +993,17 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             col_name = col_def.split()[0]
             if col_name not in existing:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_def}")
+    # Columns must exist before the legacy rebuild: it copies them.
+    _rebuild_post_history_without_unique(conn)
+    # Created after the legacy rebuild so the partial index is never mistaken
+    # for the old table-level UNIQUE and dropped.
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_post_history_published "
+        "ON post_history(idea_id, platform) WHERE status = 'published'"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS ix_ideas_due ON ideas(status, scheduled_at)"
+    )
     _migrate_legacy_platform_tables(conn)
 
 

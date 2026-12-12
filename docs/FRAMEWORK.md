@@ -2,7 +2,7 @@
 
 ## System Architecture Overview
 
-Autonomedia is a local-first, modular authoring runtime: it captures ideas, renders per-platform drafts deterministically, and lets a solo creator review and edit them in a local rail. Nothing is published (M18, INV-1); the contract lives in [SPEC.md](./SPEC.md).
+Autonomedia is a local-first, modular authoring runtime: it captures ideas, renders per-platform drafts deterministically, lets a solo creator review and edit them in a local rail, and publishes one approved draft on Mastodon only when the operator explicitly asks. The scheduler and platform handlers stay compose-only (M19, INV-1); the contract lives in [SPEC.md](./SPEC.md).
 
 ### Core Architectural Principles
 1.  **Local-First Autonomous Runtime:** Operates on the user's machine for direct control and offline capability.
@@ -496,18 +496,36 @@ There is no retry engine. `process_idea` isolates each platform in its own
 
 ```text
 Dashboard (operator writes an idea, per-platform text)
-→ Idea saved to SQLite (status: 'idea')
-→ Operator approves it for one or more platforms (status: 'ready_to_post')
+→ Idea saved to SQLite (status: 'pending_rewrite')
+→ Operator approves it for one or more platforms (status: 'ready_to_post',
+  approved_at set)
 → Scheduler loop (or `just run-manual`) selects it via get_ready_ideas()
 → Handler opens the platform profile and calls compose()
 → Base content is typed into the composer at human speed
-→ Screenshot captured, structured log written
+→ Screenshot captured, `post_history` success row written with content_id
 → Nothing is submitted; the draft stays in the composer for the operator
-→ Idea keeps status 'ready_to_post' and post_history stays empty
+→ Idea keeps status 'ready_to_post'
 ```
 
-The compose-only ceiling is intentional for the MVP: the operator is the
-approval gate and the last mile, exactly as with a manual posting workflow.
+The compose-only ceiling is intentional for the scheduler: the operator is the
+approval gate and the last mile. Publishing is a separate, explicit path.
+
+## Publish Flow (M19)
+
+```text
+Operator presses `publish <platform>` (or POST /api/ideas/{id}/publish)
+→ check_publish_ready: PUBLISH_ENABLED, idea exists, ready_to_post + approved_at,
+  fresh enough, platform is mastodon, stored draft exists, rate window clear
+→ claim_idea_for_publish: one UPDATE moves ready_to_post -> publishing
+→ start_publish_attempt: `attempting` row with the draft's content_id
+→ Handler opens the profile, types the stored draft verbatim
+→ click_publish: exactly one click on one publish control
+→ Wait for a status permalink, else scan the home timeline for the draft text
+→ Screenshot + observed text
+→ finish_publish_attempt: published (proof), needs_review (ambiguous),
+  or needs_auth (profile/composer missing)
+→ No retry, no attempt_count increment, no second publish for the idea
+```
 
 ---
 
@@ -530,8 +548,8 @@ load persistent profile for the platform
 → log compose success
 ```
 
-The flow stops at compose. There is no submit step, no post verification and no
-post-history write on this path.
+The compose flow stops at compose. Publishing is implemented only in
+`src/autonomedia/publish/` and is the single place a publish control is clicked.
 
 ---
 

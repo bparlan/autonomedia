@@ -17,7 +17,7 @@ from autonomedia import run_manual, scheduler
 from autonomedia.browser.session import write_session
 from autonomedia.core import database
 from autonomedia.core.platform.base import ProfileMissing
-from autonomedia.core.status import FAILED, POSTED, READY_TO_POST
+from autonomedia.core.status import COMPOSED, FAILED, POSTED, READY_TO_POST
 
 # Newline plus a trailing period and final newline: an accidental strip or
 # rewrite of the draft is caught, not just an altered first line.
@@ -107,16 +107,16 @@ async def test_verified_green_platform_composes_and_records_one_success(
     assert mastodon.calls == [draft["body"]]
     rows = database.get_post_history(idea_id)
     assert [(row["platform"], row["status"]) for row in rows] == [
-        ("mastodon", POSTED)
+        ("mastodon", COMPOSED)
     ]
     assert _persisted_content_ids(idea_id) == [draft["id"]]
     after = database.get_idea(idea_id)
     assert after is not None
-    assert after["status"] == POSTED
+    assert after["status"] == READY_TO_POST
 
 
 async def test_unverified_platform_is_never_composed(sqlite_db, monkeypatch) -> None:
-    """Only the verified platform is touched; its success closes the idea."""
+    """Only the verified platform is touched; its compose leaves the idea ready."""
     mastodon = recording_handler("mastodon")
     linkedin = recording_handler("linkedin")
     _register(monkeypatch, "mastodon", mastodon)
@@ -163,7 +163,7 @@ async def test_profile_missing_records_nothing_and_next_platform_composes(
     assert len(linkedin.calls) == 1, "the next platform still composed"
     rows = database.get_post_history(idea_id)
     assert [(row["platform"], row["status"]) for row in rows] == [
-        ("linkedin", POSTED)
+        ("linkedin", COMPOSED)
     ]
     after = database.get_idea(idea_id)
     assert after is not None
@@ -213,7 +213,7 @@ async def test_compose_one_shot_bypasses_verification_but_records_success(
 
     assert mastodon.calls == ["Operator-authored draft."]
     rows = database.get_post_history(idea_id)
-    assert [row["status"] for row in rows] == [POSTED]
+    assert [row["status"] for row in rows] == [COMPOSED]
     assert _persisted_content_ids(idea_id) == [draft["id"]]
 
 

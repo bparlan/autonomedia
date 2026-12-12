@@ -3,8 +3,9 @@
 Each pass picks ready ideas that have at least one verified platform, renders a
 deterministic per-platform draft into ``contents`` (once; later passes reuse
 it), types that draft into the platform's composer and records the attempt in
-``post_history`` with the draft's ``content_id``. Nothing is submitted: there
-is no publish code path.
+``post_history`` with the draft's ``content_id``. Nothing is submitted: the
+publish path lives in ``autonomedia.publish`` and is only reachable through the
+operator endpoint. A draft already composed for a platform is not typed twice.
 """
 
 import asyncio
@@ -16,7 +17,10 @@ from autonomedia.browser.session import connection_status
 from autonomedia.content.drafts import ensure_draft
 from autonomedia.core.config import load_settings, settings
 from autonomedia.core.database import async_get_ready_ideas as get_ready_ideas
-from autonomedia.core.database import record_post
+from autonomedia.core.database import (
+    async_has_compose_attempt,
+    async_record_compose,
+)
 from autonomedia.core.logging import configure_logging
 from autonomedia.core.platform.base import ProfileMissing
 from autonomedia.core.status import GREEN
@@ -83,6 +87,12 @@ async def compose_platform(
         )
         return False
     draft = _draft_for(idea, platform)
+    if await async_has_compose_attempt(idea_id, platform, draft["id"]):
+        logger.info(
+            f"Idea {idea_id} {platform}: draft {draft['spec_id']} already "
+            "composed; nothing submitted"
+        )
+        return True
     handler = handler_class(str(settings.profile_dir(platform)), task_id=idea_id)
     try:
         result = await handler.compose(draft["body"], options={})
@@ -91,11 +101,11 @@ async def compose_platform(
         return False
     except Exception as e:
         logger.exception(f"Failed to compose idea {idea_id} for {platform}: {e}")
-        record_post(
+        await async_record_compose(
             idea_id, platform, success=False, error=str(e), content_id=draft["id"]
         )
         return False
-    record_post(
+    await async_record_compose(
         idea_id,
         platform,
         success=True,

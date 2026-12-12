@@ -1,6 +1,6 @@
 {
-  "spec_id": "SPEC-AUTONOMEDIA-MVP-V1",
-  "total_increments": 19,
+  "spec_id": "SPEC-AUTONOMEDIA-MVP-V2",
+  "total_increments": 20,
   "increments": [
     {
       "id": "INC-01",
@@ -484,6 +484,41 @@
       ],
       "shipped_in": "39b1625",
       "verification": "docs/verifications/V-18S2-01.md"
+    },
+    {
+      "id": "INC-20",
+      "title": "Bounded operator-triggered Mastodon publish and compose status correction",
+      "status": "VERIFIED",
+      "spec": "docs/specs/M19S1.md",
+      "allowlist": [
+        ".env.example",
+        "README.md",
+        "docs/",
+        "frontend/static/app.js",
+        "src/autonomedia/",
+        "tests/",
+        "plans/autonomedia-mvp-plan-v3.md",
+        ".omp/work_ledger.json"
+      ],
+      "test_command": "just check && uv run python -m pytest -q && uv run python -m pytest tests/integration -q && uv run python -m pytest tests/e2e/use_cases -q",
+      "acceptance": [
+        "PUBLISH_ENABLED defaults to false and preflight refuses every gate without constructing a browser",
+        "claim_idea_for_publish is a single conditional UPDATE: exactly one caller wins and the rest see a conflict",
+        "an attempting row carrying content_id is appended before the browser launches",
+        "a confirmed publish records published with permalink or timeline evidence and closes the idea",
+        "an unprovable publish records needs_review and an auth wall records needs_auth",
+        "a partial unique index permits at most one published row per idea/platform and init_db stays idempotent",
+        "editing a stored draft revokes approval; creating the first draft does not",
+        "compose records composed or failed, leaves the idea status unchanged and never retypes the same stored draft"
+      ],
+      "decisions": [
+        "Only Mastodon implements a publish control; LinkedIn and X remain compose-only and the publish module keeps one guarded click site",
+        "A successful compose writes composed, not posted; posted stays reserved for the legacy direct-database recorder",
+        "Publish attempts never consume the compose retry budget: attempt_count and MAX_ATTEMPTS are untouched",
+        "The publish transaction records attempting before launch so an interrupted run is visible instead of silent"
+      ],
+      "shipped_in": "pending",
+      "verification": "docs/verifications/V-19S1-01.md"
     }
   ]
 }

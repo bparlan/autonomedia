@@ -1,8 +1,8 @@
 {
   "active_milestone": null,
   "pipeline_stage": "Closed",
-  "status": "M18 closed 2026-12-12 (INC-18 v0.10.0, INC-19 v0.11.0) - docs/archive/M18-closure.md",
-  "last_milestone": "M18",
-  "closure_record": "docs/archive/M18-closure.md",
-  "next_action": "Operator direction for a new milestone (new spec + ledger with bumped spec_id)"
+  "status": "M19 closed 2026-12-12 (v0.12.0) - docs/archive/M19-closure.md",
+  "last_milestone": "M19",
+  "closure_record": "docs/archive/M19-closure.md",
+  "next_action": "Operator direction: finish the operator-facing goal (use the rail for idea -> compose -> publish on one platform) or approve M20 (LLM rewrite + review)"
 }

@@ -1,3 +1,40 @@
+## [0.12.0] - 2026-12-12
+
+Bounded Mastodon publish (M19): an operator-triggered `Publish now` path that
+clicks exactly one control, proves the result, and stops. The scheduler and the
+platform handlers remain compose-only.
+
+### Added
+- `ideas.approved_at`: the publish gate. `POST /api/ideas/{id}/approve` sets it;
+  only `ready_to_post` + `approved_at` can be claimed for publish.
+- `src/autonomedia/publish/`: `check_publish_ready` (disabled 409, missing 404,
+  conflict 409, rate window 429), atomic `claim_idea_for_publish`, an attempt
+  row before the browser launches, one click, permalink -> timeline fallback.
+- `POST /api/ideas/{id}/publish` -> `202 {status: "publishing"}`; the run
+  happens after the response. Kill switch `PUBLISH_ENABLED=false` by default;
+  `PUBLISH_MIN_INTERVAL_SECONDS=30`.
+- New idea statuses wired end to end: `publishing`, `published`,
+  `needs_review`, `needs_auth`. Published attempts store URL, observed text and
+  a screenshot under `storage/screenshots/`.
+- Partial unique index `ux_post_history_published` rejects a second published
+  row for one idea/platform.
+- Dashboard: per-platform `publish <platform>` button, the latest attempt note,
+  and status polling while a publish is in flight.
+
+### Changed
+- `INV-1` narrows from "no publish path" to "no autonomous publish": nothing
+  posts on a timer, and the only publish click lives in `publish.py`.
+- Publish never touches `attempt_count` or `MAX_ATTEMPTS`, so an ambiguous
+  publish cannot consume the compose retry budget.
+
+### Fixed
+- Compose records `composed` (or `failed`) and leaves the idea status unchanged;
+  it no longer writes the publish-only `posted` status. The scheduler skips a
+  draft it already composed, so the 60-second loop no longer retypes it.
+- A legacy `post_history` table with the old table-level `UNIQUE` is now given
+  the evidence columns before the table is rebuilt, so upgrading an existing
+  database no longer fails with `no such column: observed_text`.
+
 ## [0.11.0] - 2026-12-12
 
 Session plane, contents matrix, deterministic drafts and an operator rail.

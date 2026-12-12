@@ -200,6 +200,26 @@ async function setApproval(ideaId, platform, verified, button) {
     }
 }
 
+async function publishIdea(ideaId, platform, button) {
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/ideas/${encodeURIComponent(ideaId)}/publish`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ platform }),
+        });
+        if (!response.ok) {
+            const detail = await response.json().catch(() => ({}));
+            throw new Error(detail.detail || `HTTP ${response.status}`);
+        }
+        // The attempt runs after this response; poll until it settles.
+        setTimeout(loadIdeas, 800);
+    } catch (err) {
+        button.disabled = false;
+        alert(`Publish failed: ${err.message}`);
+    }
+}
+
 function buildPlatformsCell(idea, posts = []) {
     const cell = document.createElement('td');
     const platforms = Array.isArray(idea.platforms) ? idea.platforms : [];
@@ -225,6 +245,17 @@ function buildPlatformsCell(idea, posts = []) {
         );
         button.addEventListener('click', () => setApproval(idea.id, platform, !verified, button));
         cell.appendChild(button);
+        if (verified && idea.status === 'ready_to_post') {
+            const publish = document.createElement('button');
+            publish.type = 'button';
+            publish.textContent = `publish ${platform}`;
+            publish.setAttribute(
+                'aria-label',
+                `Publish idea ${idea.id} on ${platform}`
+            );
+            publish.addEventListener('click', () => publishIdea(idea.id, platform, publish));
+            cell.appendChild(publish);
+        }
         const attempt = latest[platform];
         const note = document.createElement('span');
         note.className = 'muted';
@@ -241,6 +272,15 @@ async function fetchPostHistory(ideaId) {
     if (!response.ok) return [];
     const data = await response.json();
     return Array.isArray(data.posts) ? data.posts : [];
+}
+
+let ideasPoll = null;
+
+function scheduleIdeasPoll(ideas) {
+    clearTimeout(ideasPoll);
+    if (ideas.some((idea) => idea.status === 'publishing')) {
+        ideasPoll = setTimeout(loadIdeas, 2000);
+    }
 }
 
 async function loadIdeas() {
@@ -271,6 +311,7 @@ async function loadIdeas() {
             row.append(idCell, topicCell, statusCell, buildPlatformsCell(idea, histories[index]));
             tbody.appendChild(row);
         }
+        scheduleIdeasPoll(ideas);
     } catch (err) {
         const row = document.createElement('tr');
         const cell = document.createElement('td');

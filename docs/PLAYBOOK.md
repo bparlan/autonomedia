@@ -2,7 +2,11 @@
 
 # CURRENT CONTRACT
 
-- The runtime **composes** drafts; it never submits them.
+- The scheduler **composes** drafts; it never submits them.
+- The operator can **publish** an approved draft on Mastodon with one explicit
+  action: `POST /api/ideas/{id}/publish` or the `publish <platform>` button in
+  the dashboard. Publishing is off unless `PUBLISH_ENABLED=true`, and the only
+  publish click in `src/` lives in `src/autonomedia/publish/publish.py`.
 - `PlatformHandler.compose(content, options)` opens the platform composer, types
   `content` verbatim at human speed, and returns
   `{"status", "content", "platform", "character_count", "observed_text",
@@ -13,10 +17,19 @@
   and stored. Handlers call `capture_compose_evidence()`, which reads the
   composer back, screenshots it, and holds it for `COMPOSE_HOLD_SECONDS`
   (default 5) so the operator can inspect it.
-- Composing records an attempt in `post_history` (`success` or `failed` plus the
+- Composing records an attempt in `post_history` (`composed` or `failed` plus the
   draft's `content_id`; on success also `observed_text` and `evidence_path`) and
-  leaves the idea status unchanged. Nothing is submitted and no publish control
+  leaves the idea status unchanged; a draft already composed for that
+  platform is skipped on later passes. Nothing is submitted and no publish control
   is clicked. A read-back mismatch only logs a warning; it never retries.
+- Publishing requires `status='ready_to_post'` and `approved_at`; it claims the
+  idea atomically, writes an `attempting` row, types the newest stored draft,
+  clicks one control, and closes as `published`, `needs_review` or
+  `needs_auth`. `published` requires a permalink or a matching timeline entry.
+  There is no automatic retry, and publishing never touches `attempt_count`.
+  Editing an already-stored draft revokes approval (status returns to
+  `pending_rewrite`, `approved_at` clears), so approve the new text again
+  before publishing.
 - Login state lives only in the persistent browser profile created by
   `just connect <platform>` and in its `session.json`. The runtime reads no API
   token, logs no cookie, and never types into a credential field.
@@ -30,8 +43,8 @@
 
 # OPERATOR QUICKSTART — FIRST COMPOSE
 
-The runtime composes drafts; it never submits them. A human presses the
-platform's publish control.
+The scheduler composes drafts; it never submits them. Publishing is a separate,
+explicit step.
 
 Configuration lives in `.env` at the repo root. Copy the example once:
 
@@ -66,6 +79,31 @@ just run-scheduler
 just serve   # http://localhost:8000
 ```
 
+## Publishing one approved draft (M19)
+
+Publishing is opt-in and Mastodon-only in `0.12.0`.
+
+```bash
+# .env
+PUBLISH_ENABLED=true
+PUBLISH_MIN_INTERVAL_SECONDS=30
+
+# Press "publish mastodon" on the idea in the dashboard, or:
+curl -s -X POST http://localhost:8000/api/ideas/<idea-id>/publish \
+  -H 'content-type: application/json' -d '{"platform":"mastodon"}'
+```
+
+The response is `202 {"status": "publishing"}` before the browser launches.
+Watch the idea or `GET /api/ideas/<id>/posts` for the outcome:
+
+| Outcome | Meaning | Operator action |
+|---|---|---|
+| `published` | Permalink or timeline entry proved the post | None; `published_url` and screenshot are stored |
+| `needs_review` | Clicked, but the result could not be proven | Inspect the screenshot and the profile; post manually or write off |
+| `needs_auth` | Profile not green, or composer missing | `just connect mastodon`, then decide |
+| `409` before launch | Disabled, unapproved, not ready, already claimed, no draft, or platform not publishable | Fix the gate; nothing was posted |
+| `429` before launch | Inside `PUBLISH_MIN_INTERVAL_SECONDS` | Wait; nothing was posted |
+
 The dashboard is a fixed 240 px rail plus four views. The rail shows the running
 version and ledger increment, `db`/`runtime`/`tests`/`src` indicators (values
 `ok`, `missing`, `unknown`), and every platform's connection status. The
@@ -84,6 +122,8 @@ scheduler):
 | Profile root | `runtime/browser_profiles` | `BROWSER_DATA_DIR` |
 | Platform profile | `<root>/<platform>` | `<PLATFORM>_BROWSER_DATA_DIR` |
 | Platform URL | platform default | `MASTODON_URL`, `LINKEDIN_URL`, `X_URL` |
+| Publish kill switch | `false` (off) | `PUBLISH_ENABLED=true` |
+| Minimum publish spacing | `30` seconds | `PUBLISH_MIN_INTERVAL_SECONDS` |
 
 There are no API tokens. Session state lives only inside the persistent browser
 profile; the runtime never reads or logs cookies.
@@ -260,22 +300,45 @@ Never "fix" this by auto-creating a profile or by adding a submit step.
 
 # FAILURE MODE: ACCIDENTAL PUBLISH PATH
 
-**Symptom:** A handler submits content without the operator pressing publish.
+**Symptom:** Content is submitted without an operator publish request, or more
+than once per idea/platform.
 
-**Cause:** A submit selector, a `.click(` on a publish control, or a `post()`
-method reintroduced into `src/autonomedia/platforms/`, or a scheduler branch
-that records a `post_history` row after composing.
+**Cause:** A submit selector or `.click(` on a publish control reintroduced into
+`src/autonomedia/platforms/`, a `post()` method on a handler, a scheduler branch
+that publishes, or a second publish path outside `src/autonomedia/publish/`.
 
 **Detection:**
 - `rg '\.click\(' src/autonomedia/platforms` returns a hit.
+- `rg -n 'click_publish|PUBLISH_BUTTON' src/autonomedia` returns hits outside
+  `publish/publish.py`.
 - `rg 'def post\(' src/autonomedia` returns a handler method.
-- `post_history` holds a row with a non-null `published_url` that no operator
-  action explains. A `post_history` row alone proves only that a compose ran.
+- `post_history` has more than one `published` row for one idea/platform (the
+  partial unique index should have rejected it), or a `published_url` that no
+  `POST /api/ideas/{id}/publish` explains.
 
-**Mitigation:** Handlers implement `compose(content, options)` only. Composing
-leaves idea status unchanged and writes a `success`/`failed` attempt row, never
-a `published_url`. Publishing is a human decision made in the browser the
-runtime opened.
+**Mitigation:** Handlers implement `compose(content, options)` only. Publishing
+goes through `check_publish_ready -> claim_idea_for_publish ->
+start_publish_attempt -> one click -> finish_publish_attempt`. If an attempt is
+ambiguous, close it as `needs_review`; never retry automatically.
+
+---
+
+# FAILURE MODE: PUBLISH AFTER A SUCCESSFUL CLICK
+
+**Symptom:** The post exists on Mastodon but the idea is `needs_review`, or the
+API returned `429`/`409` and the operator posted manually anyway.
+
+**Cause:** The permalink/timeline proof timed out after the click, or the operator
+retried outside the runtime.
+
+**Detection:** `post_history.status IN ('published','needs_review')` and
+`published_url IS NULL` for the review case; the screenshot shows the post or
+the composer.
+
+**Mitigation:** Treat `needs_review` as terminal for the runtime. Inspect the
+screenshot, confirm on the platform, and record the outcome by hand. Do not
+re-run publish for the same idea: the claim and the partial unique index are
+there to prevent a double post.
 
 ---
 

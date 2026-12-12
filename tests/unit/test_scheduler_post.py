@@ -30,7 +30,7 @@ from autonomedia.core.database import (
     store_idea,
 )
 from autonomedia.core.platform.base import ProfileMissing
-from autonomedia.core.status import FAILED, POSTED, READY_TO_POST
+from autonomedia.core.status import COMPOSED, FAILED, PENDING_REWRITE, READY_TO_POST
 from autonomedia.web.main import app
 
 
@@ -154,12 +154,26 @@ async def test_green_verified_platform_composes_the_stored_draft(db, handlers):
     assert len(attempts) == 1
     assert attempts[0] == {
         "content_id": draft["id"],
-        "status": POSTED,
+        "status": COMPOSED,
         "error_log": None,
         "observed_text": "Base content",
         "evidence_path": f"storage/screenshots/mastodon_{idea['id']}.png",
     }
-    assert get_idea(idea["id"])["status"] == POSTED
+    assert get_idea(idea["id"])["status"] == READY_TO_POST
+
+
+async def test_same_stored_draft_is_not_typed_twice(db, handlers):
+    calls, register = handlers
+    register("mastodon")
+    _green("mastodon")
+    idea = _queued_idea(["mastodon"])
+
+    assert await scheduler.compose_platform(idea, "mastodon") is True
+    assert await scheduler.compose_platform(idea, "mastodon") is True
+
+    assert len(calls["mastodon"]) == 1
+    assert [row["status"] for row in get_post_history(idea["id"])] == [COMPOSED]
+    assert get_idea(idea["id"])["status"] == READY_TO_POST
 
 
 @pytest.mark.parametrize("state", ["missing-profile", "expired"])
@@ -205,7 +219,7 @@ async def test_require_verified_false_composes_an_unverified_platform(db, handle
 
     assert result is True
     assert calls["mastodon"][0][2] == "Base content"
-    assert [row["status"] for row in get_post_history(idea["id"])] == [POSTED]
+    assert [row["status"] for row in get_post_history(idea["id"])] == [COMPOSED]
 
 
 async def test_handler_exception_records_a_failed_attempt_and_returns_false(
@@ -258,7 +272,7 @@ async def test_process_idea_keeps_going_after_one_platform_fails(
 
     assert list(calls) == ["mastodon", "linkedin"]
     history = {row["platform"]: row["status"] for row in get_post_history(idea["id"])}
-    assert history == {"mastodon": FAILED, "linkedin": POSTED}
+    assert history == {"mastodon": FAILED, "linkedin": COMPOSED}
     assert get_idea(idea["id"])["status"] == READY_TO_POST
 
 
@@ -276,7 +290,7 @@ async def test_process_idea_explicit_platforms_bypass_the_verified_check(
 
     assert list(calls) == ["mastodon"]
     assert [row["platform"] for row in get_post_history(idea["id"])] == ["mastodon"]
-    assert get_idea(idea["id"])["status"] == POSTED
+    assert get_idea(idea["id"])["status"] == PENDING_REWRITE
 
 
 async def test_existing_draft_is_reused_byte_for_byte(db, handlers):
@@ -304,7 +318,7 @@ async def test_composer_mismatch_is_recorded_and_warned(db, handlers, caplog):
     assert await scheduler.compose_platform(idea, "mastodon") is True
 
     attempt = _attempts(db, idea["id"])[0]
-    assert attempt["status"] == POSTED
+    assert attempt["status"] == COMPOSED
     assert attempt["observed_text"] == "Base"
     assert attempt["evidence_path"] == f"storage/screenshots/mastodon_{idea['id']}.png"
     assert "composer text differs from the stored draft" in caplog.text

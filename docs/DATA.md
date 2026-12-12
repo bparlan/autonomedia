@@ -7,8 +7,9 @@ read path. The schema below is the generated truth — `src/autonomedia/core/dat
 (`INIT_SCHEMA`) is the only place tables are declared, and `init_db()` is
 idempotent, so an old database gains new tables and columns on the next start.
 
-The database supports scheduling, per-platform drafts, connection state and
-compose attempts. There is no analytics table: analytics is not implemented.
+The database supports scheduling, per-platform drafts, connection state, compose
+attempts and bounded publish attempts. There is no analytics table: analytics is
+not implemented.
 
 ---
 
@@ -57,14 +58,24 @@ CREATE TABLE IF NOT EXISTS ideas (
     error_log TEXT,
     metadata TEXT DEFAULT '{}',
     verification_status TEXT DEFAULT '{}',
+    approved_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     cooldown_hours REAL DEFAULT 168
 );
 ```
 
 Status values are the canonical constants in `src/autonomedia/core/status.py`
-(`pending_rewrite` → `rewriting` → `prepared` → `ready_to_post` → `posted` /
-`published` / `failed`). `verifications` are a JSON column here, not a table.
+(`pending_rewrite` → `ready_to_post` → `publishing` → `published` /
+`needs_review` / `needs_auth` / `failed`; `rewriting`, `prepared` and `posted`
+remain in the vocabulary but no runtime path writes them). `verifications` are a
+JSON column here, not a table.
+
+`approved_at` is the publish gate: the approve endpoint sets it, and
+`claim_idea_for_publish` requires `status='ready_to_post' AND approved_at IS NOT
+NULL` in one `UPDATE`. Replacing an already-stored draft clears `approved_at`
+and returns the idea to `pending_rewrite`, so approval always refers to the text
+that was approved. `attempt_count` belongs to the compose path only; no
+publish path increments it, and a successful publish resets it to 0.
 
 ---
 
@@ -115,10 +126,22 @@ CREATE TABLE IF NOT EXISTS contents (
 
 ## post_history
 
-Append-only attempt log: one row per platform and attempt, with no uniqueness
-constraint. `content_id` links an attempt to the draft that was typed into the
-composer. The compose path writes `status='success'`; a compose failure writes
-`status='failed'` with `error_log`.
+Attempt log: one row per platform and attempt. `content_id` links an attempt to
+the draft that was typed into the composer. The compose path writes
+`status='composed'` or `status='failed'` with `error_log`. The publish path writes
+`status='attempting'` before the browser launches, then closes the row as
+`published`, `needs_review` or `needs_auth`; a published row stores
+`published_url`, `observed_text`, `evidence_path` and `last_posted_at`.
+
+A partial unique index enforces at most one `published` row per idea/platform:
+
+```sql
+CREATE UNIQUE INDEX IF NOT EXISTS ux_post_history_published
+ON post_history(idea_id, platform) WHERE status = 'published';
+```
+
+The old table-level `UNIQUE(idea_id, platform)` is rebuilt away on migration so
+failed and composed attempts can still accumulate.
 
 ```sql
 CREATE TABLE IF NOT EXISTS post_history (
@@ -131,6 +154,8 @@ CREATE TABLE IF NOT EXISTS post_history (
     execution_duration REAL,
     last_posted_at TIMESTAMP,
     content_id TEXT,
+    observed_text TEXT,
+    evidence_path TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
@@ -183,8 +208,8 @@ Initial source:
 Refinement source:
 * `PUT /api/contents/{idea_id}/{platform}` appends an operator-edited draft row;
   the earlier row is never mutated.
-* `latest_content(idea_id, platform)` is what the scheduler types, so editing a
-  draft is the way to change what gets composed.
+* `latest_content(idea_id, platform)` is what the scheduler types, and what the
+  publish path sends verbatim, so editing a draft is the way to change both.
 
 Future source:
 * External capture endpoints (browser extensions) writing the `ideas` table

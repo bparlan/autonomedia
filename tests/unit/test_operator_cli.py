@@ -653,7 +653,7 @@ async def test_run_manual_composes_with_the_settings_profile(
     assert Path(captured["browser_data_dir"]) == settings.profile_dir("linkedin")
     assert captured["task_id"] == idea_id
     assert captured["text"] == "Base content."
-    assert [row["status"] for row in run_db.get_post_history(idea_id)] == ["posted"]
+    assert [row["status"] for row in run_db.get_post_history(idea_id)] == ["composed"]
 
 
 @pytest.fixture

@@ -51,6 +51,19 @@ def test_edit_appends_a_new_spec_and_keeps_the_previous_row(client):
     ]
 
 
+def test_editing_an_approved_idea_revokes_approval(client):
+    idea_id = _idea_id()
+    _edit(client, idea_id, "mastodon", "First draft.")
+    database.approve_idea(idea_id, "mastodon")
+    assert database.get_idea(idea_id)["status"] == "ready_to_post"
+
+    _edit(client, idea_id, "mastodon", "Changed after approval.")
+
+    stored = database.get_idea(idea_id)
+    assert stored["status"] == "pending_rewrite"
+    assert stored["approved_at"] is None
+
+
 def test_latest_content_returns_the_newest_spec(client):
     idea_id = _idea_id()
     _edit(client, idea_id, "mastodon", "First draft.")

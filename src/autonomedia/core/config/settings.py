@@ -44,6 +44,20 @@ class Settings:
             return Path(override)
         return self.browser_data_dir / platform
 
+    @property
+    def publish_enabled(self) -> bool:
+        """Kill switch for the only irreversible action; off by default."""
+        return os.getenv("PUBLISH_ENABLED", "false").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+
+    @property
+    def publish_min_interval_seconds(self) -> float:
+        return float(os.getenv("PUBLISH_MIN_INTERVAL_SECONDS", "30"))
+
 
     # Legacy uppercase names kept for platform handlers written against them.
     @property

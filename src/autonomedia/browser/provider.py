@@ -24,11 +24,15 @@ class BrowserProvider:
         task_id: str | None = None,
         user_agent: str | None = None,
         viewport: dict[str, int] | None = None,
+        headless: bool | None = None,
     ):
         self.browser_data_dir = browser_data_dir
         self.task_id = task_id
         self.user_agent = user_agent
         self.viewport = viewport
+        # None means the operator's default: a visible window, so the click can
+        # be watched. The publish E2E server runs headless.
+        self.headless = headless
         self.context = None
         self.playwright = None
 
@@ -56,7 +60,7 @@ class BrowserProvider:
 
         self.context = await self.playwright.chromium.launch_persistent_context(
             user_data_dir=self.browser_data_dir,
-            headless=False,
+            headless=self.headless if self.headless is not None else False,
             viewport=descriptor["viewport"],
             user_agent=descriptor["user_agent"],
             args=[
