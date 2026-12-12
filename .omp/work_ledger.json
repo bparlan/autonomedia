@@ -482,7 +482,7 @@
         "Only the operator's explicit connect refreshes session.json verified_at; a successful compose writes nothing",
         "Draft provider is 'template'/model 'v1' for the deterministic renderer; a future LLM provider writes its own row rather than mutating template output"
       ],
-      "shipped_in": "0.11.0",
+      "shipped_in": "39b1625",
       "verification": "docs/verifications/V-18S2-01.md"
     }
   ]
