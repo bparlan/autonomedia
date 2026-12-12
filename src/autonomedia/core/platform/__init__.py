@@ -1,13 +1,11 @@
 """Unified platform abstraction layer.
 
-This module provides a unified API for posting content to multiple platforms.
-It handles content normalization, routing to the correct platform handler,
-and manages error handling and logging.
+Provides one API — ``compose`` — that normalizes content, routes to the
+platform handler, and types the draft into the site composer. There is no
+publish call: the runtime has no code path that submits content.
 """
 
-import asyncio
 import logging
-import random
 import re
 from typing import Any
 
@@ -128,44 +126,28 @@ async def normalize_content(content: str, options: dict[str, Any] | None = None)
     return content
 
 
-async def post(content: str, options: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Post content to a platform.
-
-    This is the main unified API for posting content. It handles:
-    - Content normalization
-    - Platform routing
-    - Authentication validation
-    - Retry logic with exponential backoff
-    - Error handling and logging
+async def compose(
+    content: str, options: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Compose content on a platform without publishing it.
 
     Args:
-        content: Raw content to post
+        content: Raw draft text
         options: {
             "platform": str, (required)
             "article_link": Optional[str],
             "hashtags": Optional[list],
             "tags": Optional[list],
             "no_summary": bool,
-            "batch_mode": bool,
-            "max_delay": float,
             "browser_data_dir": str,
             "task_id": Optional[str],
-            "auth_token": Optional[str],
         }
 
     Returns:
-        Dict with status and metadata:
-        {
-            "status": "success" | "error",
-            "platform": str,
-            "content": str,
-            "result": Any,
-            "error": Optional[str],
-        }
+        ``{"status": "composed" | "error", "platform", "content", "result"|"error"}``
 
     Raises:
-        ValueError: If platform is not supported or content is empty
-        Exception: If post fails after all retries
+        ValueError: If platform or content is invalid
     """
     if not options:
         raise ValueError("Options dictionary is required")
@@ -176,146 +158,41 @@ async def post(content: str, options: dict[str, Any] | None = None) -> dict[str,
     if not content or not content.strip():
         raise ValueError("Content cannot be empty")
 
-    # Extract parameters
     platform_name = options.get("platform")
     browser_data_dir = options.get("browser_data_dir", "./runtime/browser_profiles")
     task_id = options.get("task_id")
 
-    # Normalize content first
     normalized_content = await normalize_content(content, options)
     options["normalized_content"] = normalized_content
 
     try:
-        # Get platform handler
         handler = get_handler(platform_name, browser_data_dir, task_id)
-
-        # Validate auth
-        if not await handler.validate_auth():
-            raise ValueError(f"Authentication failed for platform {platform_name}")
-
-        # Perform post with retry logic
-        result = await handler.with_retry(handler.post, normalized_content, options)
-
+        result = await handler.compose(normalized_content, options)
         logger.info(
-            f"Successfully posted to {platform_name}: {normalized_content[:50]}..."
+            f"Composed for {platform_name}: {normalized_content[:50]}..."
         )
-
         return {
-            "status": "success",
+            "status": "composed",
             "platform": platform_name,
             "content": normalized_content,
             "result": result,
         }
-
     except ValueError as e:
-        logger.error(f"Validation error posting to {platform_name}: {str(e)}")
+        logger.error(f"Validation error composing for {platform_name}: {e}")
         return {
             "status": "error",
             "platform": platform_name,
             "content": normalized_content,
             "error": str(e),
         }
-
     except Exception as e:
-        logger.error(f"Failed to post to {platform_name}: {str(e)}")
+        logger.error(f"Failed to compose for {platform_name}: {e}")
         return {
             "status": "error",
             "platform": platform_name,
             "content": normalized_content,
             "error": str(e),
         }
-
-
-async def post_to_linkedin(
-    content: str, options: dict[str, Any] | None = None
-) -> dict[str, Any]:
-    """Convenience function for posting to LinkedIn.
-
-    Args:
-        content: Content to post
-        options: {
-            "browser_data_dir": str,
-            "task_id": Optional[str],
-            "auth_token": Optional[str],
-        }
-
-    Returns:
-        Post result dictionary
-    """
-    options = options or {}
-    options["platform"] = "linkedin"
-    return await post(content, options)
-
-
-async def post_to_x(
-    content: str, options: dict[str, Any] | None = None
-) -> dict[str, Any]:
-    """Convenience function for posting to X (Twitter).
-
-    Args:
-        content: Content to post
-        options: {
-            "browser_data_dir": str,
-            "task_id": Optional[str],
-            "auth_token": Optional[str],
-            "batch_mode": bool,
-            "max_delay": float,
-        }
-
-    Returns:
-        Post result dictionary
-    """
-    options = options or {}
-    options["platform"] = "x"
-    return await post(content, options)
-
-
-async def batch_post(
-    contents: list[str], options: dict[str, Any] | None = None
-) -> list[dict[str, Any]]:
-    """Post multiple content pieces to the same platform.
-
-    Args:
-        contents: List of content strings
-        options: {
-            "platform": str,
-            "browser_data_dir": str,
-            "task_id": Optional[str],
-            "auth_token": Optional[str],
-        }
-
-    Returns:
-        List of post result dictionaries
-    """
-    options = options or {}
-    platform = options.get("platform")
-
-    if not platform:
-        raise ValueError("Platform must be specified for batch posting")
-
-    handler = get_handler(
-        platform, options.get("browser_data_dir"), options.get("task_id")
-    )
-
-    # Validate auth once
-    if not await handler.validate_auth():
-        raise ValueError(f"Authentication failed for platform {platform}")
-
-    # Use the platform's batch_post method if available
-    if hasattr(handler, "batch_post"):
-        return await handler.batch_post(contents, options)
-
-    # Otherwise, post sequentially with delays
-    results = []
-    for i, content in enumerate(contents):
-        result = await handler.post(content, options)
-        results.append(result)
-
-        # Add delay between posts
-        if i < len(contents) - 1:
-            await asyncio.sleep(random.uniform(5, 10))
-
-    return results
 
 
 def register_handler(platform_name: str, handler_class: type[PlatformHandler]) -> None:
@@ -352,9 +229,9 @@ PLATFORM_CONSTRAINTS: dict[str, dict[str, Any]] = {
         },
         "authentication": {
             "type": "OAuth 2.0",
-            "token_storage": "Environment variable or encrypted vault",
+            "storage": "persistent browser profile",
             "requires_refresh": True,
-            "required_fields": ["auth_token"],
+            "required_fields": ["profile"],
         },
         "formatting": {
             "fields_required": ["title", "summary", "tags"],
@@ -381,9 +258,9 @@ PLATFORM_CONSTRAINTS: dict[str, dict[str, Any]] = {
         },
         "authentication": {
             "type": "OAuth 2.0",
-            "token_storage": "Environment variable or encrypted vault",
+            "storage": "persistent browser profile",
             "requires_refresh": True,
-            "required_fields": ["auth_token"],
+            "required_fields": ["profile"],
         },
         "formatting": {
             "fields_required": ["content"],
@@ -405,9 +282,9 @@ PLATFORM_CONSTRAINTS: dict[str, dict[str, Any]] = {
         },
         "authentication": {
             "type": "OAuth 2.0",
-            "token_storage": "Environment variable or encrypted vault",
+            "storage": "persistent browser profile",
             "requires_refresh": True,
-            "required_fields": ["auth_token"],
+            "required_fields": ["profile"],
         },
         "formatting": {
             "fields_required": ["content"],

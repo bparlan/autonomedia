@@ -6,17 +6,19 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from .routers import health, ideas, posting
+from autonomedia import __version__
+
+from .routers import health, ideas, preview
 
 app = FastAPI(
     title="Autonomedia API",
     description="Main API for Autonomedia services",
-    version="0.1.0",
+    version=__version__,
 )
 
 app.include_router(health.router, prefix="/api")
 app.include_router(ideas.router, prefix="/api")
-app.include_router(posting.router, prefix="/api")
+app.include_router(preview.router, prefix="/api")
 app.mount("/static", StaticFiles(directory="frontend/static"), name="static")
 
 

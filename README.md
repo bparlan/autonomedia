@@ -166,7 +166,7 @@ Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`
 - `GET /api/ideas/{id}/posts` — recorded publish attempts (empty until a
   publish recorder exists).
 - `POST /api/ideas/{id}/approve` — approve a platform (body: `{"platform": "..."}`).
-- `POST /api/post/{id}` — dry-run rewrite preview for one idea; it does not publish.
+- `POST /api/ideas/{id}/preview` — dry-run rewrite preview for one idea; it does not compose or publish.
 - `GET /api/health` — process health plus the running version.
 
 ### Tests

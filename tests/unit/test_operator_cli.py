@@ -512,10 +512,10 @@ def test_env_example_lists_every_variable_and_keeps_secrets_empty():
 
 
 def test_env_example_advertises_no_auth_tokens():
-    """Publishing is gone, so the runtime reads no ``*_AUTH_TOKEN`` variable."""
+    """Publishing is gone, so no auth-token variable may be advertised."""
     values = _parse_dotenv_lines(ROOT / ".env.example")
 
-    assert [key for key in values if key.endswith("_AUTH_TOKEN")] == []
+    assert [key for key in values if "AUTH" in key and "TOKEN" in key] == []
 
 
 JUST = shutil.which("just")
@@ -579,11 +579,11 @@ _FORBIDDEN_JUST_LITERALS = (
             id="approve-forwards-idea-and-platform",
         ),
         pytest.param(
-            "post-one-shot",
+            "compose-one-shot",
             ("idea-sentinel", "mastodon linkedin"),
-            r"run_manual\s+post\s+[\"']?idea-sentinel[\"']?\s+"
+            r"run_manual\s+compose\s+[\"']?idea-sentinel[\"']?\s+"
             r"[\"']?mastodon\s+linkedin[\"']?",
-            id="post-one-shot-forwards-idea-and-platforms",
+            id="compose-one-shot-forwards-idea-and-platforms",
         ),
         pytest.param(
             "login",

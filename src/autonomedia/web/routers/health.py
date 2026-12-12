@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, HTTPException
 
+from autonomedia import __version__
 from autonomedia.checks.healthcheck import get_health_status
 from autonomedia.core.status import HEALTHY, UNHEALTHY
 
@@ -17,7 +18,7 @@ async def health_check() -> dict[str, str]:
         )
 
         if all_healthy:
-            return status_data
+            return {**status_data, "version": __version__}
         else:
             # Filter out non-critical unhealthiness if any (e.g., tests skipped)
             unhealthy_components = {
@@ -26,7 +27,7 @@ async def health_check() -> dict[str, str]:
             if unhealthy_components:
                 raise HTTPException(status_code=503, detail=unhealthy_components)
             else:
-                return status_data  # All critical components are healthy
+                return {**status_data, "version": __version__}
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")

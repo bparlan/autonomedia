@@ -1,5 +1,11 @@
 """Compose-only scheduler loop.
 
+Each pass picks approved ideas that have at least one verified platform and
+types the draft into that platform's composer. Nothing is submitted: there is
+no publish code path. Idea status and ``post_history`` are deliberately left
+untouched, because composing publishes nothing.
+"""
+
 import asyncio
 import json
 import logging
@@ -7,6 +13,7 @@ from typing import Any
 
 from autonomedia.core.config import load_settings, settings
 from autonomedia.core.database import async_get_ready_ideas as get_ready_ideas
+from autonomedia.core.database import get_pool
 from autonomedia.core.logging import configure_logging
 from autonomedia.core.platform.base import ProfileMissing
 from autonomedia.platforms.linkedin.task_handler import (
@@ -97,6 +104,11 @@ async def process_idea(idea: dict[str, Any]) -> None:
             )
         await asyncio.sleep(1)  # Small delay between platforms
 
+    if composed:
+        logger.info(
+            f"Idea {idea_id} composed on {composed} platform(s); "
+            "no post_history row written and status left unchanged"
+        )
 
 
 def main() -> None:

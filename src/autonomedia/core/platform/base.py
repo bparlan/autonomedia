@@ -5,9 +5,8 @@ import logging
 import random
 import re
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Any
-
-from autonomedia.browser.provider import BrowserProvider
 
 logger = logging.getLogger("platform_base")
 
@@ -123,6 +122,11 @@ class PlatformHandler(ABC):
         """
         pass
 
+    def _profile_has_state(self) -> bool:
+        """True when the persistent profile dir exists and holds any file."""
+        profile = Path(self.browser_data_dir)
+        return profile.is_dir() and any(profile.iterdir())
+
     def ensure_profile(self) -> Path:
         """Return the profile dir, raising if the operator never logged in."""
         profile = Path(self.browser_data_dir)
@@ -138,7 +142,12 @@ class PlatformHandler(ABC):
         Deliberately offline: no browser launch, no HTTP request, no cookie
         decryption. Used only to decide whether composing is possible.
         """
-        pass
+        has_state = self._profile_has_state()
+        if not has_state:
+            self.log_event(
+                f"no profile state in {self.browser_data_dir}", level="warning"
+            )
+        return has_state
 
     async def type_like_human(self, locator: Any, text: str) -> None:
         """Type text at human speed: per-key jitter and word-boundary pauses."""
@@ -170,7 +179,7 @@ class PlatformHandler(ABC):
         delay = random.uniform(min_delay, max_delay)
         await asyncio.sleep(delay)
 
-    async def normalize_content(self, content: str) -> str:
+    def normalize_content(self, content: str) -> str:
         """Normalize content before posting.
 
         Args:
@@ -188,8 +197,6 @@ class PlatformHandler(ABC):
         content = content.replace("\\", "")
 
         # Remove excessive whitespace
-        import re
-
         content = re.sub(r"\s+", " ", content).strip()
 
         return content
@@ -201,32 +208,6 @@ class PlatformHandler(ABC):
             Platform name in lowercase
         """
         return self.__class__.__name__.replace("Handler", "").lower()
-
-    async def _create_browser_session(self) -> Any:
-        """Create a browser session using BrowserProvider.
-        viewports = [
-            {"width": 1920, "height": 1080},
-            {"width": 1366, "height": 768},
-            {"width": 1536, "height": 864},
-        ]
-        # Randomly select a viewport
-        selected_viewport = random.choice(viewports)
-
-            Returns:
-                Browser context
-
-            Raises:
-                Exception: If browser session creation fails
-        """
-        try:
-            self.log_event("Starting browser session")
-            async with BrowserProvider(
-                self.browser_data_dir, task_id=self.task_id
-            ) as context:
-                return context
-        except Exception as e:
-            self.log_event(f"Failed to create browser session: {str(e)}", level="error")
-            raise
 
     async def _validate_session_health(
         self, page: Any, login_indicators: list | None = None

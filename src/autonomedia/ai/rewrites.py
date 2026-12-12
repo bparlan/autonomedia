@@ -1,8 +1,7 @@
 """Deterministic platform-specific rewriting.
 
-The Gemini path was removed: the only provider import did not exist, so every
-post with ``GEMINI_API_KEY`` set logged a missing-module warning. Posting now
-always uses the deterministic template below.
+The former LLM provider path was removed in INC-18. Rewrites are always the
+deterministic template below, so composition is offline and reproducible.
 """
 
 

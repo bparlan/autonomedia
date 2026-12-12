@@ -72,7 +72,7 @@ function formatPreview(result, outputPre) {
         const section = document.createElement('div');
         section.style.marginTop = '0.75rem';
         const title = document.createElement('strong');
-        title.textContent = `${platform} (${entry.status})`;
+        title.textContent = platform;
         const body = document.createElement('div');
         body.textContent = entry.rewrite || entry.error || '';
         body.style.whiteSpace = 'pre-wrap';
@@ -101,7 +101,7 @@ async function triggerPost() {
     outputPre.textContent = `Previewing rewrites for ${ideaId} (dry-run)...`;
     
     try {
-        const response = await fetch(`/api/post/${ideaId}`, {
+        const response = await fetch(`/api/ideas/${ideaId}/preview`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ platforms: platforms })

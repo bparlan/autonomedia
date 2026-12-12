@@ -1,7 +1,7 @@
 """Use-case: create idea, then preview its rewrites (dry-run).
 
 The cross-feature journey: form -> POST /api/ideas -> idea_id auto-fill ->
-POST /api/post/{id} -> per-platform rewrite preview. A break in any link
+POST /api/ideas/{id}/preview -> per-platform rewrite preview. A break in any link
 (JS wiring, API shape, DB round-trip, rewrite generation) fails here.
 """
 
@@ -44,7 +44,7 @@ def test_create_idea_then_preview_rewrites(
         re.compile(r"^.+$")
     )
 
-    with page.expect_response("**/api/post/**") as post_response_info:
+    with page.expect_response("**/api/ideas/*/preview") as post_response_info:
         preview_region.get_by_role(
             "button", name="Preview Rewrites (Dry Run) button"
         ).click()
@@ -53,4 +53,4 @@ def test_create_idea_then_preview_rewrites(
     preview_output = page.get_by_role("log", name="Preview Output")
     expect(preview_output).to_contain_text("Dry-run preview for idea")
     expect(preview_output).to_contain_text("nothing posted online")
-    expect(preview_output).to_contain_text("mastodon (pending_rewrite)")
+    expect(preview_output).to_contain_text("mastodon")

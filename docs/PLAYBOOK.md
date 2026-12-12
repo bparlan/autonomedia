@@ -1,16 +1,33 @@
 # AUTONOMEDIA — PLAYBOOK.md
 
-# OPERATOR QUICKSTART — FIRST POST
+# CURRENT CONTRACT
 
-Configuration lives in `.env` at the repo root. Copy the example once, then
-fill in the tokens you use:
+- The runtime **composes** drafts; it never submits them.
+- `PlatformHandler.compose(content, options)` opens the platform composer, types
+  the draft at human speed, and returns `{"status": "composed"}`. Handlers do
+  not implement `post()`, and nowhere under `src/autonomedia/platforms/` is a
+  publish control clicked.
+- Composing writes no `post_history` row and leaves the idea status unchanged.
+  `record_post` is retained as the future publish recorder and has no caller in
+  the compose path.
+- Login state lives only in the persistent browser profile created by
+  `just login <platform>`. The runtime reads no API token and logs no cookie.
+- `autonomedia.__version__` is the only version in the tree; `pyproject.toml`,
+  `/api/health`, and the `docs/CHANGELOG.md` heading all derive from it.
+
+# OPERATOR QUICKSTART — FIRST COMPOSE
+
+The runtime composes drafts; it never submits them. A human presses the
+platform's publish control.
+
+Configuration lives in `.env` at the repo root. Copy the example once:
 
 ```bash
 uv sync
 cp .env.example .env
 ```
 
-Run the first post end to end:
+Run the first compose end to end:
 
 ```bash
 # 1. Create the database (default runtime/autonomedia.db)
@@ -26,23 +43,27 @@ just approve <idea-id> mastodon
 #    runtime/browser_profiles/<platform>
 just login mastodon
 
-# 5. Post the approved idea once, or let the scheduler pick it up
-just post-one-shot <idea-id> mastodon
+# 5. Type the approved draft into the composer once, or let the scheduler
+#    pick the idea up. Nothing is submitted; the window stays open for review.
+just compose-one-shot <idea-id> mastodon
 just run-scheduler
 
 # Inspect the dashboard
 just serve   # http://localhost:8000
 ```
 
-Profile and token resolution (same for `just login`, `just post-one-shot`, and
-the scheduler):
+Profile resolution (same for `just login`, `just compose-one-shot`, and the
+scheduler):
 
 | Setting | Default | Override |
 |---|---|---|
 | Database | `runtime/autonomedia.db` | `AUTONOMEDIA_DB_PATH` |
 | Profile root | `runtime/browser_profiles` | `BROWSER_DATA_DIR` |
 | Platform profile | `<root>/<platform>` | `<PLATFORM>_BROWSER_DATA_DIR` |
-| Platform token | none | `<PLATFORM>_AUTH_TOKEN` |
+| Platform URL | platform default | `MASTODON_URL`, `LINKEDIN_URL`, `X_URL` |
+
+There are no API tokens. Session state lives only inside the persistent browser
+profile; the runtime never reads or logs cookies.
 
 # DEVELOPMENT RULES
 
@@ -193,16 +214,41 @@ React build and no server-side template engine.
 -   **Solution:** Always write tests before/after changes, focusing on `Idea` lifecycle.
 
 
-# FAILURE MODE: SILENT STUB EXECUTION (IDEA POSTING)
-**Symptom:** Async workers complete with log entries but no real-world effect occurs (e.g., posts not published).
+# FAILURE MODE: COMPOSE INTERRUPT
 
-**Cause:** Implementation stubbed the dispatch logic—updating internal state (database) instead of external actions (API calls).
+**Symptom:** The scheduler logs a `ProfileMissing` or a Playwright timeout for
+one platform while another platform of the same idea composes fine.
+
+**Cause:** The operator never ran `just login <platform>` for that profile, or
+the platform re-rendered its composer mid-typing and the compose selector went
+stale.
 
 **Detection:**
-- Audit logs show status changes but no corresponding platform API logs.
-- E2E tests involving real publishing fail while unit tests pass.
+- `handler.log_event` carries `ProfileMissing: no browser profile at <dir>`.
+- The idea still shows the same status and `get_post_history` stays empty.
 
-**Mitigation:** Require every async queue processor to have a `dispatch_to_platform()` or similar function call before any `status = 'posted'` update.
+**Mitigation:** Run `just login <platform>` and compose again. Composition is
+idempotent by nature: nothing was submitted, so retrying cannot double-post.
+Never "fix" this by auto-creating a profile or by adding a submit step.
+
+---
+
+# FAILURE MODE: ACCIDENTAL PUBLISH PATH
+
+**Symptom:** A handler submits content without the operator pressing publish.
+
+**Cause:** A submit selector, a `.click(` on a publish control, or a `post()`
+method reintroduced into `src/autonomedia/platforms/`, or a scheduler branch
+that records a `post_history` row after composing.
+
+**Detection:**
+- `rg '\.click\(' src/autonomedia/platforms` returns a hit.
+- `rg 'def post\(' src/autonomedia` returns a handler method.
+- `get_post_history(idea_id)` is non-empty after a compose run.
+
+**Mitigation:** Handlers implement `compose(content, options)` only. Composing
+leaves idea status unchanged and writes no history row. Publishing is a human
+decision made in the browser the runtime opened.
 
 ---
 

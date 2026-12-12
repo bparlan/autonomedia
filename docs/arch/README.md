@@ -15,7 +15,7 @@ graph TD
     CLI["Async CLI & Scheduler<br/>(run_manual.py)"]
     Platforms["Social Media Platforms<br/>(Mastodon, LinkedIn, X)"]
 
-    Dashboard -->|REST API POST /api/post| API
+    Dashboard -->|REST API POST /api/ideas/{id}/preview| API
     API -->|Async DB Façade| DB
     API -->|Content Rewrite| AI
     API -->|Browser Automation| PlatformLayer
@@ -26,7 +26,7 @@ graph TD
 ```
 
 ## Modular System Design
-1. **API & Web Layer**: `src/autonomedia/web` serves the static HTML/JS dashboard and exposes `/api/post/{idea_id}` endpoint.
+1. **API & Web Layer**: `src/autonomedia/web` serves the static HTML/JS dashboard and exposes `/api/ideas/{idea_id}/preview` endpoint.
 2. **Database & Storage**: Thread-safe async SQLite façade layer in `src/autonomedia/core/database.py`.
 3. **Platform Abstraction**: Modular drivers for LinkedIn, Mastodon, and X with unified `post()` execution in `src/autonomedia/platforms`.
 4. **AI Adaptation**: Content rewrites tailored per platform limits via `src/autonomedia/ai`.

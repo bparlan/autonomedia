@@ -1,3 +1,33 @@
+## [0.10.0] - 2026-12-12
+
+Redesign round: the runtime is now compose-only. There is no code path that
+submits content to any platform.
+
+### Added
+- `PlatformHandler.compose()`: opens the platform composer, types the draft at
+  human speed (45–140 ms per key, 150–600 ms at word boundaries), and stops.
+- `ProfileMissing`: composing refuses to launch a browser when the persistent
+  profile directory is absent or empty.
+- `autonomedia.__version__` is the single source of truth; `pyproject.toml`
+  resolves it dynamically and `/api/health` reports it.
+
+### Changed
+- `validate_auth()` reports local profile evidence only: no browser launch, no
+  network probe, no cookie decryption.
+- Scheduler and manual runner call `compose`; they no longer write
+  `post_history` rows or change idea status.
+
+### Removed
+- Publish paths: platform `post()`/`batch_post()`, submit clicks, post-submit
+  verification and retry-on-submit loops.
+- Token authentication: `*_AUTH_TOKEN` settings, handler constructor params,
+  and `.env.example` token keys.
+- Dead modules: `ai/rewriting/`, `ai/analysis.py`, `ai/planner.py`,
+  `agents/posting_secretary/`, `core/security.py`, `core/db/`,
+  `core/posting_routine.py`, `apps/worker/`.
+- Unused dependencies: `apscheduler`, `pandas`, `psycopg[binary]`, `redis`,
+  `sqlalchemy`.
+
 ## [0.9.0] - 2026-12-11
 
 ### Added

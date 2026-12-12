@@ -1,4 +1,4 @@
-"""Posting router for triggering manual or automated one-shot posting via API."""
+"""Preview router: deterministic per-platform rewrites, no publishing."""
 
 import json
 import logging
@@ -9,22 +9,22 @@ from pydantic import BaseModel
 
 from autonomedia.ai.rewrites import rewrite_for_platform
 from autonomedia.core.database import async_get_idea
-from autonomedia.core.status import FAILED, PENDING_REWRITE
+from autonomedia.core.status import FAILED
 
-logger = logging.getLogger("api_posting")
+logger = logging.getLogger("api_preview")
 
-router = APIRouter(prefix="/post", tags=["posting"])
+router = APIRouter(prefix="/ideas", tags=["preview"])
 
 
-class PostRequest(BaseModel):
+class PreviewRequest(BaseModel):
     platforms: list[str] | None = None
 
 
-@router.post("/{idea_id}")
-async def trigger_post(
-    idea_id: str, payload: PostRequest | None = None
+@router.post("/{idea_id}/preview")
+async def preview_rewrites(
+    idea_id: str, payload: PreviewRequest | None = None
 ) -> dict[str, Any]:
-    """Trigger posting of a specific idea to specified or all target platforms."""
+    """Return per-platform rewrite previews for one idea; never publishes."""
     idea = await async_get_idea(idea_id)
     if not idea:
         raise HTTPException(
@@ -53,15 +53,15 @@ async def trigger_post(
     results = {}
     for platform in target_platforms:
         platform = platform.lower()
-        logger.info(f"API generating rewrite for idea {idea_id} to {platform}")
+        logger.info("API generating rewrite for idea %s to %s", idea_id, platform)
         try:
             # 1. Generate rewrite for platform (preview only — no post executed)
             rewritten = rewrite_for_platform(base_content, platform, reference_link)
-            results[platform] = {"status": PENDING_REWRITE, "rewrite": rewritten}
+            results[platform] = {"rewrite": rewritten}
 
         except Exception as e:
             err_msg = str(e)
-            logger.exception(f"Error rewriting idea {idea_id} for {platform}: {e}")
+            logger.exception("Error rewriting idea %s for %s: %s", idea_id, platform, e)
             results[platform] = {"status": FAILED, "error": err_msg}
 
     return {

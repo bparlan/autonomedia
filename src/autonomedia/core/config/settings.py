@@ -44,8 +44,6 @@ class Settings:
             return Path(override)
         return self.browser_data_dir / platform
 
-    def auth_token(self, platform: str) -> str | None:
-        return os.getenv(f"{platform.upper()}_AUTH_TOKEN")
 
     # Legacy uppercase names kept for platform handlers written against them.
     @property
@@ -63,18 +61,6 @@ class Settings:
     @property
     def X_URL(self) -> str:
         return self.platform_url("x")
-
-    @property
-    def MASTODON_AUTH_TOKEN(self) -> str | None:
-        return self.auth_token("mastodon")
-
-    @property
-    def LINKEDIN_AUTH_TOKEN(self) -> str | None:
-        return self.auth_token("linkedin")
-
-    @property
-    def X_AUTH_TOKEN(self) -> str | None:
-        return self.auth_token("x")
 
 
 settings = Settings()

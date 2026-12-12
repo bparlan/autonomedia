@@ -8,10 +8,9 @@ help:
 	@echo "  just init-db     # Initialize database tables"
 	@echo "  just create-idea TOPIC CONTENT "PLATFORMS"    # Create a new idea"
 	@echo "  just approve ID PLATFORM    # Approve an idea for a platform"
-	@echo "  just post-one-shot ID "PLATFORMS"    # Post idea once to platforms"
+	@echo "  just compose-one-shot ID "PLATFORMS"    # Type the draft into the composer, once"
 	@echo "  just login PLATFORM    # One-time login into the persistent profile"
 	@echo "  just run-scheduler   # Start the background scheduler (runs forever)"
-	@echo "  just test-one-shot  # Run integration tests"
 	@echo "  just serve          # Start the web server and dashboard"
 	@echo "  just test-e2e     # Run Playwright use-case E2E suite (self-contained)"
 	@echo "  just mutate       # Mutation-test cross-module behavior (see [tool.mutmut])"
@@ -25,17 +24,16 @@ create-idea topic content platforms="mastodon":
 approve id platform:
 	@uv run python -m autonomedia.run_manual approve "{{id}}" "{{platform}}"
 
-post-one-shot id platforms:
-	@uv run python -m autonomedia.run_manual post "{{id}}" {{platforms}}
+compose-one-shot id platforms:
+	@uv run python -m autonomedia.run_manual compose "{{id}}" {{platforms}}
+
+alias post-one-shot := compose-one-shot
 
 login platform:
 	@uv run autonomedia-ideas login {{platform}}
 
 run-scheduler:
 	@uv run autonomedia-scheduler
-
-test-one-shot:
-	@uv run pytest src/autonomedia/tests/test_one_shot.py -v
 
 serve:
 	@uv run autonomedia-serve

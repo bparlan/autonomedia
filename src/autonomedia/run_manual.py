@@ -1,4 +1,4 @@
-"""Manual one-shot posting for a topic."""
+"""Manual one-shot compose for a single idea."""
 
 import argparse
 import asyncio
@@ -11,9 +11,9 @@ from autonomedia.core.database import (
     async_approve_idea,
     async_get_idea,
     async_init_db,
-    async_record_post,
 )
 from autonomedia.core.logging import configure_logging
+from autonomedia.core.platform.base import ProfileMissing
 from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
 from autonomedia.platforms.mastodon.task_handler import MastodonHandler
 from autonomedia.platforms.x.task_handler import XHandler
@@ -21,8 +21,8 @@ from autonomedia.platforms.x.task_handler import XHandler
 logger = logging.getLogger("autonomedia.manual")
 
 
-async def run_one_shot(idea_id: str, platforms: list[str]) -> None:
-    """One-shot posting for the idea on each platform."""
+async def compose_one_shot(idea_id: str, platforms: list[str]) -> None:
+    """Type the idea's draft into each platform composer; never submit."""
     idea = await async_get_idea(idea_id)
     if not idea:
         logger.error(f"Idea {idea_id} not found")
@@ -31,56 +31,39 @@ async def run_one_shot(idea_id: str, platforms: list[str]) -> None:
     base_content = idea["base_content"]
     reference_link = idea.get("link_url")
 
-    # Generate rewrites
-    rewrites = {}
-    for platform in platforms:
-        rewrites[platform] = rewrite_for_platform(
-            base_content, platform, reference_link
-        )
+    handler_map: dict[
+        str, type[LinkedInHandler] | type[MastodonHandler] | type[XHandler]
+    ] = {
+        "linkedin": LinkedInHandler,
+        "mastodon": MastodonHandler,
+        "x": XHandler,
+    }
 
-    # For each platform, post using its handler
+    composed = 0
     for platform in platforms:
-        logger.info(f"Posting idea {idea_id} to {platform}")
+        handler_class = handler_map.get(platform)
+        if not handler_class:
+            logger.error(f"No handler for platform {platform}")
+            continue
+        text = rewrite_for_platform(base_content, platform, reference_link)
         try:
-            # Use platform handler
-            handler_map: dict[
-                str, type[LinkedInHandler] | type[MastodonHandler] | type[XHandler]
-            ] = {
-                "linkedin": LinkedInHandler,
-                "mastodon": MastodonHandler,
-                "x": XHandler,
-            }
-            handler_class = handler_map.get(platform)
-            if not handler_class:
-                logger.error(f"No handler for platform {platform}")
-                await async_record_post(
-                    idea_id, platform, False, error=f"No handler for {platform}"
-                )
-                continue
-
             handler = handler_class(
-                str(settings.profile_dir(platform)),
-                task_id=idea_id,
-                auth_token=settings.auth_token(platform),
+                str(settings.profile_dir(platform)), task_id=idea_id
             )
-            res = await handler.post(rewrites[platform], options={"platform": platform})
-            success = res.get("success", False)
-            url = res.get("url")
-
-            if success:
-                await async_record_post(idea_id, platform, True, url=url)
-                logger.info(f"Success posting to {platform}: {url or 'no url'}")
-            else:
-                err_msg = res.get("error", "Unknown posting failure")
-                await async_record_post(idea_id, platform, False, error=err_msg)
-                logger.error(f"Failed posting to {platform}: {err_msg}")
-
+            logger.info(f"Composing idea {idea_id} on {platform}")
+            await handler.compose(text, options={"platform": platform})
+            composed += 1
+            logger.info(f"Composed idea {idea_id} on {platform}; not submitted")
+        except ProfileMissing as e:
+            logger.warning(f"Skipped {platform}: {e}")
         except Exception as e:
-            logger.exception(f"Error posting idea {idea_id} to {platform}: {e}")
-            try:
-                await async_record_post(idea_id, platform, False, error=str(e))
-            except Exception:
-                pass
+            logger.exception(f"Failed to compose idea {idea_id} on {platform}: {e}")
+
+    if composed:
+        logger.info(
+            f"Idea {idea_id} composed on {composed} platform(s); "
+            "no post_history row written and status left unchanged"
+        )
 
 
 async def main(args: argparse.Namespace) -> None:
@@ -114,13 +97,13 @@ async def main(args: argparse.Namespace) -> None:
         logger.info(f"Created idea {idea_id}")
         return
 
-    await run_one_shot(args.idea_id, args.platforms)
+    await compose_one_shot(args.idea_id, args.platforms)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="autonomedia.run_manual",
-        description="Approve ideas and post them once, bypassing the scheduler.",
+        description="Approve ideas and compose them once, bypassing the scheduler.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -140,10 +123,12 @@ def build_parser() -> argparse.ArgumentParser:
     create_p.add_argument("content", nargs="?", default="")
     create_p.add_argument("platforms", nargs="*", default=[])
 
-    for name in ("post-one-shot", "post"):
-        post_p = subparsers.add_parser(name, help="Post an idea once")
-        post_p.add_argument("idea_id")
-        post_p.add_argument("platforms", nargs="*", default=[])
+    for name in ("compose", "compose-one-shot", "post", "post-one-shot"):
+        compose_p = subparsers.add_parser(
+            name, help="Type the idea's draft into each composer; never submits"
+        )
+        compose_p.add_argument("idea_id")
+        compose_p.add_argument("platforms", nargs="*", default=[])
 
     return parser
 
