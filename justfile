@@ -9,7 +9,8 @@ help:
 	@echo "  just create-idea TOPIC CONTENT "PLATFORMS"    # Create a new idea"
 	@echo "  just approve ID PLATFORM    # Approve an idea for a platform"
 	@echo "  just compose-one-shot ID "PLATFORMS"    # Type the draft into the composer, once"
-	@echo "  just login PLATFORM    # One-time login into the persistent profile"
+	@echo "  just connect PLATFORM    # Open the platform so the operator can sign in"
+	@echo "  just revoke PLATFORM     # Delete the profile and its session.json"
 	@echo "  just run-scheduler   # Start the background scheduler (runs forever)"
 	@echo "  just serve          # Start the web server and dashboard"
 	@echo "  just test-e2e     # Run Playwright use-case E2E suite (self-contained)"
@@ -29,8 +30,11 @@ compose-one-shot id platforms:
 
 alias post-one-shot := compose-one-shot
 
-login platform:
-	@uv run autonomedia-ideas login {{platform}}
+connect platform:
+	@uv run autonomedia-ideas connect {{platform}}
+
+revoke platform:
+	@uv run autonomedia-ideas revoke {{platform}}
 
 run-scheduler:
 	@uv run autonomedia-scheduler

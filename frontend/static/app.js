@@ -1,22 +1,65 @@
 // frontend/static/app.js
 
+function indicator(name, status) {
+    const row = document.createElement('div');
+    row.className = 'indicator';
+    const dot = document.createElement('span');
+    dot.className = `dot ${status}`;
+    const text = document.createElement('span');
+    text.textContent = `${name}: ${status}`;
+    row.append(dot, text);
+    return row;
+}
+
 async function updateHealth() {
     const grid = document.getElementById('health-grid');
+    const versionLine = document.getElementById('rail-version');
     try {
         const response = await fetch('/api/health');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
-        
-        // Data format: { "database": "healthy", "runtime": "healthy", ... }
+        // Shape: {version, increment, db, runtime, tests, src}
+        versionLine.textContent = `version ${data.version} · ${data.increment}`;
         grid.innerHTML = '';
-        for (const [component, status] of Object.entries(data)) {
-            const badge = document.createElement('div');
-            badge.className = `status-badge ${status === 'healthy' ? 'healthy' : 'unhealthy'}`;
-            badge.textContent = `${component}: ${status}`;
-            grid.appendChild(badge);
+        for (const section of ['db', 'runtime', 'tests', 'src']) {
+            grid.appendChild(indicator(section, data[section] || 'unknown'));
         }
     } catch (err) {
-        grid.innerHTML = `<div class="status-badge unhealthy">Error: ${err.message}</div>`;
+        grid.innerHTML = '';
+        grid.appendChild(indicator('health', 'unknown'));
+        versionLine.textContent = `version unknown · ${err.message}`;
+    }
+}
+
+async function loadConnections() {
+    const roster = document.getElementById('connection-roster');
+    try {
+        const response = await fetch('/api/connections');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const rows = await response.json();
+        roster.innerHTML = '';
+        if (!rows.length) {
+            const empty = document.createElement('div');
+            empty.className = 'connection';
+            empty.textContent = 'No platforms yet';
+            roster.appendChild(empty);
+            return;
+        }
+        for (const row of rows) {
+            const entry = document.createElement('div');
+            entry.className = 'connection';
+            const dot = document.createElement('span');
+            dot.className = `dot ${row.status}`;
+            dot.setAttribute('aria-label', row.status);
+            const text = document.createElement('span');
+            text.textContent = `${row.platform}: ${row.status}`;
+            text.title = row.last_check ? `last verified ${row.last_check}` : 'never verified';
+            entry.append(dot, text);
+            roster.appendChild(entry);
+        }
+    } catch (err) {
+        roster.innerHTML = '';
+        roster.appendChild(indicator('connections', 'unknown'));
     }
 }
 
@@ -52,6 +95,7 @@ async function createIdea() {
         document.getElementById('idea-id-input').value = result.idea_id;
         updateHealth();
         loadIdeas();
+        loadContents();
     } catch (err) {
         createOutputPre.textContent = `Error: ${err.message}`;
     } finally {
@@ -119,7 +163,7 @@ async function triggerPost() {
 }
 
 // Sidebar navigation: swap views without a page reload.
-const VIEW_NAMES = ['ideas', 'platforms', 'scheduler'];
+const VIEW_NAMES = ['ideas', 'contents', 'platforms', 'scheduler'];
 
 function switchView(viewName) {
     for (const name of VIEW_NAMES) {
@@ -237,15 +281,117 @@ async function loadIdeas() {
     }
 }
 
+async function loadContents() {
+    const tbody = document.getElementById('contents-tbody');
+    tbody.innerHTML = '';
+    try {
+        const response = await fetch('/api/contents');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const rows = await response.json();
+        if (!rows.length) {
+            const row = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = 5;
+            cell.textContent = 'No drafts yet. The scheduler renders one per verified platform.';
+            row.appendChild(cell);
+            tbody.appendChild(row);
+            return;
+        }
+        const newest = {};
+        for (const draft of rows) {
+            newest[`${draft.idea_id}|${draft.platform}`] = draft;
+        }
+        for (const draft of rows) {
+            const key = `${draft.idea_id}|${draft.platform}`;
+            const row = document.createElement('tr');
+            const ideaCell = document.createElement('td');
+            ideaCell.textContent = draft.idea_id;
+            const platformCell = document.createElement('td');
+            platformCell.textContent = draft.platform;
+            const specCell = document.createElement('td');
+            specCell.textContent = draft.spec_id;
+            const providerCell = document.createElement('td');
+            providerCell.textContent = `${draft.provider}/${draft.model}`;
+            const bodyCell = document.createElement('td');
+            const body = document.createElement('div');
+            body.className = 'draft-body';
+            body.textContent = draft.body;
+            bodyCell.appendChild(body);
+            if (newest[key] && newest[key].id === draft.id) {
+                const editBtn = document.createElement('button');
+                editBtn.type = 'button';
+                editBtn.textContent = 'Edit';
+                editBtn.setAttribute('aria-label', `Edit draft for ${draft.idea_id} on ${draft.platform}`);
+                editBtn.addEventListener('click', () => toggleDraftEditor(bodyCell, draft));
+                bodyCell.appendChild(editBtn);
+            } else {
+                const stale = document.createElement('div');
+                stale.className = 'muted';
+                stale.textContent = 'superseded';
+                bodyCell.appendChild(stale);
+            }
+            row.append(ideaCell, platformCell, specCell, providerCell, bodyCell);
+            tbody.appendChild(row);
+        }
+    } catch (err) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 5;
+        cell.textContent = `Error: ${err.message}`;
+        row.appendChild(cell);
+        tbody.appendChild(row);
+    }
+}
+
+function toggleDraftEditor(cell, draft) {
+    const existing = cell.querySelector('.draft-editor');
+    if (existing) {
+        existing.remove();
+        return;
+    }
+    const textarea = document.createElement('textarea');
+    textarea.className = 'draft-editor';
+    textarea.value = draft.body;
+    textarea.setAttribute('aria-label', `Draft body for ${draft.idea_id} on ${draft.platform}`);
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.textContent = 'Save as new spec';
+    save.addEventListener('click', async () => {
+        save.disabled = true;
+        try {
+            const response = await fetch(
+                `/api/contents/${encodeURIComponent(draft.idea_id)}/${encodeURIComponent(draft.platform)}`,
+                {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ body: textarea.value }),
+                },
+            );
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+            await loadContents();
+        } catch (err) {
+            save.disabled = false;
+            alert(`Save failed: ${err.message}`);
+        }
+    });
+    cell.append(textarea, save);
+}
+
 // Initial update
 updateHealth();
-// Refresh health every 30 seconds
-setInterval(updateHealth, 30000);
+loadConnections();
 loadIdeas();
+// Refresh health and connections every 30 seconds
+setInterval(() => {
+    updateHealth();
+    loadConnections();
+}, 30000);
 
 document.getElementById('trigger-btn').addEventListener('click', triggerPost);
 document.getElementById('create-btn').addEventListener('click', createIdea);
 document.getElementById('refresh-ideas-btn').addEventListener('click', loadIdeas);
+document.getElementById('refresh-contents-btn').addEventListener('click', loadContents);
 document.querySelectorAll('.nav-item').forEach((button) => {
     button.addEventListener('click', () => switchView(button.dataset.view));
 });

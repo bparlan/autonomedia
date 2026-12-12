@@ -1,3 +1,46 @@
+## [0.11.0] - 2026-12-12
+
+Session plane, contents matrix, deterministic drafts and an operator rail.
+Everything below is local: no new network call, no new service.
+
+### Added
+- `connections` table (`platform` PK, `profile_path`, `status`, `last_check`)
+  replaces `platform_health`; `<profile>/session.json` stores
+  `{platform, handle, verified_at, fingerprint, last_check}` with no secret.
+- `connection_status()`: `green` (< 24 h and handle present) / `expired` /
+  `uninitialized` / `unknown`, derived from the file and profile dir only.
+- `autonomedia connect <platform>` waits for the operator to sign in and writes
+  `session.json`; `autonomedia revoke <platform>` confirms, deletes the profile
+  and returns the platform to `uninitialized`. One persistent context per
+  profile with a deterministic fingerprint; no per-launch UA/viewport
+  randomization.
+- `contents` table: one draft per (idea, platform, spec id). An operator edit
+  appends a new spec row instead of overwriting history.
+- Deterministic renderer (`content/render.py`) with `provider='template'`,
+  `model='v1'`; `post_history.content_id` links attempts to drafts.
+- API: `GET /api/connections`, `GET /api/contents`, `PUT /api/contents/{idea}/{platform}`.
+- Dashboard rail: 240 px, `--radius: 0` everywhere, version line, connection
+  roster with status dots, `db`/`runtime`/`tests`/`src` indicators, Contents view.
+- `scripts/checks/scope_gate.py`: git-native allowlist gate used by
+  `just graph-scope-check` (renames and untracked files included).
+
+### Changed
+- `/api/health` now returns `{version, increment, db, runtime, tests, src}`;
+  a failing section degrades to `unknown` and never returns 500.
+- Scheduler composes only verified platforms with a green connection and records
+  the attempt in `post_history`; idea status is still never changed.
+- `run_manual.compose_one_shot` delegates to `scheduler.compose_platform`, so
+  there is exactly one compose implementation.
+- `post_history` is append-only: the `UNIQUE(idea_id, platform)` constraint is
+  dropped and existing rows are preserved.
+
+### Removed
+- `platform_health` table and its helpers, `platforms.is_paused`, the 30 s
+  health badge grid, and the duplicate `api/` package (archived under
+  `_archive/legacy/`).
+- `ai/rewrites.deterministic_rewrite` call in the manual compose path: drafts
+  come from the contents matrix, not from a second rewrite pipeline.
+
 ## [0.10.0] - 2026-12-12
 
 Redesign round: the runtime is now compose-only. There is no code path that

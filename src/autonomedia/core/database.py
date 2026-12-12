@@ -15,13 +15,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from autonomedia.core.config import settings
+from autonomedia.browser.session import connection_status
+from autonomedia.core.config import PLATFORMS, settings
 from autonomedia.core.status import (
     FAILED,
     PENDING_REWRITE,
     POSTED,
     PUBLISHED,
     READY_TO_POST,
+    UNINITIALIZED,
 )
 
 __all__ = [
@@ -29,13 +31,17 @@ __all__ = [
     "close_connection",
     "approve_idea",
     "async_approve_idea",
+    "async_get_contents",
     "async_get_idea",
     "async_get_ideas_by_status",
     "async_get_post_history",
     "async_get_ready_ideas",
     "async_init_db",
+    "async_list_connections",
+    "async_list_contents",
     "async_mark_posted",
     "async_record_post",
+    "async_save_content",
     "async_set_verification",
     "async_store_idea",
     "async_update_idea_status",
@@ -43,6 +49,11 @@ __all__ = [
     "get_ideas_by_status",
     "get_post_history",
     "get_pool",
+    "list_connections",
+    "list_contents",
+    "latest_content",
+    "save_content",
+    "upsert_connection",
     "get_ready_ideas",
     "init_db",
     "mark_posted",
@@ -80,6 +91,7 @@ CREATE TABLE IF NOT EXISTS {table} (
     published_url TEXT,
     execution_duration REAL,
     last_posted_at TIMESTAMP,
+    content_id TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );"""
 
@@ -114,19 +126,23 @@ CREATE TABLE IF NOT EXISTS ideas (
 
 __POST_HISTORY_DDL__
 
-CREATE TABLE IF NOT EXISTS platform_health (
-    platform_name TEXT PRIMARY KEY,
-    status TEXT NOT NULL DEFAULT 'healthy',
-    last_check TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    failure_count INTEGER DEFAULT 0
+CREATE TABLE IF NOT EXISTS connections (
+    platform TEXT PRIMARY KEY,
+    profile_path TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'uninitialized',
+    last_check TEXT
 );
 
-CREATE TABLE IF NOT EXISTS platforms (
-    name TEXT PRIMARY KEY,
-    display_name TEXT NOT NULL DEFAULT '',
-    is_paused INTEGER NOT NULL DEFAULT 0,
-    last_checked TIMESTAMP,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE IF NOT EXISTS contents (
+    id TEXT PRIMARY KEY,
+    idea_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    spec_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(idea_id, platform, spec_id)
 );
 
 CREATE TABLE IF NOT EXISTS posting_logs (
@@ -381,6 +397,7 @@ def record_post(
     success: bool,
     error: str | None = None,
     url: str | None = None,
+    content_id: str | None = None,
 ) -> int:
     """Record exactly one posting attempt and update the retry state.
 
@@ -398,9 +415,10 @@ def record_post(
         conn.execute(
             """
             INSERT INTO post_history (
-                idea_id, platform, status, error_log, published_url, last_posted_at
+                idea_id, platform, status, error_log, published_url,
+                last_posted_at, content_id
             )
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 idea_id,
@@ -409,6 +427,7 @@ def record_post(
                 error,
                 url,
                 now if success else None,
+                content_id,
             ),
         )
         row = conn.execute(
@@ -474,6 +493,176 @@ def get_post_history(idea_id: str) -> list[dict[str, Any]]:
         return [dict(row) for row in rows]
 
 
+# --- Connections: the session-plane roster ----------------------------------
+# ``status`` is a cache of the last derived value; the authoritative status is
+# derived from ``<profile>/session.json`` by ``browser.session`` on every read.
+def upsert_connection(
+    platform: str,
+    profile_path: str,
+    status: str = "uninitialized",
+    last_check: str | None = None,
+) -> None:
+    """Create or update one platform's connection record."""
+    with _db_lock:
+        conn = get_pool()
+        conn.execute(
+            """
+            INSERT INTO connections (platform, profile_path, status, last_check)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(platform) DO UPDATE SET
+                profile_path = excluded.profile_path,
+                status = excluded.status,
+                last_check = excluded.last_check
+            """,
+            (platform, profile_path, status, last_check),
+        )
+        conn.commit()
+
+
+def get_connection(platform: str) -> dict[str, Any] | None:
+    """Return one platform's connection record, or ``None``."""
+    with _db_lock:
+        row = get_pool().execute(
+            "SELECT platform, profile_path, status, last_check "
+            "FROM connections WHERE platform = ?",
+            (platform,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def list_connections() -> list[dict[str, Any]]:
+    """Return every connection record ordered by platform."""
+    with _db_lock:
+        rows = get_pool().execute(
+            "SELECT platform, profile_path, status, last_check "
+            "FROM connections ORDER BY platform"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def delete_connection(platform: str) -> None:
+    """Forget one platform's connection record."""
+    with _db_lock:
+        conn = get_pool()
+        conn.execute("DELETE FROM connections WHERE platform = ?", (platform,))
+        conn.commit()
+
+
+# --- Contents: one draft per idea, platform and spec ------------------------
+def _spec_number(spec_id: str) -> int:
+    """Return the integer part of a ``v<N>`` spec id (0 when unparsable)."""
+    digits = spec_id[1:] if spec_id.startswith("v") else spec_id
+    return int(digits) if digits.isdigit() else 0
+
+
+def save_content(
+    idea_id: str,
+    platform: str,
+    body: str,
+    spec_id: str | None = None,
+    provider: str = "template",
+    model: str = "v1",
+) -> dict[str, Any]:
+    """Append one draft row and return it.
+
+    Rows are never mutated: an edit passes no ``spec_id`` and gets the next
+    ``v<N>`` for that idea and platform, so every draft stays traceable.
+    """
+    with _db_lock:
+        conn = get_pool()
+        if spec_id is None:
+            numbers = [
+                _spec_number(row["spec_id"])
+                for row in conn.execute(
+                    "SELECT spec_id FROM contents WHERE idea_id = ? AND platform = ?",
+                    (idea_id, platform),
+                ).fetchall()
+            ]
+            spec_id = f"v{max(numbers, default=0) + 1}"
+        content_id = str(uuid.uuid4())
+        conn.execute(
+            """
+            INSERT INTO contents (
+                id, idea_id, platform, spec_id, provider, model, body
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (content_id, idea_id, platform, spec_id, provider, model, body),
+        )
+        conn.commit()
+        return {
+            "id": content_id,
+            "idea_id": idea_id,
+            "platform": platform,
+            "spec_id": spec_id,
+            "provider": provider,
+            "model": model,
+            "body": body,
+        }
+
+
+def get_contents(idea_id: str) -> list[dict[str, Any]]:
+    """Return every draft for an idea, oldest spec first."""
+    with _db_lock:
+        rows = get_pool().execute(
+            """
+            SELECT id, idea_id, platform, spec_id, provider, model, body, created_at
+            FROM contents WHERE idea_id = ?
+            """,
+            (idea_id,),
+        ).fetchall()
+        return sorted(
+            (dict(row) for row in rows),
+            key=lambda row: (row["platform"], _spec_number(row["spec_id"])),
+        )
+
+
+def list_contents() -> list[dict[str, Any]]:
+    """Return every draft, newest spec last, for the Contents page."""
+    with _db_lock:
+        rows = get_pool().execute(
+            """
+            SELECT id, idea_id, platform, spec_id, provider, model, body, created_at
+            FROM contents
+            """
+        ).fetchall()
+    return sorted(
+        (dict(row) for row in rows),
+        key=lambda row: (row["idea_id"], row["platform"], _spec_number(row["spec_id"])),
+    )
+
+
+def latest_content(idea_id: str, platform: str) -> dict[str, Any] | None:
+    """Return the newest draft for one idea and platform."""
+    with _db_lock:
+        rows = get_pool().execute(
+            """
+            SELECT id, idea_id, platform, spec_id, provider, model, body, created_at
+            FROM contents WHERE idea_id = ? AND platform = ?
+            """,
+            (idea_id, platform),
+        ).fetchall()
+        if not rows:
+            return None
+        return max(
+            (dict(row) for row in rows),
+            key=lambda row: _spec_number(row["spec_id"]),
+        )
+
+
+def get_content(content_id: str) -> dict[str, Any] | None:
+    """Return one draft row, or ``None``."""
+    with _db_lock:
+        row = get_pool().execute(
+            """
+            SELECT id, idea_id, platform, spec_id, provider, model, body, created_at
+            FROM contents WHERE id = ?
+            """,
+            (content_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
 # --- Async façade wrapper ---------------------------------------------------
 # Callers that `await` these (scheduler.py, tests) get a coroutine; callers
 # that do not (run_manual.py) can call the sync originals above directly.
@@ -497,6 +686,10 @@ async_mark_posted = _to_async(mark_posted)
 async_get_ideas_by_status = _to_async(get_ideas_by_status)
 async_get_post_history = _to_async(get_post_history)
 async_init_db = _to_async(init_db)
+async_list_connections = _to_async(list_connections)
+async_list_contents = _to_async(list_contents)
+async_get_contents = _to_async(get_contents)
+async_save_content = _to_async(save_content)
 
 
 def _rebuild_post_history_without_unique(conn: sqlite3.Connection) -> None:
@@ -547,6 +740,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "post_history": [
             "execution_duration REAL",
             "last_posted_at TIMESTAMP",
+            "content_id TEXT",
         ],
     }
     for table, cols in columns.items():
@@ -555,3 +749,48 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             col_name = col_def.split()[0]
             if col_name not in existing:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_def}")
+    _migrate_legacy_platform_tables(conn)
+
+
+def _migrate_legacy_platform_tables(conn: sqlite3.Connection) -> None:
+    """Fold ``platform_health`` into ``connections`` and drop the legacy tables.
+
+    ``platforms`` and ``platform_health`` were replaced by ``connections``
+    (M18S2); existing health rows become uninitialized connections so the
+    roster is not silently empty after upgrading.
+    """
+    tables = {
+        row[0]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    if "platform_health" in tables:
+        rows = conn.execute(
+            "SELECT platform_name, last_check FROM platform_health"
+        ).fetchall()
+        for platform_name, last_check in rows:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO connections (
+                    platform, profile_path, status, last_check
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    platform_name,
+                    str(settings.profile_dir(platform_name)),
+                    UNINITIALIZED,
+                    last_check,
+                ),
+            )
+        conn.execute("DROP TABLE platform_health")
+    if "platforms" in tables:
+        conn.execute("DROP TABLE platforms")
+    for platform in PLATFORMS:
+        profile_dir = settings.profile_dir(platform)
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO connections (platform, profile_path, status)
+            VALUES (?, ?, ?)
+            """,
+            (platform, str(profile_dir), connection_status(profile_dir)),
+        )

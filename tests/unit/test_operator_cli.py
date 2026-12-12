@@ -7,14 +7,16 @@ and no reliance on the developer's shell environment or ``.env``.
 """
 
 import importlib
-import json
 import re
 import shutil
 import subprocess
 import tomllib
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+
+from autonomedia.core.status import GREEN, UNINITIALIZED
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -131,48 +133,103 @@ def test_load_settings_reads_dotenv_once_per_process(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# CLI: parser, dispatch, and the browser login flow
+# CLI: parser, dispatch, and the connect/revoke flows
 # ---------------------------------------------------------------------------
 
+connect_module = importlib.import_module("autonomedia.browser.connect")
+session_module = importlib.import_module("autonomedia.browser.session")
 
-def test_login_parser_accepts_known_platform():
-    args = cli_main.parse_args(["login", "x"])
 
-    assert (args.command, args.platform) == ("login", "x")
+@pytest.fixture
+def cli_db(tmp_path, monkeypatch):
+    """Point the CLI's database at a throwaway file."""
+    database = importlib.import_module("autonomedia.core.database")
+    database.close_connection()
+    monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(tmp_path / "cli.db"))
+    database.init_db()
+    try:
+        yield database
+    finally:
+        database.close_connection()
+
+
+def test_connect_parser_accepts_platform_and_handle():
+    args = cli_main.parse_args(["connect", "x", "--handle", "@operator"])
+
+    assert (args.command, args.platform, args.handle) == (
+        "connect",
+        "x",
+        "@operator",
+    )
 
 
 @pytest.mark.parametrize("platform", ["myspace", "mastodon.social"])
-def test_login_parser_rejects_unknown_platform(platform):
+def test_connect_parser_rejects_unknown_platform(platform):
     with pytest.raises(SystemExit) as excinfo:
-        cli_main.parse_args(["login", platform])
+        cli_main.parse_args(["connect", platform])
 
     assert excinfo.value.code == 2
 
 
-def test_main_exits_with_usage_error_for_unknown_login_platform(monkeypatch):
+def test_main_exits_with_usage_error_for_unknown_connect_platform(monkeypatch):
     monkeypatch.setattr(cli_main, "load_settings", lambda: settings_module.settings)
     monkeypatch.setattr(cli_main, "configure_logging", lambda *args, **kwargs: None)
 
     with pytest.raises(SystemExit) as excinfo:
-        cli_main.main(["login", "myspace"])
+        cli_main.main(["connect", "myspace"])
 
     assert excinfo.value.code == 2
 
 
-def test_main_dispatches_login_to_async_login_platform(monkeypatch):
+def test_main_dispatches_connect_to_the_session_flow(monkeypatch):
     dispatched = []
 
-    async def fake_login_platform(platform):
-        dispatched.append(platform)
-        return Path("unused")
+    async def fake_connect(platform, *, handle=None):
+        dispatched.append((platform, handle))
+        return {
+            "platform": platform,
+            "status": "green",
+            "handle": handle,
+            "verified_at": "t",
+        }
 
-    monkeypatch.setattr(cli_main, "login_platform", fake_login_platform)
+    monkeypatch.setattr(cli_main, "connect", fake_connect)
     monkeypatch.setattr(cli_main, "load_settings", lambda: settings_module.settings)
     monkeypatch.setattr(cli_main, "configure_logging", lambda *args, **kwargs: None)
 
-    cli_main.main(["login", "mastodon"])
+    cli_main.main(["connect", "mastodon", "--handle", "@operator"])
 
-    assert dispatched == ["mastodon"]
+    assert dispatched == [("mastodon", "@operator")]
+
+
+@pytest.mark.parametrize(
+    ("argv", "answer", "revoked"),
+    [
+        (["revoke", "x"], "n", False),
+        (["revoke", "x"], "y", True),
+        (["revoke", "x", "--yes"], None, True),
+    ],
+    ids=["declined", "confirmed", "flag"],
+)
+def test_main_revoke_requires_confirmation(monkeypatch, argv, answer, revoked):
+    calls = []
+
+    def fake_revoke(platform):
+        calls.append(platform)
+        return {"platform": platform, "status": "uninitialized"}
+
+    def fake_input(prompt):
+        assert answer is not None, "the --yes flag must not prompt"
+        return answer
+
+    monkeypatch.setattr(cli_main, "revoke", fake_revoke)
+    monkeypatch.setattr("builtins.input", fake_input)
+    monkeypatch.setattr(cli_main, "load_settings", lambda: settings_module.settings)
+    monkeypatch.setattr(cli_main, "configure_logging", lambda *args, **kwargs: None)
+
+    cli_main.main(argv)
+
+    assert calls == (["x"] if revoked else [])
 
 
 class _FakePage:
@@ -187,11 +244,16 @@ class _FakePage:
 
 class _FakeProviderContext:
     def __init__(
-        self, events: list[str], page: _FakePage, pages: list[_FakePage]
+        self,
+        events: list[str],
+        page: _FakePage,
+        pages: list[_FakePage],
+        cookies: tuple[dict[str, str], ...] = (),
     ) -> None:
         self.events = events
         self.page = page
         self._pages = pages
+        self._cookies = list(cookies)
         self.new_page_calls = 0
 
     @property
@@ -201,6 +263,9 @@ class _FakeProviderContext:
     async def new_page(self) -> _FakePage:
         self.new_page_calls += 1
         return self.page
+
+    async def cookies(self) -> list[dict[str, str]]:
+        return self._cookies
 
     async def __aenter__(self) -> "_FakeProviderContext":
         self.events.append("enter")
@@ -215,18 +280,28 @@ class _FakeProviderContext:
 @pytest.mark.parametrize(
     "has_existing_page", [True, False], ids=["existing-page", "new-page"]
 )
-async def test_login_platform_creates_profile_and_drives_browser(
-    platform, has_existing_page, monkeypatch, tmp_path, clean_settings_env
+async def test_connect_records_green_session_and_connection(
+    platform,
+    has_existing_page,
+    monkeypatch,
+    tmp_path,
+    clean_settings_env,
+    cli_db,
 ):
     root = tmp_path / "profiles"
     monkeypatch.setenv("BROWSER_DATA_DIR", str(root))
     settings = settings_module.Settings()
-    monkeypatch.setattr(cli_main, "settings", settings)
+    now = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
     events: list[str] = []
     page = _FakePage(events)
     context = _FakeProviderContext(
-        events, page, [page] if has_existing_page else []
+        events,
+        page,
+        [page] if has_existing_page else [],
+        cookies=(
+            {"name": connect_module.SESSION_COOKIES[platform][0], "value": "live"},
+        ),
     )
     factory_calls: list[tuple[str, str]] = []
 
@@ -236,25 +311,109 @@ async def test_login_platform_creates_profile_and_drives_browser(
         factory_calls.append((user_data_dir, task_id))
         return context
 
-    waits: list[str] = []
-
-    def wait(message):
-        events.append("wait")
-        waits.append(message)
-
-    returned = await cli_main.login_platform(
-        platform, provider_factory=provider_factory, wait=wait
+    record = await connect_module.connect(
+        platform,
+        handle="@operator",
+        provider_factory=provider_factory,
+        wait_seconds=5,
+        poll_seconds=0,
+        now=now,
     )
 
     profile_dir = root / platform
-    assert returned == profile_dir
-    assert profile_dir.is_dir()
-    assert factory_calls == [(str(profile_dir), f"login-{platform}")]
+    assert record["status"] == GREEN
+    assert record["handle"] == "@operator"
+    assert record["verified_at"] == now.isoformat()
+    assert factory_calls == [(str(profile_dir), f"connect-{platform}")]
     assert page.goto_calls == [settings.platform_url(platform)]
     assert context.new_page_calls == (0 if has_existing_page else 1)
-    assert len(waits) == 1
-    assert isinstance(waits[0], str) and waits[0]
-    assert events.index("wait") < events.index("exit")
+
+    # The on-disk session, the live derivation and the stored row agree.
+    assert session_module.read_session(profile_dir)["handle"] == "@operator"
+    assert connect_module.connection_status(profile_dir, now=now) == GREEN
+    stored = cli_db.get_connection(platform)
+    assert stored["status"] == GREEN
+    assert stored["last_check"] == now.isoformat()
+
+
+@pytest.mark.parametrize("platform", _PLATFORMS)
+async def test_connect_without_the_session_cookie_times_out_and_leaves_no_session(
+    platform, monkeypatch, tmp_path, clean_settings_env, cli_db
+):
+    root = tmp_path / "profiles"
+    monkeypatch.setenv("BROWSER_DATA_DIR", str(root))
+    context = _FakeProviderContext([], _FakePage([]), [])
+
+    with pytest.raises(connect_module.ConnectTimeoutError):
+        await connect_module.connect(
+            platform,
+            handle="@operator",
+            provider_factory=lambda *args, **kwargs: context,
+            wait_seconds=0,
+            poll_seconds=0,
+            now=datetime(2026, 1, 2, tzinfo=UTC),
+        )
+
+    assert session_module.read_session(root / platform) is None
+    record = cli_db.get_connection(platform)
+    assert record["status"] == UNINITIALIZED
+    assert record["last_check"] is None
+
+
+@pytest.mark.parametrize(
+    ("cookies", "expected"),
+    [
+        ([{"name": "_mastodon_session", "value": "live"}], True),
+        ([{"name": "mastodon_session", "value": "live"}], True),
+        ([{"name": "_mastodon_session", "value": ""}], False),
+        ([{"name": "auth_token", "value": "live"}], False),
+        ([], False),
+    ],
+    ids=["cookie", "legacy-cookie", "empty-value", "other-platform", "none"],
+)
+async def test_session_present_requires_a_live_platform_cookie(cookies, expected):
+    context = _FakeProviderContext([], _FakePage([]), [], cookies=tuple(cookies))
+
+    assert await connect_module.session_present(context, "mastodon") is expected
+
+
+async def test_connect_rejects_a_blank_handle_before_opening_a_browser(
+    monkeypatch, tmp_path, clean_settings_env
+):
+    root = tmp_path / "profiles"
+    monkeypatch.setenv("BROWSER_DATA_DIR", str(root))
+    factory_calls = []
+
+    def provider_factory(*args, **kwargs):
+        factory_calls.append((args, kwargs))
+        raise AssertionError("no browser for a blank handle")
+
+    with pytest.raises(ValueError):
+        await connect_module.connect(
+            "mastodon", handle="   ", provider_factory=provider_factory
+        )
+
+    assert factory_calls == []
+
+
+def test_revoke_wipes_the_profile_and_resets_the_connection(
+    monkeypatch, tmp_path, clean_settings_env, cli_db
+):
+    root = tmp_path / "profiles"
+    monkeypatch.setenv("BROWSER_DATA_DIR", str(root))
+    profile_dir = root / "x"
+    profile_dir.mkdir(parents=True)
+    (profile_dir / "profile-debris").write_text("local profile state")
+    session_module.write_session(profile_dir, "@operator")
+    assert connect_module.connection_status(profile_dir) == GREEN
+    cli_db.upsert_connection("x", str(profile_dir), status=GREEN, last_check="t")
+
+    record = connect_module.revoke("x")
+
+    assert record["status"] == UNINITIALIZED
+    assert not profile_dir.exists()
+    assert cli_db.get_connection("x")["status"] == UNINITIALIZED
+    assert connect_module.connection_status(profile_dir) == UNINITIALIZED
 
 
 # ---------------------------------------------------------------------------
@@ -313,18 +472,21 @@ def test_db_path_falls_back_to_the_settings_default(clean_settings_env):
 
 
 # ---------------------------------------------------------------------------
-# Scheduler / manual runner consume settings, not raw env defaults
+# Manual runner CLI: one-shot compose delegates to the scheduler
 # ---------------------------------------------------------------------------
 
 
-async def test_scheduler_builds_handler_profile_from_settings(
-    monkeypatch, tmp_path, clean_settings_env
+async def test_run_manual_composes_with_the_settings_profile(
+    monkeypatch, tmp_path, clean_settings_env, run_db
 ):
+    run_manual = importlib.import_module("autonomedia.run_manual")
     scheduler = importlib.import_module("autonomedia.scheduler")
     root = tmp_path / "profiles"
     monkeypatch.setenv("BROWSER_DATA_DIR", str(root))
     settings = settings_module.Settings()
-    monkeypatch.setattr(scheduler, "settings", settings, raising=False)
+    monkeypatch.setattr(scheduler, "settings", settings)
+    idea_id = run_db.store_idea("topic", "Base content.", ["linkedin"])
+    session_module.write_session(settings.profile_dir("linkedin"), "@operator")
 
     captured = {}
 
@@ -337,66 +499,14 @@ async def test_scheduler_builds_handler_profile_from_settings(
             captured["text"] = text
             return {"status": "composed"}
 
-    monkeypatch.setattr(scheduler, "HANDLERS", {"mastodon": FakeHandler})
-    monkeypatch.setattr(scheduler, "_is_platform_paused", lambda platform: False)
+    monkeypatch.setitem(scheduler.HANDLERS, "linkedin", FakeHandler)
 
-    async def noop(*args, **kwargs):
-        return None
-
-    monkeypatch.setattr(scheduler.asyncio, "sleep", noop)
-
-    idea = {
-        "id": "idea-1",
-        "platforms": ["mastodon"],
-        "verification_status": json.dumps({"mastodon": {"verified": True}}),
-        "base_content": "hello",
-    }
-
-    await scheduler.process_idea(idea)
-
-    assert Path(captured["browser_data_dir"]) == settings.profile_dir("mastodon")
-    assert captured["task_id"] == "idea-1"
-    assert captured["text"] == "hello"
-
-
-async def test_run_manual_composes_with_the_settings_profile(
-    monkeypatch, tmp_path, clean_settings_env
-):
-    run_manual = importlib.import_module("autonomedia.run_manual")
-    root = tmp_path / "profiles"
-    monkeypatch.setenv("BROWSER_DATA_DIR", str(root))
-    settings = settings_module.Settings()
-    monkeypatch.setattr(run_manual, "settings", settings, raising=False)
-
-    captured = {}
-
-    class FakeHandler:
-        def __init__(self, browser_data_dir, *, task_id=None):
-            captured["browser_data_dir"] = browser_data_dir
-            captured["task_id"] = task_id
-
-        async def compose(self, text, options=None):
-            captured["text"] = text
-            return {"status": "composed"}
-
-    for handler_name in ("LinkedInHandler", "MastodonHandler", "XHandler"):
-        monkeypatch.setattr(run_manual, handler_name, FakeHandler)
-    monkeypatch.setattr(
-        run_manual,
-        "rewrite_for_platform",
-        lambda content, platform, link: f"rewritten:{platform}",
-    )
-
-    async def fake_get_idea(idea_id):
-        return {"base_content": "base", "link_url": "https://ref.test"}
-
-    monkeypatch.setattr(run_manual, "async_get_idea", fake_get_idea)
-
-    await run_manual.compose_one_shot("idea-1", ["linkedin"])
+    await run_manual.compose_one_shot(idea_id, ["linkedin"])
 
     assert Path(captured["browser_data_dir"]) == settings.profile_dir("linkedin")
-    assert captured["task_id"] == "idea-1"
-    assert captured["text"] == "rewritten:linkedin"
+    assert captured["task_id"] == idea_id
+    assert captured["text"] == "Base content."
+    assert [row["status"] for row in run_db.get_post_history(idea_id)] == ["posted"]
 
 
 @pytest.fixture
@@ -410,43 +520,6 @@ def run_db(tmp_path, monkeypatch):
         yield database
     finally:
         database.close_connection()
-
-
-async def test_compose_one_shot_leaves_the_database_untouched(
-    run_db, monkeypatch
-):
-    """The manual compose path types drafts and writes nothing."""
-    run_manual = importlib.import_module("autonomedia.run_manual")
-    idea_id = run_db.store_idea("topic", "Base content.", ["mastodon", "linkedin"])
-    for platform in ("mastodon", "linkedin"):
-        run_db.set_verification(idea_id, platform, True)
-    before = run_db.get_idea(idea_id)
-    composed: list[tuple[str, str]] = []
-
-    class FakeHandler:
-        def __init__(self, browser_data_dir, *, task_id=None):
-            self.task_id = task_id
-
-        async def compose(self, text, options=None):
-            composed.append((options["platform"], text))
-            return {"status": "composed"}
-
-    for handler_name in ("LinkedInHandler", "MastodonHandler", "XHandler"):
-        monkeypatch.setattr(run_manual, handler_name, FakeHandler)
-    monkeypatch.setattr(
-        run_manual,
-        "rewrite_for_platform",
-        lambda content, platform, link: f"{platform}:{content}",
-    )
-
-    await run_manual.compose_one_shot(idea_id, ["mastodon", "linkedin"])
-
-    assert composed == [
-        ("mastodon", "mastodon:Base content."),
-        ("linkedin", "linkedin:Base content."),
-    ]
-    assert run_db.get_idea(idea_id) == before
-    assert run_db.get_post_history(idea_id) == []
 
 
 # ---------------------------------------------------------------------------
@@ -586,11 +659,11 @@ _FORBIDDEN_JUST_LITERALS = (
             id="compose-one-shot-forwards-idea-and-platforms",
         ),
         pytest.param(
-            "login",
+            "connect",
             ("x",),
-            r"(autonomedia(?:\.cli(?:\.main)?)?|autonomedia-ideas)\s+login\s+"
+            r"(autonomedia(?:\.cli(?:\.main)?)?|autonomedia-ideas)\s+connect\s+"
             r"[\"']?x[\"']?",
-            id="login-forwards-platform",
+            id="connect-forwards-platform",
         ),
     ],
 )

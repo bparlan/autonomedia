@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from autonomedia import __version__
 
-from .routers import health, ideas, preview
+from .routers import connections, contents, health, ideas, preview
 
 app = FastAPI(
     title="Autonomedia API",
@@ -19,6 +19,8 @@ app = FastAPI(
 app.include_router(health.router, prefix="/api")
 app.include_router(ideas.router, prefix="/api")
 app.include_router(preview.router, prefix="/api")
+app.include_router(connections.router, prefix="/api")
+app.include_router(contents.router, prefix="/api")
 app.mount("/static", StaticFiles(directory="frontend/static"), name="static")
 
 

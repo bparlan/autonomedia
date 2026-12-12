@@ -7,13 +7,19 @@
   the draft at human speed, and returns `{"status": "composed"}`. Handlers do
   not implement `post()`, and nowhere under `src/autonomedia/platforms/` is a
   publish control clicked.
-- Composing writes no `post_history` row and leaves the idea status unchanged.
-  `record_post` is retained as the future publish recorder and has no caller in
-  the compose path.
+- Composing records an attempt in `post_history` (`success` or `failed` plus the
+  draft's `content_id`) and leaves the idea status unchanged. Nothing is
+  submitted and no publish control is clicked.
 - Login state lives only in the persistent browser profile created by
-  `just login <platform>`. The runtime reads no API token and logs no cookie.
+  `just connect <platform>` and in its `session.json`. The runtime reads no API
+  token, logs no cookie, and never types into a credential field.
 - `autonomedia.__version__` is the only version in the tree; `pyproject.toml`,
   `/api/health`, and the `docs/CHANGELOG.md` heading all derive from it.
+- Connection health is derived, never probed: `connection_status()` reads
+  `session.json` and the profile dir (`green` < 24 h with a handle, `expired`,
+  `uninitialized`, `unknown`). No browser is launched on a read path.
+- Drafts live in `contents`, one row per (idea, platform, spec id). An operator
+  edit appends a new spec row; earlier rows are never mutated.
 
 # OPERATOR QUICKSTART — FIRST COMPOSE
 
@@ -39,9 +45,10 @@ just create-idea "Boring automation wins" "Boring automation wins because it is 
 # 3. Approve the idea for one platform (copy the idea id printed above)
 just approve <idea-id> mastodon
 
-# 4. Log in once; a headed browser opens and stores the session in
-#    runtime/browser_profiles/<platform>
-just login mastodon
+# 4. Connect once; a headed browser opens so you can sign in yourself. On
+#    success it writes runtime/browser_profiles/<platform>/session.json and the
+#    rail dot turns green. `just revoke <platform>` wipes it again.
+just connect mastodon
 
 # 5. Type the approved draft into the composer once, or let the scheduler
 #    pick the idea up. Nothing is submitted; the window stays open for review.
@@ -52,7 +59,16 @@ just run-scheduler
 just serve   # http://localhost:8000
 ```
 
-Profile resolution (same for `just login`, `just compose-one-shot`, and the
+The dashboard is a fixed 240 px rail plus four views. The rail shows the running
+version and ledger increment, `db`/`runtime`/`tests`/`src` indicators (values
+`ok`, `missing`, `unknown`), and every platform's connection status. The
+Contents view lists the draft matrix; editing a draft stores a new spec row.
+
+Health JSON (`GET /api/health`) is
+`{version, increment, db, runtime, tests, src}`. A failing section reports
+`unknown`; the endpoint never returns 500.
+
+Profile resolution (same for `just connect`, `just compose-one-shot`, and the
 scheduler):
 
 | Setting | Default | Override |
@@ -219,15 +235,17 @@ React build and no server-side template engine.
 **Symptom:** The scheduler logs a `ProfileMissing` or a Playwright timeout for
 one platform while another platform of the same idea composes fine.
 
-**Cause:** The operator never ran `just login <platform>` for that profile, or
+**Cause:** The operator never ran `just connect <platform>` for that profile, or
 the platform re-rendered its composer mid-typing and the compose selector went
 stale.
 
 **Detection:**
 - `handler.log_event` carries `ProfileMissing: no browser profile at <dir>`.
-- The idea still shows the same status and `get_post_history` stays empty.
+- The idea still shows the same status. A `ProfileMissing` writes no
+  `post_history` row; any other compose exception writes exactly one `failed`
+  row with the draft's `content_id`.
 
-**Mitigation:** Run `just login <platform>` and compose again. Composition is
+**Mitigation:** Run `just connect <platform>` and compose again. Composition is
 idempotent by nature: nothing was submitted, so retrying cannot double-post.
 Never "fix" this by auto-creating a profile or by adding a submit step.
 

@@ -32,6 +32,15 @@ ALL_IDEA_STATUSES = (
     FAILED,
 )
 
+# --- Connection statuses ---------------------------------------------------
+GREEN = "green"
+EXPIRED = "expired"
+
+# --- Health section statuses ----------------------------------------------
+OK = "ok"
+MISSING = "missing"
+UNKNOWN = "unknown"
+
 # --- Platform health statuses ---------------------------------------------
 HEALTHY = "healthy"
 UNHEALTHY = "unhealthy"
@@ -52,4 +61,9 @@ __all__ = [
     "UNHEALTHY",
     "HALTED",
     "UNINITIALIZED",
+    "GREEN",
+    "EXPIRED",
+    "OK",
+    "MISSING",
+    "UNKNOWN",
 ]

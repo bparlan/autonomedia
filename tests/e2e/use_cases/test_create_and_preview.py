@@ -38,7 +38,7 @@ def test_create_idea_then_preview_rewrites(
     expect(create_output).to_contain_text('"status": "pending_rewrite"')
     expect(create_output).to_contain_text('"idea_id"')
 
-    preview_region = page.get_by_role("region", name="Preview rewrites form")
+    preview_region = page.get_by_role("region", name="Preview drafts form")
     expect(preview_region).to_be_visible()
     expect(preview_region.get_by_label("Idea ID", exact=True)).to_have_value(
         re.compile(r"^.+$")
@@ -46,7 +46,7 @@ def test_create_idea_then_preview_rewrites(
 
     with page.expect_response("**/api/ideas/*/preview") as post_response_info:
         preview_region.get_by_role(
-            "button", name="Preview Rewrites (Dry Run) button"
+            "button", name="Preview Drafts (Dry Run) button"
         ).click()
     assert post_response_info.value.ok
 

@@ -1,69 +1,66 @@
-"""Health check utility for infrastructure monitoring.
+"""One health read for the rail and ``/api/health``.
 
-Provides actual system checks for database connectivity, runtime storage,
-test suite presence, and source code integrity.
+Every section is probed in-process: no browser, no network. A probe that
+raises degrades that section to ``unknown`` instead of failing the request.
 """
 
+import json
+import re
 from pathlib import Path
 
+from autonomedia import __version__
 from autonomedia.core.database import get_pool
+from autonomedia.core.status import MISSING, OK, UNKNOWN
+
+LEDGER_PATH = Path(".omp/work_ledger.json")
+_INC_PATTERN = re.compile(r"INC-(\d+)")
 
 
-def _get_status_data() -> dict[str, str]:
-    """
-    Get infrastructure health status for database, runtime, tests, and src components.
-
-    Performs live validation:
-      - database: tries executing a test query on sqlite pool
-      - runtime: checks if runtime directory exists and is writable
-      - tests: checks if tests directory exists
-      - src: checks if src directory exists
-    """
-    # 1. Database check
-    db_status = "healthy"
+def _db() -> str:
     try:
-        pool = get_pool()
-        pool.execute("SELECT 1").fetchone()
+        get_pool().execute("SELECT 1").fetchone()
+        return OK
     except Exception:
-        db_status = "unhealthy"
+        return UNKNOWN
 
-    # 2. Runtime check
-    runtime_status = "healthy"
+
+def _dir(path: str) -> str:
     try:
-        runtime_dir = Path("runtime")
-        if not runtime_dir.exists():
-            runtime_dir.mkdir(parents=True, exist_ok=True)
-        if not runtime_dir.is_dir():
-            runtime_status = "unhealthy"
+        return OK if Path(path).is_dir() else MISSING
     except Exception:
-        runtime_status = "unhealthy"
+        return UNKNOWN
 
-    # 3. Tests check
-    tests_status = "healthy"
+
+def current_increment() -> str:
+    """Highest verified increment id in the ledger, or ``unknown``."""
     try:
-        tests_dir = Path("tests")
-        if not tests_dir.exists() or not tests_dir.is_dir():
-            tests_status = "unhealthy"
+        payload = json.loads(LEDGER_PATH.read_text(encoding="utf-8"))
+        numbers = [
+            int(match.group(1))
+            for item in payload.get("increments", [])
+            if item.get("status") == "VERIFIED"
+            for match in [_INC_PATTERN.search(str(item.get("id", "")))]
+            if match
+        ]
+        return f"INC-{max(numbers):02d}" if numbers else UNKNOWN
     except Exception:
-        tests_status = "unhealthy"
+        return UNKNOWN
 
-    # 4. Source integrity check
-    src_status = "healthy"
-    try:
-        src_dir = Path("src/autonomedia")
-        if not src_dir.exists() or not src_dir.is_dir():
-            src_status = "unhealthy"
-    except Exception:
-        src_status = "unhealthy"
 
+def get_status_data() -> dict[str, str]:
+    """Status of db, runtime, tests and src as ok/missing/unknown."""
     return {
-        "database": db_status,
-        "runtime": runtime_status,
-        "tests": tests_status,
-        "src": src_status,
+        "db": _db(),
+        "runtime": _dir("runtime"),
+        "tests": _dir("tests"),
+        "src": _dir("src/autonomedia"),
     }
 
 
 async def get_health_status() -> dict[str, str]:
-    """Async wrapper for _get_status_data."""
-    return _get_status_data()
+    """Async wrapper used by the API route."""
+    payload = {"version": __version__, "increment": current_increment()}
+    return {**payload, **get_status_data()}
+
+
+__all__ = ["current_increment", "get_health_status", "get_status_data"]

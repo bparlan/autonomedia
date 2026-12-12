@@ -1,6 +1,6 @@
-"""Use-case: left menubar switches between Ideas, Platforms and Scheduler.
+"""Use-case: left menubar switches between Ideas, Contents, Platforms, Scheduler.
 
-Guards the navigation contract: three sidebar sections, Ideas active by
+Guards the navigation contract: four sidebar sections, Ideas active by
 default, view swapping without a page reload, and the mobile collapse toggle.
 """
 
@@ -20,22 +20,42 @@ def _view(page: Page, name: str):
     return page.get_by_role("region", name=name)
 
 
-def test_sidebar_exposes_three_sections_with_ideas_active(
+def test_sidebar_exposes_four_sections_with_ideas_active(
     page: Page, dashboard_base_url: str
 ) -> None:
     page.goto(f"{dashboard_base_url}/")
 
     nav = _nav(page)
     expect(nav).to_be_visible()
-    for name in ("Ideas", "Platforms", "Scheduler"):
+    for name in ("Ideas", "Contents", "Platforms", "Scheduler"):
         expect(nav.get_by_role("button", name=name, exact=True)).to_be_visible()
 
     expect(nav.get_by_role("button", name="Ideas", exact=True)).to_have_attribute(
         "aria-current", "page"
     )
     expect(_view(page, "Ideas view")).to_be_visible()
+    expect(_view(page, "Contents view")).to_be_hidden()
     expect(_view(page, "Platforms view")).to_be_hidden()
     expect(_view(page, "Scheduler view")).to_be_hidden()
+
+
+def test_contents_section_lists_append_only_drafts(
+    page: Page, dashboard_base_url: str
+) -> None:
+    page.goto(f"{dashboard_base_url}/")
+
+    _nav(page).get_by_role("button", name="Contents", exact=True).click()
+
+    contents_view = _view(page, "Contents view")
+    expect(contents_view).to_be_visible()
+    expect(_view(page, "Ideas view")).to_be_hidden()
+    expect(
+        _nav(page).get_by_role("button", name="Contents", exact=True)
+    ).to_have_attribute("aria-current", "page")
+
+    expect(contents_view).to_contain_text("One row per draft")
+    expect(contents_view).to_contain_text("Spec")
+    expect(contents_view.get_by_role("button", name="Refresh Contents")).to_be_visible()
 
 
 def test_platforms_section_lists_supported_platforms(
@@ -58,6 +78,9 @@ def test_platforms_section_lists_supported_platforms(
     expect(platforms_view).to_contain_text("3000")
     expect(platforms_view).to_contain_text("X (Twitter)")
     expect(platforms_view).to_contain_text("280")
+    expect(platforms_view).to_contain_text("session.json")
+    expect(platforms_view).to_contain_text("autonomedia connect")
+    expect(platforms_view).to_contain_text("autonomedia revoke")
 
 
 def test_scheduler_section_shows_runtime_contract(
@@ -73,7 +96,7 @@ def test_scheduler_section_shows_runtime_contract(
 
     expect(scheduler_view).to_contain_text("60 seconds")
     expect(scheduler_view).to_contain_text("168 hours")
-    expect(scheduler_view).to_contain_text("base content")
+    expect(scheduler_view).to_contain_text("deterministic draft")
 
 
 def test_sidebar_collapses_on_mobile(page: Page, dashboard_base_url: str) -> None:

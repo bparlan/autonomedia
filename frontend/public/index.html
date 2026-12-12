@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
     <title>Autonomedia Control Dashboard</title>
     <style>
         :root {
@@ -13,97 +14,51 @@
             --muted: #94a3b8;
             --accent: #38bdf8;
             --success: #22c55e;
+            --warning: #f59e0b;
             --error: #ef4444;
+            --radius: 0;
+            --rail: 240px;
         }
+        * { box-sizing: border-box; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             background-color: var(--bg);
             color: var(--fg);
             margin: 0;
-            padding: 2rem;
         }
-        .container {
-            max-width: 900px;
-            margin: 0 auto;
-        }
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 1rem;
-            margin-bottom: 2rem;
-        }
-        h1 { margin: 0; font-size: 1.5rem; color: var(--accent); }
-        .card {
-            background-color: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 1.5rem;
-            margin-bottom: 1.5rem;
-        }
-        h2 { margin-top: 0; font-size: 1.1rem; color: var(--muted); border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
-        .grid {
+        .layout {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            gap: 1rem;
+            grid-template-columns: var(--rail) minmax(0, 1fr);
+            height: 100vh;
         }
-        .status-badge {
-            padding: 0.5rem 1rem;
-            border-radius: 6px;
-            font-weight: bold;
-            text-align: center;
-            background-color: var(--border);
-            font-size: 0.9rem;
-        }
-        .healthy { background-color: rgba(34, 197, 94, 0.2); color: var(--success); border: 1px solid var(--success); }
-        .unhealthy { background-color: rgba(239, 68, 68, 0.2); color: var(--error); border: 1px solid var(--error); }
-        .form-group {
-            margin-bottom: 1rem;
-        }
-        label { display: block; margin-bottom: 0.5rem; font-size: 0.9rem; color: var(--muted); }
-        input[type="text"], textarea {
-            width: 100%;
-            padding: 0.75rem;
-            background-color: var(--bg);
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            color: var(--fg);
-            box-sizing: border-box;
-            font-family: inherit;
-        }
-        button {
-            background-color: var(--accent);
-            color: var(--bg);
-            border: none;
-            padding: 0.75rem 1.5rem;
-            border-radius: 6px;
-            font-weight: bold;
-            cursor: pointer;
-        }
-        button:hover { opacity: 0.9; }
-        pre {
-            background-color: var(--bg);
-            padding: 1rem;
-            border-radius: 6px;
-            border: 1px solid var(--border);
-            overflow-x: auto;
-            font-size: 0.85rem;
-        }
-        body { padding: 0; }
-        .layout { display: flex; min-height: 100vh; }
         .sidebar {
-            flex: 0 0 220px;
+            position: fixed;
+            inset: 0 auto 0 0;
+            width: var(--rail);
+            padding: 1.25rem 1rem;
             background-color: var(--surface);
             border-right: 1px solid var(--border);
-            padding: 1.5rem 1rem;
+            overflow-y: auto;
+            border-radius: var(--radius);
         }
-        .sidebar-title {
-            color: var(--muted);
+        .rail-title {
+            font-size: 1rem;
+            font-weight: bold;
+            color: var(--accent);
+            margin: 0 0 0.25rem;
+        }
+        .rail-meta {
             font-size: 0.75rem;
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+            margin-bottom: 1.25rem;
+        }
+        .rail-section {
+            color: var(--muted);
+            font-size: 0.7rem;
             text-transform: uppercase;
             letter-spacing: 0.08em;
-            margin-bottom: 0.75rem;
+            margin: 1.25rem 0 0.5rem;
         }
         .nav-item {
             display: block;
@@ -112,31 +67,116 @@
             background-color: transparent;
             color: var(--fg);
             border: 1px solid transparent;
-            margin-bottom: 0.5rem;
+            border-radius: var(--radius);
+            margin-bottom: 0.35rem;
+            padding: 0.5rem 0.75rem;
+            font-weight: normal;
         }
         .nav-item[aria-current="page"] {
             background-color: rgba(56, 189, 248, 0.15);
             border-color: var(--accent);
             color: var(--accent);
+            font-weight: bold;
         }
-        .container {
-            flex: 1;
-            min-width: 0;
-            padding: 2rem;
-        }
-        header { flex-wrap: wrap; gap: 1rem; }
-        .health-card {
+        .indicator, .connection {
             display: flex;
             align-items: center;
-            gap: 0.75rem;
-            flex-wrap: wrap;
+            gap: 0.5rem;
+            font-size: 0.8rem;
+            padding: 0.25rem 0;
+            color: var(--muted);
         }
-        .health-card .grid { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-        .health-card .status-badge { padding: 0.35rem 0.75rem; font-size: 0.8rem; }
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: var(--radius);
+            background-color: var(--muted);
+            flex: 0 0 8px;
+        }
+        .dot.ok, .dot.green { background-color: var(--success); }
+        .dot.expired { background-color: var(--warning); }
+        .dot.unknown, .dot.missing, .dot.uninitialized { background-color: var(--error); }
+        .main {
+            grid-column: 2;
+            height: 100vh;
+            overflow-y: auto;
+            padding: 2rem;
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 1rem;
+            margin-bottom: 2rem;
+        }
+        h1 { margin: 0; font-size: 1.5rem; color: var(--accent); }
+        .card {
+            background-color: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+        h2 {
+            margin-top: 0;
+            font-size: 1.1rem;
+            color: var(--muted);
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 0.5rem;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 1rem;
+        }
+        .status-badge {
+            padding: 0.5rem 1rem;
+            border-radius: var(--radius);
+            font-weight: bold;
+            text-align: center;
+            background-color: var(--border);
+            font-size: 0.9rem;
+        }
+        .healthy { background-color: rgba(34, 197, 94, 0.2); color: var(--success); border: 1px solid var(--success); }
+        .unhealthy { background-color: rgba(239, 68, 68, 0.2); color: var(--error); border: 1px solid var(--error); }
+        .form-group { margin-bottom: 1rem; }
+        label { display: block; margin-bottom: 0.5rem; font-size: 0.9rem; color: var(--muted); }
+        input[type="text"], textarea {
+            width: 100%;
+            padding: 0.75rem;
+            background-color: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            color: var(--fg);
+            font-family: inherit;
+        }
+        button {
+            background-color: var(--accent);
+            color: var(--bg);
+            border: 1px solid var(--accent);
+            border-radius: var(--radius);
+            padding: 0.5rem 1rem;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        button:hover { opacity: 0.9; }
+        button:disabled { opacity: 0.5; cursor: default; }
+        pre {
+            background-color: var(--bg);
+            padding: 1rem;
+            border-radius: var(--radius);
+            border: 1px solid var(--border);
+            overflow-x: auto;
+            font-size: 0.85rem;
+            white-space: pre-wrap;
+        }
         .platform-card {
             background-color: var(--bg);
             border: 1px solid var(--border);
-            border-radius: 6px;
+            border-radius: var(--radius);
             padding: 1rem;
         }
         .platform-card h3 { margin-top: 0; font-size: 1rem; }
@@ -155,31 +195,19 @@
             text-align: left;
             padding: 0.5rem 0.75rem;
             border-bottom: 1px solid var(--border);
+            vertical-align: top;
         }
         th { color: var(--muted); font-weight: bold; }
-        #refresh-ideas-btn { padding: 0.5rem 1rem; }
-        #nav-toggle {
-            display: none;
-            margin: 1rem;
-            padding: 0.5rem 1rem;
-        }
+        .draft-body { white-space: pre-wrap; font-size: 0.85rem; }
+        .draft-editor { min-height: 6rem; margin-top: 0.5rem; }
         [hidden] { display: none !important; }
+        #nav-toggle { display: none; margin: 0.75rem; }
         @media (max-width: 768px) {
             .layout { display: block; }
-            .sidebar {
-                position: fixed;
-                inset: 0 auto 0 0;
-                z-index: 10;
-                width: 240px;
-                display: none;
-            }
+            .sidebar { display: none; z-index: 10; }
             body.nav-open .sidebar { display: block; }
-            #nav-toggle {
-                display: inline-block;
-                position: relative;
-                z-index: 11;
-            }
-            .container { padding: 1rem; }
+            #nav-toggle { display: inline-block; position: relative; z-index: 11; }
+            .main { height: auto; padding: 1rem; }
         }
     </style>
 </head>
@@ -188,21 +216,30 @@
 
     <div class="layout">
         <nav id="sidebar" class="sidebar" aria-label="Main navigation">
-            <div class="sidebar-title">Workspace</div>
+            <p class="rail-title">Autonomedia</p>
+            <div class="rail-meta" id="rail-version" role="status" aria-label="Version">version … · increment …</div>
+
+            <div class="rail-section">System</div>
+            <div id="health-grid" role="region" aria-label="System health component status">
+                <div class="indicator"><span class="dot"></span><span>loading…</span></div>
+            </div>
+
+            <div class="rail-section">Connected</div>
+            <div id="connection-roster" role="region" aria-label="Connected platforms">
+                <div class="connection"><span class="dot"></span><span>loading…</span></div>
+            </div>
+
+            <div class="rail-section">Workspace</div>
             <button type="button" class="nav-item" data-view="ideas" aria-current="page">Ideas</button>
+            <button type="button" class="nav-item" data-view="contents">Contents</button>
             <button type="button" class="nav-item" data-view="platforms">Platforms</button>
             <button type="button" class="nav-item" data-view="scheduler">Scheduler</button>
         </nav>
 
-        <main class="container">
+        <main class="main">
             <header>
                 <h1>Autonomedia Control Dashboard</h1>
-                <div class="health-card">
-                    <div id="connection-status" class="status-badge healthy" role="status" aria-label="Connection status">Connected</div>
-                    <div id="health-grid" class="grid" role="region" aria-label="System health component status">
-                        <div class="status-badge">Loading...</div>
-                    </div>
-                </div>
+                <div id="connection-status" class="status-badge healthy" role="status" aria-label="Connection status">Connected</div>
             </header>
 
             <section id="view-ideas" class="view" role="region" aria-label="Ideas view">
@@ -214,7 +251,7 @@
                     </div>
                     <div class="form-group">
                         <label for="content-input">Content</label>
-                        <textarea id="content-input" rows="4" placeholder="Base content to rewrite per platform"></textarea>
+                        <textarea id="content-input" rows="4" placeholder="Base content to render per platform"></textarea>
                     </div>
                     <div class="form-group">
                         <label for="create-platforms-input">Target Platforms (comma-separated)</label>
@@ -227,8 +264,8 @@
                     </div>
                 </div>
 
-                <div class="card" role="region" aria-label="Preview rewrites form">
-                    <h2 id="preview-card-title">Preview Rewrites (Dry Run) (/api/ideas/{idea_id}/preview)</h2>
+                <div class="card" role="region" aria-label="Preview drafts form">
+                    <h2 id="preview-card-title">Preview Drafts (Dry Run) (/api/ideas/{idea_id}/preview)</h2>
                     <div class="form-group">
                         <label for="idea-id-input">Idea ID</label>
                         <input type="text" id="idea-id-input" placeholder="e.g. test-idea-123 or UUID">
@@ -237,7 +274,7 @@
                         <label for="platforms-input">Target Platforms (comma-separated or leave blank for all)</label>
                         <input type="text" id="platforms-input" placeholder="linkedin, mastodon, x">
                     </div>
-                    <button id="trigger-btn" aria-label="Preview Rewrites (Dry Run) button">Preview Rewrites (Dry Run)</button>
+                    <button id="trigger-btn" aria-label="Preview Drafts (Dry Run) button">Preview Drafts (Dry Run)</button>
                     <div style="margin-top: 1rem;">
                         <label id="preview-output-label">Preview Output (dry-run, nothing posted online)</label>
                         <pre id="output-pre" role="log" aria-label="Preview Output" aria-live="polite">Ready.</pre>
@@ -265,6 +302,30 @@
                 </div>
             </section>
 
+            <section id="view-contents" class="view" role="region" aria-label="Contents view" hidden>
+                <div class="card">
+                    <h2>Contents</h2>
+                    <p class="muted">One row per draft. An edit appends a new spec id; earlier drafts are never overwritten.</p>
+                    <button id="refresh-contents-btn" type="button">Refresh Contents</button>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Idea</th>
+                                    <th scope="col">Platform</th>
+                                    <th scope="col">Spec</th>
+                                    <th scope="col">Provider</th>
+                                    <th scope="col">Draft</th>
+                                </tr>
+                            </thead>
+                            <tbody id="contents-tbody">
+                                <tr><td colspan="5">Loading...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
             <section id="view-platforms" class="view" role="region" aria-label="Platforms view" hidden>
                 <div class="card">
                     <h2>Supported Platforms</h2>
@@ -285,7 +346,7 @@
                 </div>
                 <div class="card">
                     <h2>Platform State</h2>
-                    <p class="muted">Verification and per-platform pause state are managed through the Ideas workflow and the scheduler. A dedicated platform state API is not exposed yet.</p>
+                    <p class="muted">Connection state is derived from the local profile and its <code>session.json</code>. Connect and revoke run from the CLI: <code>autonomedia connect &lt;platform&gt;</code> and <code>autonomedia revoke &lt;platform&gt;</code>.</p>
                 </div>
             </section>
 
@@ -298,14 +359,14 @@
                         <dt>Default cooldown</dt>
                         <dd>168 hours (7 days) before the same idea is reused on a platform</dd>
                         <dt>Selection</dt>
-                        <dd>Ideas with status ready_to_post and at least one verified platform</dd>
-                        <dt>Published content</dt>
-                        <dd>The idea's base content, posted verbatim; per-platform rewrites are deferred</dd>
+                        <dd>Ideas with status ready_to_post, at least one verified platform and a green connection</dd>
+                        <dt>Compose</dt>
+                        <dd>The idea's deterministic draft per platform is typed into the composer; nothing is submitted</dd>
                     </dl>
                 </div>
                 <div class="card">
                     <h2>Controls</h2>
-                    <p class="muted">Start/stop and per-platform pause wiring lands with the scheduler pause increment.</p>
+                    <p class="muted">Start/stop wiring lands with the scheduler pause increment.</p>
                 </div>
             </section>
         </main>

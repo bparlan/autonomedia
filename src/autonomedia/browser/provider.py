@@ -1,77 +1,64 @@
 import asyncio
 import logging
 import random
+from typing import Any
 
 from playwright.async_api import async_playwright
+
+from autonomedia.browser.session import fingerprint, read_session
 
 logger = logging.getLogger("browser_provider")
 
 
 class BrowserProvider:
-    """
-    Centralized Browser Provider for context management,
-    lifecycle, and consistent artifact capture.
-    Includes BrowserProfiling for randomization to reduce bot detection.
+    """Launch one persistent browser context for a platform profile.
+
+    The user agent and viewport come from the profile's ``session.json`` when
+    it exists, and from the host fingerprint otherwise: one machine always
+    presents the same descriptor. Only timing jitter stays random.
     """
 
     def __init__(
-        self, browser_data_dir: str, task_id: str = None, user_agent: str = None
+        self,
+        browser_data_dir: str,
+        task_id: str | None = None,
+        user_agent: str | None = None,
+        viewport: dict[str, int] | None = None,
     ):
         self.browser_data_dir = browser_data_dir
         self.task_id = task_id
-        self.user_agent = (
-            user_agent if user_agent else self._get_random_user_agent()
-        )  # Store user agent or pick random
+        self.user_agent = user_agent
+        self.viewport = viewport
         self.context = None
         self.playwright = None
 
-    def _get_random_viewport(self):
-        """Randomizes viewport to avoid consistent fingerprinting."""
-        viewports = [
-            {"width": 1920, "height": 1080},
-            {"width": 1366, "height": 768},
-            {"width": 1536, "height": 864},
-        ]
-        return random.choice(viewports)
+    def _descriptor(self) -> dict[str, Any]:
+        """Resolve the fingerprint: explicit args, then session, then host."""
+        session = read_session(self.browser_data_dir) or {}
+        defaults = fingerprint()
+        user_agent = (
+            self.user_agent or session.get("user_agent") or defaults["user_agent"]
+        )
+        viewport = self.viewport or session.get("viewport") or defaults["viewport"]
+        return {"user_agent": user_agent, "viewport": viewport}
 
-    USER_AGENTS = [
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
-        "(KHTML, like Gecko) Version/17.1 Safari/605.1.15",
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    ]
-
-    def _get_random_user_agent(self):
-        """Selects a random user agent from the predefined list."""
-        return random.choice(self.USER_AGENTS)
-
-    async def _human_delay(self):
+    async def _human_delay(self) -> None:
         """Randomized delay to simulate human timing."""
         await asyncio.sleep(random.uniform(0.5, 2.5))
 
     async def __aenter__(self):
         self.playwright = await async_playwright().start()
-
-        viewport = self._get_random_viewport()
-        logger.info(f"Launching browser with viewport {viewport}")
-
-        # Determine the user agent to use. If self.user_agent is None, use a random one.
-        final_user_agent = self.user_agent
-        if not final_user_agent:
-            final_user_agent = self._get_random_user_agent()
-
+        descriptor = self._descriptor()
         logger.info(
-            f"Launching browser with viewport {viewport} and user agent "
-            f"{final_user_agent}"
+            f"Launching browser with viewport {descriptor['viewport']} and user agent "
+            f"{descriptor['user_agent']}"
         )
 
         self.context = await self.playwright.chromium.launch_persistent_context(
             user_data_dir=self.browser_data_dir,
             headless=False,
-            viewport=viewport,
-            user_agent=final_user_agent,
+            viewport=descriptor["viewport"],
+            user_agent=descriptor["user_agent"],
             args=[
                 "--disable-blink-features=AutomationControlled",
             ],

@@ -40,13 +40,13 @@ FastAPI server that serves one operator dashboard plus a small JSON API.
 ```text
 +----------------------------+        +-----------------------------+
 |  Dashboard (FastAPI + JS)  | ---->  |  SQLite store (façade)      |
-|  create / approve / view   |        |  ideas, platforms,          |
-+----------------------------+        |  post_history, posting_logs |
-                                      +--------------+--------------+
+|  left rail: version, roster|        |  ideas, contents,           |
+|  health, contents matrix   |        |  connections, post_history  |
++----------------------------+        +--------------+--------------+
                                                      |
                                       +--------------v--------------+
                                       |  Scheduler (asyncio loop)   |
-                                      |  platform pause             |
+                                      |  verified + green only      |
                                       +--------------+--------------+
                                                      |
                                       +--------------v--------------+
@@ -82,27 +82,32 @@ today. Composition deliberately leaves the idea status unchanged.
 ### Core Layers
 
 - **Store (`src/autonomedia/core/database.py`)** — synchronous SQLite façade:
-  `store_idea`, `get_idea(s)`, `approve_idea`, `record_post`, `mark_posted`,
-  `get_post_history`, platform pause/health helpers. `AUTONOMEDIA_DB_PATH`
-  selects the file; `get_ready_ideas` performs the scheduler's eligibility
-  query. `record_post` is retained as the future publish recorder and has no
-  caller in the compose path.
+  `store_idea`, `get_idea(s)`, `approve_idea`, `save_content` / `latest_content`,
+  `upsert_connection` / `list_connections`, `record_post`, `get_post_history`.
+  `AUTONOMEDIA_DB_PATH` selects the file. Drafts live in `contents` (one row per
+  idea, platform and spec id); connection state in `connections` plus each
+  profile's `session.json`.
 - **Scheduler (`src/autonomedia/scheduler.py`)** — `process_ready_ideas` loops
-  every 60 seconds and calls `process_idea`: for each verified platform it
-  honors platform pause and calls `handler.compose()`; it never writes a
-  `post_history` row and never changes idea status.
+  every 60 seconds and calls `process_idea`: for each verified platform with a
+  green connection it resolves the newest draft (rendering one on first use) and
+  calls `handler.compose()`, then records the attempt in `post_history`. It never
+  changes idea status and never submits.
+- **Session plane (`src/autonomedia/browser/`)** — `connect` opens the platform
+  in the operator's own profile and waits for the human; `revoke` wipes it.
+  `connection_status()` derives `green` / `expired` / `uninitialized` / `unknown`
+  from `session.json` and the profile dir, with no browser launch and no request.
 - **Platforms (`src/autonomedia/platforms/`)** — per-platform handlers behind
   `src/autonomedia/core/platform/`: `compose(content, options)` opens the
   platform composer, types the draft (45–140 ms per key, 150–600 ms between
   words), and returns `{"status": "composed"}`. `validate_auth()` is offline and
   reports only local profile evidence.
 - **Manual CLI (`src/autonomedia/run_manual.py`)** — the `create` / `approve` /
-  `compose` subcommands used by the `just` recipes; it composes once,
-  bypassing the scheduler.
+  `compose` subcommands used by the `just` recipes; it delegates to the same
+  `scheduler.compose_platform` for explicitly named platforms.
 - **Operator CLI (`src/autonomedia/cli/main.py`)** — `init-db`, `scheduler`,
-  `login`, `post-idea` (packaged as `autonomedia-ideas`).
-- **Web (`src/autonomedia/web/`)** — FastAPI app serving the dashboard at `/`,
-  JSON under `/api`, and `/api/health` (which reports `autonomedia.__version__`).
+  `connect <platform>`, `revoke <platform>` (packaged as `autonomedia-ideas`).
+- **Web (`src/autonomedia/web/`)** — FastAPI app serving the dashboard at `/`
+  and JSON under `/api`: `health`, `ideas`, `preview`, `connections`, `contents`.
 - **Logging (`src/autonomedia/core/logging.py`)** — stdlib logging configuration
   used by the runtime.
 
@@ -136,8 +141,8 @@ cp .env.example .env   # optional; every setting has a local default
 | Platform URL | platform default | `MASTODON_URL`, `LINKEDIN_URL`, `X_URL` |
 
 There are no tokens to configure. Login state lives in the persistent browser
-profile that `just login <platform>` creates; the runtime never reads, logs, or
-transmits cookies.
+profile that `just connect <platform>` creates and `just revoke <platform>`
+wipes; the runtime never reads, logs, or transmits cookies.
 
 ---
 
@@ -149,7 +154,8 @@ All recipes live in `justfile`; every command runs through `uv`.
 just init-db                    # create the SQLite schema
 just create-idea "Topic" "Base content" "mastodon"
 just approve <idea-id> mastodon # verify one platform for this idea
-just login mastodon             # headed browser, saves runtime/browser_profiles/mastodon
+just connect mastodon           # headed browser, operator logs in; writes session.json
+just revoke mastodon            # delete the profile, back to uninitialized
 just compose-one-shot <idea-id> mastodon # type the draft into the composer, once
 just run-scheduler              # poll every 60s and compose ready ideas
 just serve                      # http://localhost:8000
@@ -160,14 +166,19 @@ Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`
 
 ### Dashboard and API
 
-- `GET /` — the operator dashboard (create, list, approve, inspect posts).
+- `GET /` — the operator dashboard: a fixed 240 px rail (version, connection
+  roster, `db`/`runtime`/`tests`/`src` indicators) next to Ideas, Contents,
+  Platforms and Scheduler views.
 - `POST /api/ideas` — create an idea; returns `201` with the idea id.
 - `GET /api/ideas?status=<status>` — filter the backlog.
-- `GET /api/ideas/{id}/posts` — recorded publish attempts (empty until a
-  publish recorder exists).
+- `GET /api/ideas/{id}/posts` — recorded compose attempts.
 - `POST /api/ideas/{id}/approve` — approve a platform (body: `{"platform": "..."}`).
-- `POST /api/ideas/{id}/preview` — dry-run rewrite preview for one idea; it does not compose or publish.
-- `GET /api/health` — process health plus the running version.
+- `POST /api/ideas/{id}/preview` — dry-run draft preview; it does not compose.
+- `GET /api/connections` — per-platform session status derived from `session.json`.
+- `GET /api/contents[?idea_id=]` — the draft matrix; `PUT /api/contents/{idea}/{platform}`
+  stores an edit as a new spec row.
+- `GET /api/health` — `{version, increment, db, runtime, tests, src}`; a failing
+  section degrades to `unknown` and never returns 500.
 
 ### Tests
 

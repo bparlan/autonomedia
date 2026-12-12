@@ -5,18 +5,13 @@ import asyncio
 import logging
 from collections.abc import Sequence
 
-from autonomedia.ai.rewrites import rewrite_for_platform
-from autonomedia.core.config import load_settings, settings
+from autonomedia.core.config import load_settings
 from autonomedia.core.database import (
     async_approve_idea,
     async_get_idea,
     async_init_db,
 )
 from autonomedia.core.logging import configure_logging
-from autonomedia.core.platform.base import ProfileMissing
-from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
-from autonomedia.platforms.mastodon.task_handler import MastodonHandler
-from autonomedia.platforms.x.task_handler import XHandler
 
 logger = logging.getLogger("autonomedia.manual")
 
@@ -28,42 +23,13 @@ async def compose_one_shot(idea_id: str, platforms: list[str]) -> None:
         logger.error(f"Idea {idea_id} not found")
         return
 
-    base_content = idea["base_content"]
-    reference_link = idea.get("link_url")
+    from autonomedia import scheduler
 
-    handler_map: dict[
-        str, type[LinkedInHandler] | type[MastodonHandler] | type[XHandler]
-    ] = {
-        "linkedin": LinkedInHandler,
-        "mastodon": MastodonHandler,
-        "x": XHandler,
-    }
-
-    composed = 0
-    for platform in platforms:
-        handler_class = handler_map.get(platform)
-        if not handler_class:
-            logger.error(f"No handler for platform {platform}")
-            continue
-        text = rewrite_for_platform(base_content, platform, reference_link)
-        try:
-            handler = handler_class(
-                str(settings.profile_dir(platform)), task_id=idea_id
-            )
-            logger.info(f"Composing idea {idea_id} on {platform}")
-            await handler.compose(text, options={"platform": platform})
-            composed += 1
-            logger.info(f"Composed idea {idea_id} on {platform}; not submitted")
-        except ProfileMissing as e:
-            logger.warning(f"Skipped {platform}: {e}")
-        except Exception as e:
-            logger.exception(f"Failed to compose idea {idea_id} on {platform}: {e}")
-
-    if composed:
-        logger.info(
-            f"Idea {idea_id} composed on {composed} platform(s); "
-            "no post_history row written and status left unchanged"
-        )
+    await scheduler.process_idea(idea, platforms=platforms)
+    logger.info(
+        f"Idea {idea_id} composed on the requested platform(s); "
+        "nothing was submitted and the idea status is unchanged"
+    )
 
 
 async def main(args: argparse.Namespace) -> None:

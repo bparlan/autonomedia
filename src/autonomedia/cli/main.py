@@ -4,24 +4,19 @@
 Provides commands for:
   - Running the scheduler
   - Initializing the database
-  - One-time platform logins into the persistent browser profile
-  - Manual posting triggers
+  - Connecting and revoking platform sessions
 """
 
 import argparse
 import asyncio
 import sys
-from collections.abc import Callable, Sequence
-from pathlib import Path
-from typing import Any
+from collections.abc import Sequence
 
-from autonomedia.browser.provider import BrowserProvider
-from autonomedia.core.config import PLATFORMS, load_settings, settings
+from autonomedia.browser.connect import connect, revoke
+from autonomedia.core.config import PLATFORMS, load_settings
 from autonomedia.core.database import init_db
 from autonomedia.core.logging import configure_logging
 from autonomedia.scheduler import process_ready_ideas
-
-ProviderFactory = Callable[..., Any]
 
 
 def cmd_init_db(args: argparse.Namespace) -> None:
@@ -38,36 +33,24 @@ def cmd_scheduler(args: argparse.Namespace) -> None:
     asyncio.run(process_ready_ideas())
 
 
-def cmd_post_idea(args: argparse.Namespace) -> None:
-    """Manually post an idea."""
-    print(f"Posting idea ID: {args.idea_id}")
-    # Placeholder for posting logic
+def cmd_connect(args: argparse.Namespace) -> None:
+    """Log in once, record the session and mark the platform connected."""
+    record = asyncio.run(connect(args.platform, handle=args.handle))
+    print(
+        f"{record['platform']}: {record['status']} as {record['handle']} "
+        f"(verified {record['verified_at']})"
+    )
 
 
-async def login_platform(
-    platform: str,
-    *,
-    provider_factory: ProviderFactory | None = None,
-    wait: Callable[[str], str] | None = None,
-) -> Path:
-    """Open the persistent profile headed so the operator can log in once."""
-    profile_dir = settings.profile_dir(platform)
-    profile_dir.mkdir(parents=True, exist_ok=True)
-    factory = provider_factory or BrowserProvider
-    waiter = wait or input
-    async with factory(str(profile_dir), task_id=f"login-{platform}") as context:
-        page = context.pages[0] if context.pages else await context.new_page()
-        await page.goto(settings.platform_url(platform))
-        await asyncio.to_thread(
-            waiter,
-            f"Log in to {platform}, then press Enter to close the browser...",
-        )
-    print(f"{platform} profile saved at {profile_dir}")
-    return profile_dir
-
-
-def cmd_login(args: argparse.Namespace) -> None:
-    asyncio.run(login_platform(args.platform))
+def cmd_revoke(args: argparse.Namespace) -> None:
+    """Wipe a platform profile and return it to uninitialized."""
+    if not args.yes:
+        answer = input(f"Revoke {args.platform} and wipe its local profile? [y/N] ")
+        if answer.strip().lower() not in {"y", "yes"}:
+            print("cancelled")
+            return
+    record = revoke(args.platform)
+    print(f"{record['platform']}: {record['status']} (profile deleted)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -84,15 +67,23 @@ def build_parser() -> argparse.ArgumentParser:
     sched_parser = subparsers.add_parser("scheduler", help="Run the posting scheduler")
     sched_parser.set_defaults(func=cmd_scheduler)
 
-    login_parser = subparsers.add_parser(
-        "login", help="Log in to a platform once using its persistent profile"
+    connect_parser = subparsers.add_parser(
+        "connect", help="Log in to a platform once and record its session"
     )
-    login_parser.add_argument("platform", choices=PLATFORMS)
-    login_parser.set_defaults(func=cmd_login)
+    connect_parser.add_argument("platform", choices=PLATFORMS)
+    connect_parser.add_argument(
+        "--handle", default=None, help="Account handle; prompted when omitted"
+    )
+    connect_parser.set_defaults(func=cmd_connect)
 
-    post_parser = subparsers.add_parser("post-idea", help="Manually post an idea")
-    post_parser.add_argument("idea_id", type=str, help="The ID of the idea to post")
-    post_parser.set_defaults(func=cmd_post_idea)
+    revoke_parser = subparsers.add_parser(
+        "revoke", help="Wipe a platform profile and forget its session"
+    )
+    revoke_parser.add_argument("platform", choices=PLATFORMS)
+    revoke_parser.add_argument(
+        "--yes", action="store_true", help="Skip the confirmation prompt"
+    )
+    revoke_parser.set_defaults(func=cmd_revoke)
 
     return parser
 

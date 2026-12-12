@@ -443,7 +443,7 @@
     {
       "id": "INC-19",
       "title": "M18S2: session plane, contents matrix, deterministic drafts, rail",
-      "status": "APPROVED",
+      "status": "VERIFIED",
       "spec": "docs/specs/M18S2.md",
       "allowlist": [
         "justfile",
@@ -451,12 +451,17 @@
         "scripts/",
         "frontend/",
         "tests/",
+        "README.md",
+        "_archive/",
         "docs/PLAYBOOK.md",
         "docs/specs/",
         "docs/milestones/",
+        "docs/verifications/",
         "docs/state.json",
         "docs/FRAMEWORK.md",
         "docs/DATA.md",
+        "docs/CHANGELOG.md",
+        "docs/ROADMAP.md",
         ".omp/work_ledger.json"
       ],
       "test_command": "just check && uv run python -m pytest -q && uv run python -m pytest tests/integration -q && uv run python -m pytest tests/e2e/use_cases -q",
@@ -476,7 +481,9 @@
         "A manual edit writes a new contents row with an incremented spec_id; earlier rows are never mutated, so every draft stays traceable",
         "Only the operator's explicit connect refreshes session.json verified_at; a successful compose writes nothing",
         "Draft provider is 'template'/model 'v1' for the deterministic renderer; a future LLM provider writes its own row rather than mutating template output"
-      ]
+      ],
+      "shipped_in": "0.11.0",
+      "verification": "docs/verifications/V-18S2-01.md"
     }
   ]
 }

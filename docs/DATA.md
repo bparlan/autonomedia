@@ -2,209 +2,192 @@
 
 # DATABASE PHILOSOPHY
 
-PostgreSQL is the canonical data layer.
+SQLite is the canonical data layer: one local file, no server, no network on a
+read path. The schema below is the generated truth — `src/autonomedia/core/database.py`
+(`INIT_SCHEMA`) is the only place tables are declared, and `init_db()` is
+idempotent, so an old database gains new tables and columns on the next start.
 
-Google Sheets is temporary ingestion layer only.
-
-The database must support:
-- scheduling
-- analytics
-- retries
-- platform tracking
-- client support later
+The database supports scheduling, per-platform drafts, connection state and
+compose attempts. There is no analytics table: analytics is not implemented.
 
 ---
 
-# INITIAL DATABASE SETUP
+# LOCAL SETUP
 
-PostgreSQL currently running locally on:
+No server to start. The path comes from settings (`AUTONOMEDIA_DB_PATH`), and
+tests point it at a throwaway file.
 
-```text
-localhost:5432
-```
-
-Default databases observed:
-* postgres
-* template1
-* bparlan
-
----
-
-# INITIAL DATABASE CREATION
-
-Connect:
 ```bash
-psql postgres
+uv run autonomedia-ideas init-db
 ```
 
-Create database:
-```sql
-CREATE DATABASE autonomedia;
-```
-
-Connect:
+Inspection:
 ```bash
-psql autonomedia
+uv run python -c "import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);print([r[0] for r in c.execute(\"select name from sqlite_master where type='table'\")])" runtime/autonomedia.db
 ```
 
 ---
 
-# INITIAL TABLES
-
-## content
-
-```sql
-CREATE TABLE IF NOT EXISTS content (
-    id TEXT PRIMARY KEY,
-    topic TEXT NOT NULL,
-    type TEXT NOT NULL,
-    status TEXT NOT NULL,  -- 'idea', 'approved', 'prepared', 'ready_to_post', 'published', 'failed'
-    source_idea TEXT,
-    link_url TEXT,
-    hashtags JSONB DEFAULT '[]',
-    mentions JSONB DEFAULT '{}',
-    ai_rewrites JSONB DEFAULT '[]',
-    prepared_content JSONB DEFAULT '{}',
-    platforms JSONB DEFAULT '[]',
-    scheduled_at TIMESTAMP WITH TIME ZONE,
-    error_log TEXT,
-    metadata JSONB DEFAULT '{}',
-    verification_status JSONB DEFAULT '{}'::jsonb,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-```
-
----
+# TABLES
 
 ## ideas
 
-The `ideas` table stores the campaign-level data for long-term re-posting.
+One row per idea. `platforms` and `verification_status` are JSON encoded as
+text; `verification_status` is `{"<platform>": {"verified": true, "at": "..."}}`.
 
 ```sql
 CREATE TABLE IF NOT EXISTS ideas (
     id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    description TEXT,
-    base_content TEXT NOT NULL,
-    referral_link TEXT,
-    tags JSONB DEFAULT '[]',
-    whitelist_contacts JSONB DEFAULT '[]',
-    style_presets JSONB DEFAULT '{}',
-    duration_type TEXT DEFAULT 'relative', -- 'relative' or 'fixed'
-    duration_value TEXT, -- e.g., '1 month'
-    frequency TEXT, -- e.g., 'every 3 days'
-    platforms JSONB DEFAULT '["mastodon"]',
-    start_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    end_at TIMESTAMP WITH TIME ZONE,
-    status TEXT DEFAULT 'active', -- 'active', 'paused', 'completed'
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    topic TEXT NOT NULL,
+    type TEXT NOT NULL DEFAULT 'idea',
+    status TEXT NOT NULL DEFAULT 'pending_rewrite',
+    base_content TEXT,
+    source_idea TEXT,
+    link_url TEXT,
+    batch_id TEXT,
+    hashtags TEXT DEFAULT '[]',
+    mentions TEXT DEFAULT '{}',
+    ai_rewrites TEXT DEFAULT '[]',
+    prepared_content TEXT DEFAULT '{}',
+    platforms TEXT DEFAULT '[]',
+    scheduled_at TIMESTAMP,
+    attempt_count INTEGER DEFAULT 0,
+    last_attempt_at TIMESTAMP,
+    execution_duration REAL,
+    error_log TEXT,
+    metadata TEXT DEFAULT '{}',
+    verification_status TEXT DEFAULT '{}',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    cooldown_hours REAL DEFAULT 168
 );
 ```
 
-### Relationship
-An `Idea` spawns multiple `Content` records. Each `Content` record generated from an `Idea` will store the `idea_id` in its `metadata` or a new `idea_id` column.
+Status values are the canonical constants in `src/autonomedia/core/status.py`
+(`pending_rewrite` → `rewriting` → `prepared` → `ready_to_post` → `posted` /
+`published` / `failed`). `verifications` are a JSON column here, not a table.
 
 ---
 
-## Whitelist Contact Truth Registry
+## connections
 
-The authoritative list of safe handles, hashtags, and links is stored in `src/autonomedia/content/mention_registry.json`.
+Session-plane state, one row per platform. `status` is a cache of the last value
+derived from the profile; `GET /api/connections` recomputes it from
+`<profile>/session.json` before returning, so the file remains the truth.
 
-* **Validation Rule:** AI-generated rewrites must be parsed and verified against this registry before being marked as `ready_to_post`.
-* **Safety:** Prevents AI from hallucinating incorrect handles or links.
+```sql
+CREATE TABLE IF NOT EXISTS connections (
+    platform TEXT PRIMARY KEY,
+    profile_path TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'uninitialized',
+    last_check TEXT
+);
+```
 
+`verified_at` is not a column: the verification timestamp lives in
+`session.json` (`FIELDS = handle, verified_at, viewport, user_agent`).
+`GET /api/connections` returns exactly the four columns above, with `status`
+recomputed from `session.json`; the handle and timestamps are read from that
+file only.
 
-### Schema Notes
-* `content.status`: Determines UI visibility and processing flow.
-  * `idea`: Draft state, visible in `/content` view.
-  * `prepared`: Ready/Approved state, triggers rewrite workflow, visible in `/rewrites`.
+---
+
+## contents
+
+One draft per (idea, platform, spec). An operator edit appends a new row with an
+incremented `spec_id`; earlier rows are never mutated, so every draft stays
+traceable. `provider='template'`, `model='v1'` for the deterministic renderer.
+
+```sql
+CREATE TABLE IF NOT EXISTS contents (
+    id TEXT PRIMARY KEY,
+    idea_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    spec_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(idea_id, platform, spec_id)
+);
+```
 
 ---
 
 ## post_history
 
-Tracks execution safely to avoid duplicates across worker restarts.
+Append-only attempt log: one row per platform and attempt, with no uniqueness
+constraint. `content_id` links an attempt to the draft that was typed into the
+composer. The compose path writes `status='success'`; a compose failure writes
+`status='failed'` with `error_log`.
 
 ```sql
 CREATE TABLE IF NOT EXISTS post_history (
-    id SERIAL PRIMARY KEY,
-    content_id TEXT NOT NULL,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    idea_id TEXT NOT NULL,
     platform TEXT NOT NULL,
     status TEXT NOT NULL,
     error_log TEXT,
     published_url TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (content_id, platform)
+    execution_duration REAL,
+    last_posted_at TIMESTAMP,
+    content_id TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
 ---
 
-## browser_sessions
+## posting_logs
+
+Per-platform compose log used by the browser layer (status, optional screenshot
+path, error). Nothing reads it on a request path yet.
 
 ```sql
-CREATE TABLE browser_sessions (
-    id UUID PRIMARY KEY,
-    platform TEXT UNIQUE,
-    profile_path TEXT,
-    last_validated_at TIMESTAMP,
-    status TEXT,
-    created_at TIMESTAMP DEFAULT NOW()
-);
-```
-
----
-
-## verifications
-
-```sql
-CREATE TABLE verifications (
-    id TEXT PRIMARY KEY,
-    content_id TEXT NOT NULL REFERENCES content(id),
+CREATE TABLE IF NOT EXISTS posting_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    idea_id TEXT,
     platform TEXT NOT NULL,
-    status TEXT NOT NULL, -- 'pending', 'approved', 'rejected', 'posted'
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    status TEXT NOT NULL DEFAULT 'pending',
+    screenshot_path TEXT,
+    error_log TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
-
-### Schema Notes
-* `verifications.status`: Tracks per-platform approval state.
-  * `pending`: Created when AI generates content for a platform.
-  * `approved`: User has verified; eligible for posting queue.
-  * `rejected`: User has rejected; excluded from queue.
-  * `posted`: Successfully published.
 
 ---
 
-## platform_health
+## session.json (on disk, not a table)
 
-Tracks session health and platform availability for operational visibility.
+`runtime/browser_profiles/<platform>/session.json` holds
+`{platform, handle, verified_at, fingerprint, last_check}` and no secret:
+cookies live in the browser profile, never in this file. `connection_status()`
+derives `green` (< 24 h with a handle), `expired`, `uninitialized` or `unknown`
+from it, with no browser launch.
 
-```sql
-CREATE TABLE platform_health (
-    platform_name TEXT PRIMARY KEY,
-    is_healthy BOOLEAN DEFAULT TRUE,
-    last_checked TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    session_status TEXT,
-    error_message TEXT
-);
-```
+---
 
-### Schema Notes
-* `platform_health.is_healthy`: Controls routing decisions; unhealthy platforms are excluded from posting.
-* `platform_health.session_status`: Monitors browser session state (e.g., 'active', 'expired', 'missing').
-* Queried by `/platform-status` endpoint for real-time platform visibility UI.
+# RETIRED TABLES
+
+`platform_health` (health/token model), `browser_sessions`, the Postgres
+`content` table and the `platforms.is_paused` flag are gone. Connection state now
+lives in `connections` + `session.json`; pause/resume is not implemented.
 
 ---
 
 # CONTENT INGESTION STRATEGY
 
 Initial source:
-* Dashboard-managed Content Domain UI (Backlog/Ideas)
-* HTMX-powered forms for quick triage
+* `POST /api/ideas` from the dashboard's Ideas view (topic, base content, platforms)
+* `just create-idea "Topic" "Base content" "mastodon"` for scripted capture
+
+Refinement source:
+* `PUT /api/contents/{idea_id}/{platform}` appends an operator-edited draft row;
+  the earlier row is never mutated.
+* `latest_content(idea_id, platform)` is what the scheduler types, so editing a
+  draft is the way to change what gets composed.
 
 Future source:
-* API endpoints for external capture (e.g. browser extensions)
+* External capture endpoints (browser extensions) writing the `ideas` table
 * Ingestion pipelines from notes or RSS
 
 ---

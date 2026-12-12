@@ -41,12 +41,7 @@ def test_changelog_headline_matches_package_version():
     assert headings[0] == autonomedia.__version__
 
 
-async def test_health_payload_reports_the_package_version(monkeypatch):
-    async def healthy() -> dict[str, str]:
-        return {"database": "healthy", "browser": "healthy"}
-
-    monkeypatch.setattr(health, "get_health_status", healthy)
-
+async def test_health_payload_reports_the_package_version():
     payload = await health.health_check()
 
     assert payload["version"] == autonomedia.__version__

@@ -72,15 +72,13 @@ uv init
 
 ```bash
 uv add playwright
-uv add sqlalchemy
-uv add asyncpg
-uv add pydantic
 uv add fastapi
-uv add uvicorn
-uv add structlog
-uv add google-genai
+uv add pydantic
 uv add python-dotenv
 ```
+
+Dependencies are declared in `pyproject.toml`; SQLite access uses the standard
+library `sqlite3`, logging uses the standard library `logging`.
 
 Install browser:
 
@@ -100,7 +98,11 @@ playwright install chromium
 
 ### Concurrent Scheduling & Approval Safety
 
-When processing or approving `Idea` posts concurrently, use robust mechanisms (like database-level row locking) to prevent race conditions. Two simultaneous requests could both pass a status check before either writes, leading to duplicate posting attempts or inconsistent schedules. Always wrap concurrent status checks and updates in transaction isolation or use `FOR UPDATE` for PostgreSQL-level locking.
+When processing or approving `Idea` posts concurrently, use robust mechanisms (like database-level row locking) to prevent race conditions. Two simultaneous requests could both pass a status check before either writes, leading to duplicate posting attempts or inconsistent schedules. In this runtime the shared SQLite connection is guarded by a module-level
+`threading.RLock` around every execute+commit pair, so check-then-write
+sequences cannot interleave between worker threads. Keep that lock in place for
+any new write helper; do not introduce a second connection or a second locking
+convention.
 
 ### Optimized Status Building
 
@@ -204,12 +206,16 @@ Avoid: CSS chains, nth-child, fragile DOM traversal.
 
 # DATABASE
 
-Autonomedia supports both SQLite for local development and PostgreSQL for production deployments.
+There is exactly one data layer: a local SQLite file
+(`runtime/autonomedia.db`, override `AUTONOMEDIA_DB_PATH`), owned by
+`src/autonomedia/core/database.py`. No server, broker or ORM sits in between.
 
--   **Local Development:** SQLite (via `src/autonomedia/database/client.py`) provides a lightweight, file-based database ideal for solo developer workflows and rapid prototyping.
--   **Production:** PostgreSQL is the recommended database for production environments due to its robustness, scalability, and advanced features.
-
-Postgres should become source-of-truth immediately for multi-user/scaled deployments.
+- The module is the single schema source of truth; migrations are idempotent
+  `ALTER TABLE` / rebuild steps run by `init_db`.
+- One shared connection guarded by a module-level `RLock`; calls are synchronous
+  and are wrapped for the asyncio scheduler by `_to_async`.
+- Moving to a server database would be a new adapter behind the same façade; no
+  code path assumes Postgres today.
 
 Google Sheets only acts as ingestion source.
 
@@ -240,9 +246,10 @@ Recommended local tooling:
 
 # LOGGING STACK
 
-Use structlog.
+Use the standard library `logging` via `src/autonomedia/core/logging.py`
+(`configure_logging()` sets level and a plain `platform | message` format).
 
-All logs JSON structured.
+No structlog, no JSON pipeline, no per-module handlers.
 
 Reason:
 
