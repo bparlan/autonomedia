@@ -281,3 +281,22 @@ written and the idea status is unchanged.
 Re-running the compose command on the same idea opens the composer again and
 types the draft again. Because nothing is submitted, repeating is harmless; the
 operator decides when the draft has been sent.
+
+---
+
+## Where things are
+
+| Path | Holds |
+|---|---|
+| `src/autonomedia/` | store, scheduler, session plane, platform handlers, FastAPI app, CLIs |
+| `frontend/` | the rail UI (`public/index.html`, `static/app.js`); no build step |
+| `docs/SPEC.md` | the current functional contract |
+| `docs/WORKFLOW.md` | increments, gates, closure, archival policy |
+| `docs/PLAYBOOK.md` | operator procedures, verification, failure modes |
+| `docs/archive/M18-closure.md` | what M18 changed, with evidence per invariant |
+| `plans/autonomedia-mvp-plan-v2.md` | frozen INC-01..INC-17 record |
+| `_archive/` | frozen history (pre-M18 code, docs, tests); never imported |
+
+Version `0.11.0`. Everything outside `_archive/` describes the shipped runtime;
+`_archive/` describes the retired publishing system and must not be read as
+current behaviour.

@@ -2,7 +2,7 @@
 
 ## System Architecture Overview
 
-Autonomedia is designed as a local-first, modular autonomous publishing runtime, empowering solo creators to manage and distribute their "Ideas" across social platforms. It prioritizes user control, inspectability, and intelligent automation.
+Autonomedia is a local-first, modular authoring runtime: it captures ideas, renders per-platform drafts deterministically, and lets a solo creator review and edit them in a local rail. Nothing is published (M18, INV-1); the contract lives in [SPEC.md](./SPEC.md).
 
 ### Core Architectural Principles
 1.  **Local-First Autonomous Runtime:** Operates on the user's machine for direct control and offline capability.
@@ -13,9 +13,9 @@ Autonomedia is designed as a local-first, modular autonomous publishing runtime,
 
 ### System Map Links
 
--   **Data Flow Diagram:** [Data Flow](xref:docs/system_map_data_flow.md)
--   **UI Flow:** [Content Creator Journey](xref:docs/system_map_ui_flow.md)
--   **Interaction Matrix:** [Component Interactions](xref:docs/system_map_interaction_matrix.md)
+-   **Scope:** [SPEC.md](./SPEC.md) (current contract) and [WORKFLOW.md](./WORKFLOW.md) (process).
+-   **History:** the former data-flow, UI-flow and interaction-matrix maps are frozen in
+    `_archive/legacy/docs/` and describe the retired publishing system.
 
 
 # TECHNOLOGY STACK
@@ -327,10 +327,12 @@ autonomedia/
 │   ├── PLAYBOOK.md         # Operator guide & failure modes
 │   ├── ROADMAP.md          # Vision & strategic alignment
 │   ├── SPEC.md             # Functional requirements
-│   ├── system_map_data_flow.md   # Data flow diagram
-│   ├── system_map_interaction_matrix.md   # Component interaction matrix
-│   ├── system_map_inventory.md   # UI template & route inventory
-│   └── system_map_ui_flow.md   # Content Creator UI flow
+│   ├── WORKFLOW.md         # Process: increments, gates, closure
+│   ├── state.json          # Live lifecycle pointers
+│   ├── milestones/         # Milestone contracts (M{X}.md)
+│   ├── specs/              # Technical specs (M{X}S{Y}.md)
+│   ├── verifications/      # Verification contracts
+│   └── archive/            # Milestone closure records
 ├── runtime/                 # Ephemeral state (browser profiles, sessions, temporary files)
 │   ├── browser_profiles/
 │   ├── sessions/
@@ -346,7 +348,6 @@ autonomedia/
 │   │   ├── agents/         # Local agent helpers (analytics_assistant)
 │   │   ├── ai/             # provider adapters (moderation/, ollama/, openrouter/)
 │   │   ├── api/            # API helpers (health.py, router.py)
-│   │   ├── apps/           # entrypoints (cli/, dashboard/, scheduler/)
 │   │   ├── browser/        # Playwright provider (profile, fingerprint, human-speed typing)
 │   │   ├── checks/         # runtime checks
 │   │   ├── cli/            # operator CLI
@@ -354,15 +355,14 @@ autonomedia/
 │   │   ├── core/           # database.py, logging.py, poller.py, status.py,
 │   │   │                   # config/settings.py, platform/{base,__init__}.py,
 │   │   │                   # observability/, analytics/, storage/, utils/
-│   │   ├── database/       # SQLite schema helpers
 │   │   ├── ingestion/      # content ingestor
 │   │   ├── platforms/      # mastodon/, linkedin/, x/, threads/, bluesky/, facebook_pages/
-│   │   └── web/            # app.py (FastAPI), main.py, routers/{health,ideas,preview}.py,
-│   │                       # ui/dashboard/ (vanilla JS, frontend/public/ + frontend/static/)
+│   │   └── web/            # app.py (FastAPI), main.py, routers/{health,ideas,preview,
+│   │                       # connections,contents}.py; rail UI in frontend/
 │   └── ...
 ├── storage/                 # Persistent outputs (logs, screenshots, exports)
+├── frontend/                # Rail UI (public/index.html, static/app.js)
 ├── tests/                   # Unit, integration, and e2e tests
-│   └── M0/                 # Tests for Milestone 0
 └── pyproject.toml           # Project metadata and dependencies (uv)
 ```
 # PROJECT LAYOUT (DETAILED)
@@ -371,19 +371,18 @@ The tree above is the canonical view. This section records only what has a
 lifetime longer than one milestone.
 
 - `docs/milestones/M{X}.md` — milestone objectives; `docs/specs/M{X}S{Y}.md` — specs.
-  `docs/verifications/`, `docs/reviews/`, `docs/archive/` appear only when a spec
-  reaches those stages; none is open right now.
+  `docs/verifications/` and `docs/archive/` appear per milestone;
+  `docs/archive/M18-closure.md` is the latest.
 - `runtime/browser_profiles/<slug>/` — one Chromium profile per platform, holding
   `session.json` (`handle`, `verified_at`, `viewport`, `user_agent`; no secrets).
 - `storage/{logs,screenshots,exports}/` — runtime artifacts, gitignored.
 - `tests/{unit,integration,e2e,ai,fixtures}/` — the pytest suites the pipeline runs.
-  `tests/M20/` and the top-level `test_*.py` scripts are legacy leftovers, not
-  part of the SDD pipeline.
+  Retired suites live in `_archive/legacy/tests/` and are not collected.
 
 # WEB APPLICATION ARCHITECTURE
 
 `src/autonomedia/web/app.py` is the single FastAPI app; routers live in
-`src/autonomedia/web/routers/` (`health`, `ideas`, `preview`). The dashboard is
+`src/autonomedia/web/routers/` (`health`, `ideas`, `preview`, `connections`, `contents`). The dashboard is
 vanilla HTML/JS in `frontend/public/index.html` + `frontend/static/app.js` —
 no React, no Jinja2 templates. Routes are registered in `app.py`; nothing
 starts a second FastAPI app.

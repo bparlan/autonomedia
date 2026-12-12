@@ -1,5 +1,8 @@
 {
-  "active_milestone": "M18",
-  "pipeline_stage": "Closure",
-  "status": "M18S2 VERIFIED (INC-19, v0.11.0); M18 closure ready - see docs/verifications/V-18S2-01.md"
+  "active_milestone": null,
+  "pipeline_stage": "Closed",
+  "status": "M18 closed 2026-12-12 (INC-18 v0.10.0, INC-19 v0.11.0) - docs/archive/M18-closure.md",
+  "last_milestone": "M18",
+  "closure_record": "docs/archive/M18-closure.md",
+  "next_action": "Operator direction for a new milestone (new spec + ledger with bumped spec_id)"
 }

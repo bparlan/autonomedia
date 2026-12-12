@@ -54,8 +54,7 @@ Local-first autonomous publishing runtime. Deterministic. Modular. Browser-first
 │   ├── milestones/      # Milestone objectives
 │   ├── specs/           # Active technical specs
 │   ├── verifications/   # Quality gates & test plans
-│   ├── reviews/         # Reality vs. plan audits
-│   └── archive/         # Completed milestone learnings
+│   └── archive/         # Milestone closure records
 ├── runtime/       # Async/queue flow
 │   ├── browser_profiles
 │   ├── sessions
@@ -63,10 +62,12 @@ Local-first autonomous publishing runtime. Deterministic. Modular. Browser-first
 ├── scripts/
 │   ├── checks/          # Diagnostics & platform verifications
 │   └── db/              # Migrations & schema updates
+├── frontend/            # Rail UI (public/index.html, static/app.js)
 ├── src/                 # Application code
 ├── tests/               # Unit, integration, e2e
-├── runtime/             # Ephemeral state (browser profiles, sessions)
-└── storage/             # Persistent outputs (logs, screenshots, exports)
+├── plans/               # Frozen plan records
+├── storage/             # Persistent outputs (logs, screenshots, exports)
+└── _archive/            # Frozen historical artifacts (never imported)
 ```
 
 ## Development Protocol
