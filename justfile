@@ -52,9 +52,11 @@ graph-scope-check scope:
 	@if [ -z "{{scope}}" ]; then echo 'Usage: just graph-scope-check file1.py,src/dir/'; exit 1; fi
 	@python3 scripts/checks/scope_gate.py --scope="{{scope}}"
 
-# Static checks: lint + typecheck
+# Static checks: lint + typecheck. `scripts/checks/` is covered; the legacy
+# `scripts/reauth/`, `scripts/platform_management.py` and one-shot `scripts/test_*.py`
+# keep pre-existing lint debt and stay out of the gate.
 check:
-	@uv run ruff check src/
+	@uv run ruff check src/ scripts/checks tests/
 	@uv run mypy
 
 # Static Validity Gate: verify test collection without execution

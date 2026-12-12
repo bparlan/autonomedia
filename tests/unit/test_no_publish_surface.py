@@ -73,7 +73,8 @@ def _called_names(tree: ast.AST) -> list[str]:
 )
 def test_platform_module_never_clicks(source):
     """No platform module calls a click API: a composer has nothing to click."""
-    clicks = [name for name in _called_names(ast.parse(source.read_text())) if name.startswith("click")]
+    calls = _called_names(ast.parse(source.read_text()))
+    clicks = [name for name in calls if name.startswith("click")]
 
     assert clicks == []
 

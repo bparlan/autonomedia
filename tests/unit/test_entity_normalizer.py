@@ -2,7 +2,9 @@ from autonomedia.content.transforms.entity_normalizer import EntityNormalizer
 
 
 def test_normalization():
-    normalizer = EntityNormalizer(registry_path="src/autonomedia/content/mention_registry.json")
+    normalizer = EntityNormalizer(
+        registry_path="src/autonomedia/content/mention_registry.json"
+    )
 
     # Test valid replacement
     text = "Check out openai innovations"

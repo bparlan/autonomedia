@@ -8,7 +8,9 @@ Usage:
     python3 scripts/checks/scope_gate.py --scope="src/,tests/,justfile"
 
 An entry ending in "/" (or resolving to a directory) is a directory prefix;
-anything else must match a file path exactly. Two paths are always allowed:
+anything else must match a file path exactly. A lone "." declares the whole
+working tree, which is the honest declaration for a repo-wide archival commit.
+Two paths are always allowed:
 the graph artifacts (`.omp/graph/`) and nested worktrees (`.omp/worktrees/`),
 because they are generated/ignored and never part of a review surface.
 
@@ -65,6 +67,8 @@ def is_allowed(path: str, root: Path, declared: list[str]) -> bool:
     if path.startswith(IGNORED_PREFIXES):
         return True
     for entry in declared:
+        if entry in (".", "/"):
+            return True
         if entry.endswith("/"):
             if path.startswith(entry):
                 return True

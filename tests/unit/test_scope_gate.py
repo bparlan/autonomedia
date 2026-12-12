@@ -130,6 +130,22 @@ def test_exact_file_declaration_excludes_sibling(repo):
     assert "src/b.py" in result.stdout
 
 
+def test_dot_scope_allows_the_whole_working_tree(repo):
+    write(repo, "src/a.py", "a\n")
+    commit(repo)
+
+    write(repo, "src/a.py", "changed\n")
+    write(repo, "src/nested/b.py")
+    write(repo, "file.txt")
+
+    assert run_gate(repo, ".").returncode == 0
+
+    result = run_gate(repo, "src/")
+
+    assert result.returncode == 1
+    assert "file.txt" in result.stdout
+
+
 @pytest.mark.parametrize("scope", ["", " , "])
 def test_empty_scope_is_rejected_even_on_a_clean_tree(repo, scope):
     write(repo, "src/a.py")
