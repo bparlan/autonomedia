@@ -1,6 +1,6 @@
 {
   "spec_id": "SPEC-AUTONOMEDIA-MVP-V1",
-  "total_increments": 17,
+  "total_increments": 18,
   "increments": [
     {
       "id": "INC-01",
@@ -403,6 +403,41 @@
         ".env.example",
         "plans/autonomedia-mvp-plan-v2.md",
         ".omp/work_ledger.json"
+      ]
+    },
+    {
+      "id": "INC-18",
+      "title": "M18S1: compose-only runtime (no publish path)",
+      "status": "VERIFIED",
+      "spec": "docs/specs/M18S1.md",
+      "allowlist": [
+        "README.md",
+        "justfile",
+        ".env.example",
+        "pyproject.toml",
+        "uv.lock",
+        "concepts_brief.md",
+        "docs/CHANGELOG.md",
+        "docs/PLAYBOOK.md",
+        "docs/milestones/",
+        "docs/specs/",
+        ".omp/work_ledger.json",
+        "src/autonomedia/",
+        "tests/"
+      ],
+      "test_command": "just check && uv run python -m pytest -q && uv run python -m pytest tests/integration -q && uv run python -m pytest tests/e2e/use_cases -q",
+      "acceptance": [
+        "no runtime code path submits content: handlers implement compose() and no module under src/autonomedia/platforms/ clicks a publish control",
+        "composing a missing profile raises ProfileMissing and leaves the idea status unchanged with no post_history row",
+        "the scheduler composes every verified platform of a ready idea and writes no history",
+        "autonomedia.__version__ is the only version literal; pyproject resolves it dynamically and /api/health reports it",
+        "docs describe the compose-only contract, with no retired token or publish identifiers in README, PLAYBOOK, ROADMAP, .env.example"
+      ],
+      "decisions": [
+        "Compose-only is enforced structurally: post() was removed rather than gated behind a flag, so no configuration can enable submission",
+        "record_post/mark_posted stay in the store as the future publish recorder but have no caller in the compose path",
+        "attempt accounting, cooldown, exponential backoff and the research/summary AI providers were deleted with the publish path instead of being kept as dead options",
+        "normalize_content became a pure sync helper and ensure_profile stayed sync; handlers had awaited both, which made real compose unreachable"
       ]
     }
   ]
