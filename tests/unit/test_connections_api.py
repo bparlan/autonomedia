@@ -12,10 +12,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from autonomedia.browser.session import write_session
+from autonomedia.browser.connect import ConnectTimeoutError
+from autonomedia.browser.session import session_path, write_session
 from autonomedia.core import database
 from autonomedia.core.status import EXPIRED, GREEN, UNINITIALIZED
 from autonomedia.web.main import app
+from autonomedia.web.routers import connections as connections_router
 
 
 @pytest.fixture
@@ -97,3 +99,158 @@ def test_delete_connection_removes_only_that_platform(client):
         "linkedin",
         "x",
     ]
+
+
+def test_connect_rejects_a_whitespace_handle(client, monkeypatch):
+    calls = []
+
+    async def connect_stub(platform, *, handle):
+        calls.append((platform, handle))
+        return {"profile_path": ""}
+
+    monkeypatch.setattr(connections_router, "connect", connect_stub)
+
+    response = client.post(
+        "/api/connections/mastodon/connect", json={"handle": "   "}
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "a handle is required to connect"
+    assert calls == []
+
+
+def test_connect_persists_the_trimmed_handle_and_derived_status(
+    client, tmp_path, monkeypatch
+):
+    profile = tmp_path / "profiles" / "mastodon"
+    written = {}
+
+    async def connect_stub(platform, *, handle):
+        session = write_session(profile, handle)
+        written.update(session)
+        database.upsert_connection(
+            platform, str(profile), status=GREEN, last_check=session["verified_at"]
+        )
+        return {"profile_path": str(profile)}
+
+    monkeypatch.setattr(connections_router, "connect", connect_stub)
+
+    response = client.post(
+        "/api/connections/mastodon/connect", json={"handle": "  operator  "}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["platform"] == "mastodon"
+    assert body["profile_path"] == str(profile)
+    assert body["status"] == GREEN
+    assert body["handle"] == "operator"
+    assert body["verified_at"] == written["verified_at"]
+
+    roster_row = _connection(client, "mastodon")
+    assert roster_row["profile_path"] == str(profile)
+    assert roster_row["status"] == GREEN
+    assert roster_row["handle"] == "operator"
+    assert roster_row["verified_at"] == body["verified_at"]
+
+
+def test_connect_maps_a_login_timeout_to_408(client, monkeypatch):
+    async def connect_stub(platform, *, handle):
+        raise ConnectTimeoutError(f"{platform}: login not detected within 300s")
+
+    monkeypatch.setattr(connections_router, "connect", connect_stub)
+
+    response = client.post(
+        "/api/connections/mastodon/connect", json={"handle": "operator"}
+    )
+
+    assert response.status_code == 408
+    assert response.json()["detail"] == "mastodon: login not detected within 300s"
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "kwargs"),
+    [
+        ("post", "/api/connections/bluesky/connect", {"json": {"handle": "operator"}}),
+        ("post", "/api/connections/bluesky/refresh", {}),
+        ("delete", "/api/connections/bluesky?confirm=true", {}),
+    ],
+)
+def test_unknown_platform_is_404(client, method, path, kwargs):
+    response = getattr(client, method)(path, **kwargs)
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "unknown platform: bluesky"
+
+
+def test_refresh_persists_the_derived_status_at_the_recorded_path(client, tmp_path):
+    profile = tmp_path / "recorded" / "mastodon"
+    database.upsert_connection(
+        "mastodon",
+        str(profile),
+        status=EXPIRED,
+        last_check="2000-01-01T00:00:00+00:00",
+    )
+    session = write_session(profile, "operator")
+
+    response = client.post("/api/connections/mastodon/refresh")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["profile_path"] == str(profile)
+    assert body["status"] == GREEN
+
+    stored = database.get_connection("mastodon")
+    assert stored["profile_path"] == str(profile)
+    assert stored["status"] == GREEN
+    assert datetime.fromisoformat(stored["last_check"]) == datetime.fromisoformat(
+        session["verified_at"]
+    )
+
+
+@pytest.mark.parametrize("query", ["", "?confirm=false"])
+def test_delete_without_confirm_leaves_the_profile_alone(client, tmp_path, query):
+    profile = tmp_path / "recorded" / "mastodon"
+    session = write_session(profile, "operator")
+    database.upsert_connection(
+        "mastodon", str(profile), status=GREEN, last_check=session["verified_at"]
+    )
+
+    response = client.delete(f"/api/connections/mastodon{query}")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "removal requires confirm=true"
+    assert session_path(profile).exists()
+    assert database.get_connection("mastodon") == {
+        "platform": "mastodon",
+        "profile_path": str(profile),
+        "status": GREEN,
+        "last_check": session["verified_at"],
+    }
+
+
+def test_delete_wipes_the_recorded_profile_not_the_default(
+    client, tmp_path, monkeypatch
+):
+    default_profile = tmp_path / "default" / "mastodon"
+    monkeypatch.setenv("MASTODON_BROWSER_DATA_DIR", str(default_profile))
+    profile = tmp_path / "recorded" / "mastodon"
+    session = write_session(profile, "operator")
+    database.upsert_connection(
+        "mastodon", str(profile), status=GREEN, last_check=session["verified_at"]
+    )
+
+    response = client.delete("/api/connections/mastodon?confirm=true")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["profile_path"] == str(profile)
+    assert body["status"] == UNINITIALIZED
+    assert not session_path(profile).exists()
+    assert not profile.exists()
+    assert database.get_connection("mastodon") == {
+        "platform": "mastodon",
+        "profile_path": str(profile),
+        "status": UNINITIALIZED,
+        "last_check": None,
+    }

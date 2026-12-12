@@ -31,35 +31,157 @@ async function updateHealth() {
     }
 }
 
+function statusSummary(rows) {
+    const green = rows.filter((row) => row.status === 'green').length;
+    if (!rows.length) return { text: 'No platforms configured', tone: 'warning' };
+    if (green === rows.length) {
+        return { text: `All ${rows.length} platforms connected`, tone: 'healthy' };
+    }
+    return { text: `${green} of ${rows.length} platforms connected`, tone: 'warning' };
+}
+
+function renderRoster(rows) {
+    const roster = document.getElementById('connection-roster');
+    roster.innerHTML = '';
+    if (!rows.length) {
+        const empty = document.createElement('div');
+        empty.className = 'connection';
+        empty.textContent = 'No platforms yet';
+        roster.appendChild(empty);
+        return;
+    }
+    for (const row of rows) {
+        const entry = document.createElement('div');
+        entry.className = 'connection';
+        const dot = document.createElement('span');
+        dot.className = `dot ${row.status}`;
+        dot.setAttribute('aria-label', row.status);
+        const text = document.createElement('span');
+        text.textContent = `${row.platform}: ${row.status}`;
+        text.title = row.verified_at
+            ? `account ${row.handle || 'unknown'} · verified ${row.verified_at}`
+            : 'never verified';
+        entry.append(dot, text);
+        roster.appendChild(entry);
+    }
+}
+
+function renderRailStatus(rows) {
+    const badge = document.getElementById('rail-status');
+    const summary = statusSummary(rows);
+    badge.textContent = summary.text;
+    badge.className = `status-badge rail-status ${summary.tone}`;
+}
+
+function renderPlatformCards(rows) {
+    for (const row of rows) {
+        const card = document.querySelector(`.platform-card[data-platform="${row.platform}"]`);
+        if (!card) continue;
+        const status = card.querySelector('.platform-status');
+        status.innerHTML = '';
+        status.appendChild(indicator('status', row.status));
+        const account = document.createElement('span');
+        account.className = 'muted';
+        account.textContent = row.handle ? `account ${row.handle}` : 'no account recorded';
+        const verified = document.createElement('span');
+        verified.className = 'muted';
+        verified.textContent = row.verified_at
+            ? `verified ${row.verified_at}`
+            : 'never verified';
+        const path = document.createElement('span');
+        path.className = 'muted';
+        path.textContent = row.profile_path;
+        path.title = row.profile_path;
+        status.append(account, verified, path);
+        const input = card.querySelector('[data-handle]');
+        if (input && document.activeElement !== input && !input.value.trim()) {
+            input.value = row.handle || '';
+        }
+    }
+}
+
 async function loadConnections() {
     const roster = document.getElementById('connection-roster');
     try {
         const response = await fetch('/api/connections');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const rows = await response.json();
-        roster.innerHTML = '';
-        if (!rows.length) {
-            const empty = document.createElement('div');
-            empty.className = 'connection';
-            empty.textContent = 'No platforms yet';
-            roster.appendChild(empty);
-            return;
-        }
-        for (const row of rows) {
-            const entry = document.createElement('div');
-            entry.className = 'connection';
-            const dot = document.createElement('span');
-            dot.className = `dot ${row.status}`;
-            dot.setAttribute('aria-label', row.status);
-            const text = document.createElement('span');
-            text.textContent = `${row.platform}: ${row.status}`;
-            text.title = row.last_check ? `last verified ${row.last_check}` : 'never verified';
-            entry.append(dot, text);
-            roster.appendChild(entry);
-        }
+        renderRoster(rows);
+        renderRailStatus(rows);
+        renderPlatformCards(rows);
     } catch (err) {
         roster.innerHTML = '';
         roster.appendChild(indicator('connections', 'unknown'));
+        const badge = document.getElementById('rail-status');
+        badge.textContent = `Connection status unknown: ${err.message}`;
+        badge.className = 'status-badge rail-status warning';
+    }
+}
+
+async function connectPlatform(platform, button) {
+    const card = button.closest('.platform-card');
+    const input = card.querySelector('[data-handle]');
+    const handle = input.value.trim();
+    if (!handle) {
+        alert(`Enter your ${platform} handle before connecting.`);
+        input.focus();
+        return;
+    }
+    const status = card.querySelector('.platform-status');
+    button.disabled = true;
+    status.textContent = `Waiting for ${platform} sign-in in the browser window...`;
+    try {
+        const response = await fetch(`/api/connections/${platform}/connect`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ handle }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        await loadConnections();
+    } catch (err) {
+        status.textContent = `Connect failed: ${err.message}`;
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function refreshPlatform(platform, button) {
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/connections/${platform}/refresh`, {
+            method: 'POST',
+        });
+        if (!response.ok) {
+            const detail = await response.json().catch(() => ({}));
+            throw new Error(detail.detail || `HTTP ${response.status}`);
+        }
+        await loadConnections();
+    } catch (err) {
+        alert(`Refresh failed: ${err.message}`);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function removePlatform(platform, button) {
+    const ok = confirm(
+        `Remove ${platform}? This wipes its local browser profile and recorded account.`,
+    );
+    if (!ok) return;
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/connections/${platform}?confirm=true`, {
+            method: 'DELETE',
+        });
+        if (!response.ok) {
+            const detail = await response.json().catch(() => ({}));
+            throw new Error(detail.detail || `HTTP ${response.status}`);
+        }
+        await loadConnections();
+    } catch (err) {
+        alert(`Remove failed: ${err.message}`);
+        button.disabled = false;
     }
 }
 
@@ -179,6 +301,9 @@ function switchView(viewName) {
     }
     document.body.classList.remove('nav-open');
     document.getElementById('nav-toggle').setAttribute('aria-expanded', 'false');
+    if (viewName === 'platforms') {
+        loadConnections();
+    }
 }
 
 async function setApproval(ideaId, platform, verified, button) {
@@ -433,6 +558,18 @@ document.getElementById('trigger-btn').addEventListener('click', triggerPost);
 document.getElementById('create-btn').addEventListener('click', createIdea);
 document.getElementById('refresh-ideas-btn').addEventListener('click', loadIdeas);
 document.getElementById('refresh-contents-btn').addEventListener('click', loadContents);
+document.getElementById('view-platforms').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-action]');
+    if (!button) return;
+    const platform = button.dataset.platform;
+    if (button.dataset.action === 'connect') {
+        connectPlatform(platform, button);
+    } else if (button.dataset.action === 'refresh') {
+        refreshPlatform(platform, button);
+    } else if (button.dataset.action === 'remove') {
+        removePlatform(platform, button);
+    }
+});
 document.querySelectorAll('.nav-item').forEach((button) => {
     button.addEventListener('click', () => switchView(button.dataset.view));
 });

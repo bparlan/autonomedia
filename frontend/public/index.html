@@ -42,10 +42,37 @@
             border-radius: var(--radius);
         }
         .rail-title {
-            font-size: 1rem;
+            font-size: 1.1rem;
             font-weight: bold;
+            line-height: 1.3;
             color: var(--accent);
-            margin: 0 0 0.25rem;
+            margin: 0 0 0.5rem;
+        }
+        .rail-status {
+            font-size: 0.8rem;
+            padding: 0.35rem 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+        .status-badge.warning {
+            background-color: rgba(245, 158, 11, 0.2);
+            color: var(--warning);
+            border: 1px solid var(--warning);
+        }
+        .platform-status {
+            display: grid;
+            gap: 0.25rem;
+            margin: 0.75rem 0;
+            font-size: 0.85rem;
+        }
+        .platform-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+        button.danger {
+            background-color: transparent;
+            color: var(--error);
+            border-color: var(--error);
         }
         .rail-meta {
             font-size: 0.75rem;
@@ -102,17 +129,6 @@
             overflow-y: auto;
             padding: 2rem;
         }
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 1rem;
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 1rem;
-            margin-bottom: 2rem;
-        }
-        h1 { margin: 0; font-size: 1.5rem; color: var(--accent); }
         .card {
             background-color: var(--surface);
             border: 1px solid var(--border);
@@ -216,8 +232,9 @@
 
     <div class="layout">
         <nav id="sidebar" class="sidebar" aria-label="Main navigation">
-            <p class="rail-title">Autonomedia</p>
+            <h1 class="rail-title">Autonomedia Control Dashboard</h1>
             <div class="rail-meta" id="rail-version" role="status" aria-label="Version">version … · increment …</div>
+            <div id="rail-status" class="status-badge rail-status" role="status" aria-label="Platform connection summary">loading…</div>
 
             <div class="rail-section">System</div>
             <div id="health-grid" role="region" aria-label="System health component status">
@@ -237,11 +254,6 @@
         </nav>
 
         <main class="main">
-            <header>
-                <h1>Autonomedia Control Dashboard</h1>
-                <div id="connection-status" class="status-badge healthy" role="status" aria-label="Connection status">Connected</div>
-            </header>
-
             <section id="view-ideas" class="view" role="region" aria-label="Ideas view">
                 <div class="card" role="region" aria-label="Create idea form">
                     <h2 id="create-card-title">Create Idea (/api/ideas)</h2>
@@ -328,25 +340,52 @@
 
             <section id="view-platforms" class="view" role="region" aria-label="Platforms view" hidden>
                 <div class="card">
-                    <h2>Supported Platforms</h2>
+                    <h2>Platform Accounts</h2>
+                    <p class="muted">Sessions are established here. Sign in through the browser window that opens; the runtime never types credentials. Status is derived live from each local profile and its <code>session.json</code>. Removing a platform wipes its profile and recorded account.</p>
                     <div class="grid">
-                        <div class="platform-card">
+                        <div class="platform-card" data-platform="mastodon">
                             <h3>Mastodon</h3>
                             <p class="muted">Conversational and friendly. Up to 500 characters, hashtags welcome.</p>
+                            <div class="platform-status" role="status" aria-live="polite"><span class="muted">loading…</span></div>
+                            <div class="form-group">
+                                <label for="handle-mastodon">Account handle</label>
+                                <input type="text" id="handle-mastodon" data-handle="mastodon" placeholder="@you@mastodon.social">
+                            </div>
+                            <div class="platform-actions">
+                                <button type="button" data-action="connect" data-platform="mastodon" aria-label="Connect Mastodon">Connect</button>
+                                <button type="button" data-action="refresh" data-platform="mastodon" aria-label="Refresh Mastodon status">Refresh</button>
+                                <button type="button" class="danger" data-action="remove" data-platform="mastodon" aria-label="Remove Mastodon account">Remove</button>
+                            </div>
                         </div>
-                        <div class="platform-card">
+                        <div class="platform-card" data-platform="linkedin">
                             <h3>LinkedIn</h3>
                             <p class="muted">Professional title plus summary. Up to 3000 characters.</p>
+                            <div class="platform-status" role="status" aria-live="polite"><span class="muted">loading…</span></div>
+                            <div class="form-group">
+                                <label for="handle-linkedin">Account handle</label>
+                                <input type="text" id="handle-linkedin" data-handle="linkedin" placeholder="your-name">
+                            </div>
+                            <div class="platform-actions">
+                                <button type="button" data-action="connect" data-platform="linkedin" aria-label="Connect LinkedIn">Connect</button>
+                                <button type="button" data-action="refresh" data-platform="linkedin" aria-label="Refresh LinkedIn status">Refresh</button>
+                                <button type="button" class="danger" data-action="remove" data-platform="linkedin" aria-label="Remove LinkedIn account">Remove</button>
+                            </div>
                         </div>
-                        <div class="platform-card">
+                        <div class="platform-card" data-platform="x">
                             <h3>X (Twitter)</h3>
                             <p class="muted">Punchy hook. Up to 280 characters, up to 3 hashtags.</p>
+                            <div class="platform-status" role="status" aria-live="polite"><span class="muted">loading…</span></div>
+                            <div class="form-group">
+                                <label for="handle-x">Account handle</label>
+                                <input type="text" id="handle-x" data-handle="x" placeholder="@yourhandle">
+                            </div>
+                            <div class="platform-actions">
+                                <button type="button" data-action="connect" data-platform="x" aria-label="Connect X">Connect</button>
+                                <button type="button" data-action="refresh" data-platform="x" aria-label="Refresh X status">Refresh</button>
+                                <button type="button" class="danger" data-action="remove" data-platform="x" aria-label="Remove X account">Remove</button>
+                            </div>
                         </div>
                     </div>
-                </div>
-                <div class="card">
-                    <h2>Platform State</h2>
-                    <p class="muted">Connection state is derived from the local profile and its <code>session.json</code>. Connect and revoke run from the CLI: <code>autonomedia connect &lt;platform&gt;</code> and <code>autonomedia revoke &lt;platform&gt;</code>.</p>
                 </div>
             </section>
 

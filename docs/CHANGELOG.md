@@ -20,6 +20,16 @@ platform handlers remain compose-only.
   row for one idea/platform.
 - Dashboard: per-platform `publish <platform>` button, the latest attempt note,
   and status polling while a publish is in flight.
+- Dashboard Platforms page: per platform a live session line (state, account,
+  verified-at, profile path) plus `Connect`, `Refresh` and `Remove`. The left
+  rail carries the title and a global connection summary instead of a static
+  "Connected" badge.
+- `POST /api/connections/{platform}/connect` (headed operator login, waits for
+  the platform's own session), `POST /api/connections/{platform}/refresh`
+  (re-derive and persist status) and `DELETE /api/connections/{platform}`
+  (requires `confirm=true`).
+- `revoke(platform, profile_dir)` accepts the recorded profile path so Remove
+  wipes exactly what the dashboard shows.
 
 ### Changed
 - `INV-1` narrows from "no publish path" to "no autonomous publish": nothing

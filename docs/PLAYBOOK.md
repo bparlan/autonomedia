@@ -30,9 +30,10 @@
   Editing an already-stored draft revokes approval (status returns to
   `pending_rewrite`, `approved_at` clears), so approve the new text again
   before publishing.
-- Login state lives only in the persistent browser profile created by
-  `just connect <platform>` and in its `session.json`. The runtime reads no API
-  token, logs no cookie, and never types into a credential field.
+- Login state lives only in the persistent browser profile and its
+  `session.json`, created by a connect — the dashboard's Platforms page or
+  `just connect <platform>`. The runtime reads no API token, logs no cookie, and
+  never types into a credential field.
 - `autonomedia.__version__` is the only version in the tree; `pyproject.toml`,
   `/api/health`, and the `docs/CHANGELOG.md` heading all derive from it.
 - Connection health is derived, never probed: `connection_status()` reads
@@ -282,9 +283,9 @@ React build and no server-side template engine.
 **Symptom:** The scheduler logs a `ProfileMissing` or a Playwright timeout for
 one platform while another platform of the same idea composes fine.
 
-**Cause:** The operator never ran `just connect <platform>` for that profile, or
-the platform re-rendered its composer mid-typing and the compose selector went
-stale.
+**Cause:** The operator never connected that platform (dashboard Platforms page
+or `just connect <platform>`), or the platform re-rendered its composer
+mid-typing and the compose selector went stale.
 
 **Detection:**
 - `handler.log_event` carries `ProfileMissing: no browser profile at <dir>`.
@@ -292,9 +293,10 @@ stale.
   `post_history` row; any other compose exception writes exactly one `failed`
   row with the draft's `content_id`.
 
-**Mitigation:** Run `just connect <platform>` and compose again. Composition is
-idempotent by nature: nothing was submitted, so retrying cannot double-post.
-Never "fix" this by auto-creating a profile or by adding a submit step.
+**Mitigation:** Connect the platform (dashboard Platforms page or
+`just connect <platform>`) and compose again. Composition is idempotent by
+nature: nothing was submitted, so retrying cannot double-post. Never "fix" this
+by auto-creating a profile or by adding a submit step.
 
 ---
 

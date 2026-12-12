@@ -120,9 +120,11 @@ literals:
   a permalink or the timeline entry, screenshots, and closes the attempt as
   `published`, `needs_review` or `needs_auth`. There is no retry loop.
 - **Session plane (`src/autonomedia/browser/`)** — `connect` opens the platform
-  in the operator's own profile and waits for the human; `revoke` wipes it.
-  `connection_status()` derives `green` / `expired` / `uninitialized` / `unknown`
-  from `session.json` and the profile dir, with no browser launch and no request.
+  in the operator's own profile and waits for the human; `revoke` wipes the
+  recorded profile. `connection_status()` derives `green` / `expired` /
+  `uninitialized` / `unknown` from `session.json` and the profile dir, with no
+  browser launch and no request. The dashboard's Platforms page drives all three
+  actions against the same functions.
 - **Platforms (`src/autonomedia/platforms/`)** — per-platform handlers behind
   `src/autonomedia/core/platform/`: `compose(content, options)` opens the
   platform composer, types the draft (45–140 ms per key, 150–600 ms between
@@ -135,7 +137,7 @@ literals:
   `connect <platform>`, `revoke <platform>` (packaged as `autonomedia-ideas`).
 - **Web (`src/autonomedia/web/`)** — FastAPI app serving the dashboard at `/`
   and JSON under `/api`: `health`, `ideas` (including `publish`), `preview`,
-  `connections`, `contents`.
+  `connections` (list, connect, refresh, remove), `contents`.
 - **Logging (`src/autonomedia/core/logging.py`)** — stdlib logging configuration
   used by the runtime.
 
@@ -171,8 +173,9 @@ cp .env.example .env   # optional; every setting has a local default
 | Minimum publish spacing | `30` seconds | `PUBLISH_MIN_INTERVAL_SECONDS` |
 
 There are no tokens to configure. Login state lives in the persistent browser
-profile that `just connect <platform>` creates and `just revoke <platform>`
-wipes; the runtime never reads, logs, or transmits cookies.
+profile created by a connect — the dashboard's Platforms page or
+`just connect <platform>` — and wiped by Remove or `just revoke <platform>`;
+the runtime never reads, logs, or transmits cookies.
 
 ---
 

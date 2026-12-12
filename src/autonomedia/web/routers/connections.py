@@ -1,19 +1,99 @@
-"""Connections router: the session-plane roster shown in the rail."""
+"""Connections router: the account plane shared by the rail and Platforms page.
+
+One row per supported platform. Status is never echoed from the stored
+``connections.status`` column; it is derived from the profile and its
+``session.json`` on every read, so the rail and the Platforms page always show
+the same live answer. Connect, refresh and remove are the operator actions the
+Platforms page drives.
+"""
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
-from autonomedia.browser.session import connection_status
-from autonomedia.core.database import async_list_connections
+from autonomedia.browser.connect import ConnectTimeoutError, connect, revoke
+from autonomedia.browser.session import connection_status, read_session
+from autonomedia.core.config import PLATFORMS, settings
+from autonomedia.core.database import async_list_connections, upsert_connection
 
 router = APIRouter(prefix="/connections", tags=["connections"])
 
 
+class ConnectRequest(BaseModel):
+    handle: str
+
+
+def _row(platform: str, profile_path: str) -> dict[str, Any]:
+    """Return the live view of one platform's account."""
+    session = read_session(profile_path) or {}
+    return {
+        "platform": platform,
+        "profile_path": profile_path,
+        "status": connection_status(profile_path),
+        "handle": session.get("handle"),
+        "verified_at": session.get("verified_at"),
+    }
+
+
+def _require_platform(platform: str) -> None:
+    if platform not in PLATFORMS:
+        raise HTTPException(status_code=404, detail=f"unknown platform: {platform}")
+
+
+async def _roster() -> list[dict[str, Any]]:
+    rows = await async_list_connections()
+    paths = {row["platform"]: row["profile_path"] for row in rows}
+    return [
+        _row(platform, paths.get(platform) or str(settings.profile_dir(platform)))
+        for platform in sorted(PLATFORMS)
+    ]
+
+
 @router.get("")
 async def list_connections() -> list[dict[str, Any]]:
-    """Return each platform with its live status derived from the profile."""
+    """Return each supported platform with its live status and account."""
+    return await _roster()
+
+
+@router.post("/{platform}/connect")
+async def connect_platform(platform: str, request: ConnectRequest) -> dict[str, Any]:
+    """Log in once through a headed browser and record the session."""
+    _require_platform(platform)
+    handle = request.handle.strip()
+    if not handle:
+        raise HTTPException(status_code=422, detail="a handle is required to connect")
+    try:
+        record = await connect(platform, handle=handle)
+    except ConnectTimeoutError as exc:
+        raise HTTPException(status_code=408, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _row(platform, record["profile_path"])
+
+
+@router.post("/{platform}/refresh")
+async def refresh_platform(platform: str) -> dict[str, Any]:
+    """Re-derive one platform's status from its profile and persist it."""
+    _require_platform(platform)
     rows = await async_list_connections()
-    return [
-        {**row, "status": connection_status(row["profile_path"])} for row in rows
-    ]
+    paths = {row["platform"]: row["profile_path"] for row in rows}
+    profile_path = paths.get(platform) or str(settings.profile_dir(platform))
+    row = _row(platform, profile_path)
+    upsert_connection(platform, profile_path, row["status"], row["verified_at"])
+    return row
+
+
+@router.delete("/{platform}")
+async def remove_platform(platform: str, confirm: bool = False) -> dict[str, Any]:
+    """Wipe one platform's profile and session; ``confirm`` is mandatory."""
+    _require_platform(platform)
+    if not confirm:
+        raise HTTPException(
+            status_code=400, detail="removal requires confirm=true"
+        )
+    rows = await async_list_connections()
+    paths = {row["platform"]: row["profile_path"] for row in rows}
+    profile_path = paths.get(platform) or str(settings.profile_dir(platform))
+    record = revoke(platform, profile_path)
+    return _row(platform, record["profile_path"])

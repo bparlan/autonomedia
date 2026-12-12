@@ -131,17 +131,23 @@ async def connect(
     }
 
 
-def revoke(platform: str) -> dict[str, Any]:
-    """Delete the session and wipe the local profile for one platform."""
-    profile_dir = Path(settings.profile_dir(platform))
-    delete_session(profile_dir)
-    if profile_dir.is_dir():
-        shutil.rmtree(profile_dir)
-    upsert_connection(platform, str(profile_dir), status=UNINITIALIZED)
+def revoke(platform: str, profile_dir: str | Path | None = None) -> dict[str, Any]:
+    """Delete the session and wipe the local profile for one platform.
+
+    ``profile_dir`` overrides the default path so callers that know the
+    recorded profile (the web account plane) wipe what they display.
+    """
+    if profile_dir is None:
+        profile_dir = settings.profile_dir(platform)
+    target = Path(profile_dir)
+    delete_session(target)
+    if target.is_dir():
+        shutil.rmtree(target)
+    upsert_connection(platform, str(target), status=UNINITIALIZED)
     return {
         "platform": platform,
         "status": UNINITIALIZED,
-        "profile_path": str(profile_dir),
+        "profile_path": str(target),
     }
 
 
