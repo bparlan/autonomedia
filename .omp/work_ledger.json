@@ -517,7 +517,7 @@
         "Publish attempts never consume the compose retry budget: attempt_count and MAX_ATTEMPTS are untouched",
         "The publish transaction records attempting before launch so an interrupted run is visible instead of silent"
       ],
-      "shipped_in": "pending",
+      "shipped_in": "eb8ce73",
       "verification": "docs/verifications/V-19S1-01.md"
     }
   ]
