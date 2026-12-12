@@ -38,6 +38,7 @@ line-length = 88
 target-version = "py312"
 fix = true # auto-fix issues when running `ruff check --fix`
 extend-exclude = [
+    "_archive/", # frozen history; `fix = true` must never rewrite it
     ".omp/worktrees/",
     ".omp/graph/",
     "build/",
