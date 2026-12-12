@@ -334,6 +334,13 @@ async def test_preview_renders_the_draft_the_scheduler_composes(
     assert second.json()["results"][platform]["rewrite"] == preview
     assert _draft_count(db, idea["id"], platform) == 1
 
+    edited = "operator edited draft\nsecond line\n"
+    edited_row = save_content(idea["id"], platform, edited)
+    third = client.post(endpoint, json={"platforms": [platform]})
+    assert third.json()["results"][platform]["rewrite"] == edited
+    assert latest_content(idea["id"], platform)["id"] == edited_row["id"]
+    assert _draft_count(db, idea["id"], platform) == 2
+
     assert await scheduler.compose_platform(idea, platform) is True
-    assert calls[platform][0][2] == preview
-    assert latest_content(idea["id"], platform)["id"] == stored["id"]
+    assert calls[platform][0][2] == edited
+    assert latest_content(idea["id"], platform)["id"] == edited_row["id"]
