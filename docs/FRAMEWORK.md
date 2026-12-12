@@ -291,10 +291,10 @@ We build an "autonomous media operations system" with a user-centric design, not
 
 ## UI Framework Strategy
 
-Autonomedia employs a hybrid UI framework strategy:
+Autonomedia ships one UI: a vanilla HTML/JS dashboard.
 
--   **FastAPI & Jinja2:** For simpler, server-rendered pages and foundational UI elements.
--   **React (for Dashboards):** For complex, interactive dashboards and dynamic data visualization (e.g., advanced analytics, real-time status updates, intricate `Idea` management interfaces).
+-   **`frontend/public/index.html` + `frontend/static/app.js`:** single page, fetches the JSON API, no build step, no framework.
+-   **FastAPI JSON routes:** `src/autonomedia/web/routers/{health,ideas,preview}.py`. No server-side templating (no Jinja2) and no React/JSX anywhere in the tree.
 
 Constraints:
 -   Prioritize "Fewer clicks to resolve work" over "Fewer pages."
@@ -333,252 +333,54 @@ autonomedia/
 │   └── db/                 # Migrations & schema updates
 ├── src/                     # Application code
 │   ├── autonomedia/
-│   │   ├── ai/             # AI-related modules
-│   │   │   ├── rewriting/  # Content rewriting (base, gemini.py)
-│   │   │   └── ...
-│   │   ├── api/            # API endpoints (health.py, router.py)
-│   │   ├── core/           # Core business logic (scheduler.py, posting_routine.py, worker.py, logger.py, security.py, error_resolver.py, poller.py, verification.py, config/, db/, observability/, analytics/)
-│   │   │   └── scheduler.py # Idea scheduling engine
-│   │   ├── content/        # Content-related modules
-│   │   │   ├── ingestion/  # Content ingestor
-│   │   │   └── mention_registry.json # Whitelist Contact Truth Registry
-│   │   ├── database/       # Database client and schema (client.py, schema.py)
-│   │   ├── platforms/      # Platform-specific adapters (mastodon/, linkedin/, x/, ...)
-│   │   │   └── mastodon/   # Mastodon platform handler (task_handler.py, post_handler.py)
-│   │   └── web/            # Web application components
-│   │       ├── main.py     # Main FastAPI app entry point
-│   │       ├── router.py   # Web router
-│   │       ├── models.py   # Pydantic/SQLAlchemy models
-│   │       ├── templates/  # Jinja2 templates (health.html, dashboard.html, etc.)
-│   │       └── ui/         # React components (e.g., health.jsx)
+│   │   ├── __init__.py     # Single version source (__version__)
+│   │   ├── scheduler.py    # Compose-only scheduler loop
+│   │   ├── run_manual.py   # One-shot manual compose entrypoint
+│   │   ├── agents/         # Local agent helpers (analytics_assistant)
+│   │   ├── ai/             # provider adapters (moderation/, ollama/, openrouter/)
+│   │   ├── api/            # API helpers (health.py, router.py)
+│   │   ├── apps/           # entrypoints (cli/, dashboard/, scheduler/)
+│   │   ├── browser/        # Playwright provider (profile, fingerprint, human-speed typing)
+│   │   ├── checks/         # runtime checks
+│   │   ├── cli/            # operator CLI
+│   │   ├── content/        # ingestion/, scheduling/, transforms/, mention_registry.json
+│   │   ├── core/           # database.py, logging.py, poller.py, status.py,
+│   │   │                   # config/settings.py, platform/{base,__init__}.py,
+│   │   │                   # observability/, analytics/, storage/, utils/
+│   │   ├── database/       # SQLite schema helpers
+│   │   ├── ingestion/      # content ingestor
+│   │   ├── platforms/      # mastodon/, linkedin/, x/, threads/, bluesky/, facebook_pages/
+│   │   └── web/            # app.py (FastAPI), main.py, routers/{health,ideas,preview}.py,
+│   │                       # ui/dashboard/ (vanilla JS, frontend/public/ + frontend/static/)
 │   └── ...
 ├── storage/                 # Persistent outputs (logs, screenshots, exports)
 ├── tests/                   # Unit, integration, and e2e tests
 │   └── M0/                 # Tests for Milestone 0
 └── pyproject.toml           # Project metadata and dependencies (uv)
 ```
-# PROJECT LAYOUT
+# PROJECT LAYOUT (DETAILED)
 
-```
-autonomedia/
-├── docs/                    # Canonical documentation
-│   ├── CHANGELOG.md        # Version history
-│   ├── DATA.md             # Database schema and ingestion strategy
-│   ├── FRAMEWORK.md        # Technology stack and architectural patterns
-│   ├── MILESTONES.md       # Milestone tracking and lifecycle
-│   ├── PLAYBOOK.md         # Operational procedures and failure modes
-│   ├── ROADMAP.md          # Project vision and phases
-│   ├── RUNTIME.md          # Execution model and observability
-│   ├── SPEC.md             # System architecture and APIs
-│   ├── AI_FLOW.md          # AI rewrite pipeline documentation
-│   └── STRUCTURE.md        # This file
-├── runtime/                # Ephemeral runtime state
-│   ├── browser_profiles/   # Chromium profiles (auto-generated)
-│   ├── sessions/           # Active session data
-│   └── tmp/                # Temporary files
-├── scripts/                # Operational scripts
-│   ├── checks/             # Health checks and diagnostics
-│   │   ├── check_health.py
-│   │   ├── check_platforms.py
-│   │   ├── check_status.py
-│   │   ├── verify_health.py
-│   │   ├── verify_telegram.py
-│   │   ├── check_all_platforms.py
-│   │   ├── check_data.py
-│   │   └── check_db.py
-│   ├── db/                 # Database migrations and updates
-│   │   ├── migrate_db.py
-│   │   ├── migrate_m10.py
-│   │   ├── migrate_m11.py
-│   │   ├── migrate_m12.py
-│   │   ├── migrate_m13.py
-│   │   ├── migrate_db.py
-│   │   └── verify_db.py
-│   └── [other scripts]     # Ingestion, content management, etc.
-├── storage/                # Persistent outputs
-│   ├── logs/               # Runtime logs
-│   ├── screenshots/        # Browser screenshots
-│   └── exports/            # Published content exports
-├── src/                    # Application code
-│   ├── autonomedia/
-│   │   ├── agents/         # AI agents
-│   │   │   └── posting_secretary/
-│   │   ├── ai/             # AI modules
-│   │   │   ├── analysis.py
-│   │   │   ├── planner.py
-│   │   │   └── rewriting/
-│   │   │       ├── base.py
-│   │   │       ├── context.py
-│   │   │       ├── gemini.py
-│   │   │       └── __init__.py
-│   │   ├── apps/           # Application entry points
-│   │   │   └── worker/
-│   │   ├── content/        # Content processing
-│   │   │   └── transforms/
-│   │   ├── core/           # Core infrastructure
-│   │   │   ├── config/
-│   │   │   ├── db/
-│   │   │   ├── observability/
-│   │   │   │   ├── monitor.py
-│   │   │   │   └── telegram.py
-│   │   │   ├── storage/
-│   │   │   │   └── analysis_storage.py
-│   │   │   ├── utils/
-│   │   │   │   └── verification.py
-│   │   │   ├── worker.py
-│   │   │   ├── logger.py
-│   │   │   ├── posting_routine.py
-│   │   │   ├── security.py
-│   │   │   ├── error_resolver.py
-│   │   │   └── poller.py
-│   │   ├── database/       # Database layer
-│   │   │   ├── client.py
-│   │   │   └── schema.py
-│   │   ├── ingestion/      # Content ingestion
-│   │   │   └── content_ingestor.py
-│   │   ├── platforms/      # Platform-specific handlers
-│   │   │   └── mastodon/
-│   │   │       └── task_handler.py
-│   │   └── web/            # Web application
-│   │       ├── main.py
-│   │       ├── models.py
-│   │       └── api/
-│   │           ├── comments.py
-│   │           ├── content.py
-│   │           └── likes.py
-│   ├── tests/              # Test suites
-│   │   ├── ai/
-│   │   ├── e2e/
-│   │   ├── fixtures/
-│   │   │   └── rewrite/
-│   │   ├── integration/
-│   │   ├── unit/
-│   │   └── [test files]
-│   ├── templates/          # Jinja2 HTML templates
-│   │   ├── base.html
-│   │   ├── content.html
-│   │   ├── dashboard.html
-│   │   ├── index.html
-│   │   ├── partials/
-│   │   │   ├── content_edit_form.html
-│   │   │   ├── content_row.html
-│   │   │   ├── edit_form.html
-│   │   │   └── review_form.html
-│   │   ├── registry.html
-│   │   ├── review.html
-│   │   └── rewrites.html
-│   └── web/                # Web app entry
-│       └── app.py
-├── .venv/                  # Python virtual environment (auto-generated)
-├── .gitignore
-├── .pre-commit-config.yaml
-├── justfile                 # Convenience commands
-├── pyproject.toml          # Project manifest and dependencies
-├── pytest.ini              # Test configuration
-└── README.md               # Project overview
+The tree above is the canonical view. This section records only what has a
+lifetime longer than one milestone.
 
-Milestone artifacts in docs/milestones/
-├── archive/                 # Completed milestones (M1-M14)
-│   ├── raw_artifacts/       # Test outputs and verification logs
-│   ├── M1_Content_Idea_Ingestion_AI_Analysis.md
-│   ├── M5B.md
-│   ├── M5C.md
-│   ├── M5X.md
-│   ├── M6.md
-│   ├── M7.md
-│   ├── M8-M11-Archive.md
-│   ├── M12.md
-│   ├── M12-findings.md
-│   ├── M13*.md (all variants)
-│   ├── M14.md
-│   └── [other artifacts]
-├── specs/                   # Active milestone specifications
-│   └── M14S1.md
-├── verifications/           # Active verification documents
-│   └── M14S1V.md
-└── reviews/                 # Active review documents
-    └── M14S1R.md
+- `docs/milestones/M{X}.md` — milestone objectives; `docs/specs/M{X}S{Y}.md` — specs.
+  `docs/verifications/`, `docs/reviews/`, `docs/archive/` appear only when a spec
+  reaches those stages; none is open right now.
+- `runtime/browser_profiles/<slug>/` — one Chromium profile per platform, holding
+  `session.json` (`handle`, `verified_at`, `viewport`, `user_agent`; no secrets).
+- `storage/{logs,screenshots,exports}/` — runtime artifacts, gitignored.
+- `tests/{unit,integration,e2e,ai,fixtures}/` — the pytest suites the pipeline runs.
+  `tests/M20/` and the top-level `test_*.py` scripts are legacy leftovers, not
+  part of the SDD pipeline.
 
-Test suites
-├── conftest.py              # Pytest configuration
-├── run_scenarios.py         # Scenario-based tests
-├── simple_test.py
-├── [test_m*.py files]       # Milestone-specific tests
-└── [test_*.py files]        # Module-specific tests
-```
-- ---
-- # WEB APPLICATION ARCHITECTURE
--
-- ### Entry Point
--
-- Primary FastAPI application entry point: `src/web/app.py`
--
-- This app serves the main Autonomedia web interface with the following domains:
-- - **Command Center:** Operational overview, triage, action queue
-- - **Content:** Idea backlogs, draft management
-- - **AI Review:** AI diff inspection and content regeneration
-- - **Platforms:** Platform-specific verification and status
-- - **Analytics:** Operational feedback and metrics
--
-- ### Dashboard Implementation
--
-- Health dashboard for infrastructure monitoring:
-- - **Location:** `src/autonomedia/web/ui/dashboard/health.jsx` (React component)
-- - **Template:** `src/autonomedia/web/templates/health.html` (fallback)
-- - **API Endpoint:** `GET /api/health` (requires implementation integration)
-- - **Integration:** Must be integrated into `src/web/app.py` router
--
-- ### Routing Pattern
--
-- All web routes follow this pattern:
-- 1. Domain extraction (per UX architecture)
-- 2. Single HTTP method per route (GET/POST only)
-- 3. Template-based rendering for HTML responses
-- 4. JSON responses for API endpoints
--
-- ### React vs Templates
--
-- **Preferred:** React components for complex, interactive UI
-- - Better state management
-- - Easier testing
-- - More maintainable
--
-- **Fallback:** Jinja2 templates (current implementation)
-- - Faster to implement
-- - No build step required
-- - Good for simple pages
--
-- ### Router Hierarchy
--
-- ```
-- src/web/app.py (Main entry point)
-- ├── / (Root)
-- ├── /content (Content management)
-- ├── /platforms (Platform status)
-- ├── /rewrites (AI rewrite management)
-- ├── /registry (Registry management)
-- ├── /health (Health dashboard)
-- └── /api/* (API endpoints)
--
-- src/autonomedia/web/api/* (API routers)
-- ├── comments.py
-- ├── content.py
-- └── likes.py
-- ```
--
-- ### Integration Rules
--
-- **NEW implementation MUST:**
-- - Integrate into `src/web/app.py` (NOT standalone server files)
-- - Use React components for dashboard UI (spec requires this)
-- - Register routes in app router
-- - Follow existing domain extraction pattern
--
-- **DO NOT:**
-- - Create separate FastAPI apps without clear justification
-- - Implement routes in inactive server files
-- - Use hardcoded HTML when React component is available
-- - Duplicate functionality between files
+# WEB APPLICATION ARCHITECTURE
+
+`src/autonomedia/web/app.py` is the single FastAPI app; routers live in
+`src/autonomedia/web/routers/` (`health`, `ideas`, `preview`). The dashboard is
+vanilla HTML/JS in `frontend/public/index.html` + `frontend/static/app.js` —
+no React, no Jinja2 templates. Routes are registered in `app.py`; nothing
+starts a second FastAPI app.
+
 # DIRECTORY ROLES
 
 ## docs/
@@ -661,43 +463,45 @@ Persistent outputs - committed to git.
 Asyncio throughout. No synchronous blocking.
 
 Main components:
-- scheduler
-- queue
-- workers
-- browser sessions
-- AI rewrite layer
-- analytics logger
+- scheduler loop (`src/autonomedia/scheduler.py`) and `run_manual.py`
+- per-platform browser profiles (`runtime/browser_profiles/<slug>/`)
+- platform handlers — `compose()` only
+- SQLite facade (`src/autonomedia/core/database.py`)
+- structured logging (`src/autonomedia/core/logging.py`)
+- FastAPI app + vanilla dashboard (`src/autonomedia/web/`, `frontend/`)
 
 ## Batch Execution
 
-Currently handled via background task (`asyncio.create_task`), but lacks atomic `batch_id` tracking. If a process interrupts, existing `rewriting` statuses are picked up on restart (potentially duplicating work if not idempotent).
+The scheduler iterates one idea at a time inside a single asyncio task; there is
+no batch identifier because a compose run writes no durable result. An
+interrupted run leaves the idea in `ready_to_post` and is safe to repeat.
 
 ## Error Resolution
 
-`worker.py` utilizes `ErrorResolver.classify()`.
+There is no retry engine. `process_idea` isolates each platform in its own
+`try/except`:
 
-- **Transient**: Triggers auto-retry.
-- **Fatal**: Immediately halts, updating status to `failed` to prevent infinite loops.
+- `ProfileMissing` → warning, that platform is skipped.
+- Any other exception → `logger.exception`, that platform is skipped.
+- The loop always sleeps 60 s and starts a fresh pass; because compose leaves
+  the idea in `ready_to_post`, the next pass retries it naturally.
 
 ## High-Level Flow
 
 ```text
-Dashboard (User adds Idea)
-→ Idea saved to DB (status: 'idea')
-→ User approves Idea (status: 'approved')
-→ PostingSecretary (Worker) polls 'approved'
-→ Secretary generates AI rewrites per platform
-→ Secretary validates content via ModerationAdapter
-→ Content staged in DB (status: 'prepared')
-→ Dashboard (User reviews AI output)
-→ User approves specific platform variants (status: 'ready_to_post')
-→ PostingExecutor (Worker) polls 'ready_to_post'
-→ Executor verifies post_history to prevent duplicates
-→ Executor executes browser automation
-→ Executor verifies successful post
-→ Saves logs/screenshots
-→ Promotes content to 'published'
+Dashboard (operator writes an idea, per-platform text)
+→ Idea saved to SQLite (status: 'idea')
+→ Operator approves it for one or more platforms (status: 'ready_to_post')
+→ Scheduler loop (or `just run-manual`) selects it via get_ready_ideas()
+→ Handler opens the platform profile and calls compose()
+→ Base content is typed into the composer at human speed
+→ Screenshot captured, structured log written
+→ Nothing is submitted; the draft stays in the composer for the operator
+→ Idea keeps status 'ready_to_post' and post_history stays empty
 ```
+
+The compose-only ceiling is intentional for the MVP: the operator is the
+approval gate and the last mile, exactly as with a manual posting workflow.
 
 ---
 
@@ -711,15 +515,17 @@ Structured JSON. Required fields:
 # BROWSER EXECUTION FLOW
 
 ```text
-load persistent profile
-→ validate auth state
-→ open composer
-→ inject rewritten content
-→ submit
-→ verify visible post
+load persistent profile for the platform
+→ open a fresh page
+→ open the composer (per-platform selector)
+→ type the draft at human speed
+→ verify the composer holds the text
 → capture screenshot
-→ log success/failure
+→ log compose success
 ```
+
+The flow stops at compose. There is no submit step, no post verification and no
+post-history write on this path.
 
 ---
 
