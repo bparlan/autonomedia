@@ -1,13 +1,13 @@
-"""Unit tests for scheduler pause and cooldown handling.
+"""Contract tests for scheduler platform pause handling (INC-07 / M18S1).
 
-INC-07 contract: the scheduler skips platforms paused in the ``platforms``
-table and respects the idea cooldown based on the platform's last posted
-timestamp.
+The only pause signal left is the ``platforms.is_paused`` row: a paused
+platform is never composed, and any other state (no row, ``0``) lets the
+platform through. Cooldown-from-history is gone because composing writes no
+history.
 """
 
 import json
 import sqlite3
-from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -15,21 +15,18 @@ from autonomedia import scheduler
 from autonomedia.core.database import INIT_SCHEMA
 
 
-class FakeHandler:
-    """Stand-in platform handler that records posted content."""
+class RecordingHandler:
+    """Stand-in handler that records (platform, content) compose calls."""
 
-    instances: list["FakeHandler"] = []
+    calls: list[tuple[str, str]] = []
 
-    def __init__(self, browser_data_dir, task_id=None, auth_token=None):
+    def __init__(self, browser_data_dir, task_id=None):
         self.browser_data_dir = browser_data_dir
         self.task_id = task_id
-        self.auth_token = auth_token
-        self.posts: list[str] = []
-        FakeHandler.instances.append(self)
 
-    async def post(self, content, options=None):
-        self.posts.append(content)
-        return {"url": f"https://example.test/{len(FakeHandler.instances)}"}
+    async def compose(self, content, options=None):
+        RecordingHandler.calls.append((self.platform, content))
+        return {"status": "composed"}
 
 
 @pytest.fixture
@@ -44,33 +41,32 @@ def fake_db(monkeypatch):
 
 
 @pytest.fixture
-def fake_posting(monkeypatch):
-    """Replace DB writes, handler registry, and inter-platform sleep."""
-    posted: list[tuple[str, str, str]] = []
-
-    async def fake_record_post(idea_id, platform, success, error=None, url=None):
-        if success:
-            posted.append((idea_id, platform, url))
-        return 0
+def composing(monkeypatch):
+    """Register recording handlers and silence the inter-platform sleep."""
+    RecordingHandler.calls = []
 
     async def no_sleep(_seconds):
         return None
 
-    FakeHandler.instances.clear()
-    monkeypatch.setitem(scheduler.HANDLERS, "mastodon", FakeHandler)
-    monkeypatch.setitem(scheduler.HANDLERS, "linkedin", FakeHandler)
-    monkeypatch.setattr(scheduler, "record_post", fake_record_post)
     monkeypatch.setattr(scheduler.asyncio, "sleep", no_sleep)
-    return posted
+    for platform in ("mastodon", "linkedin"):
+        handler = type(
+            f"{platform.title()}RecordingHandler",
+            (RecordingHandler,),
+            {"platform": platform},
+        )
+        monkeypatch.setitem(scheduler.HANDLERS, platform, handler)
+    return RecordingHandler.calls
 
 
 def make_idea(**overrides):
     """Build an idea dict shaped like a ``get_ready_ideas`` row."""
     idea = {
         "id": "idea-pause-1",
-        "platforms": json.dumps(["mastodon"]),
-        "verification_status": json.dumps({"mastodon": {"verified": True}}),
-        "cooldown_hours": 168,
+        "platforms": json.dumps(["mastodon", "linkedin"]),
+        "verification_status": json.dumps(
+            {"mastodon": {"verified": True}, "linkedin": {"verified": True}}
+        ),
         "base_content": "Base content.",
         "link_url": None,
         "metadata": "{}",
@@ -79,73 +75,49 @@ def make_idea(**overrides):
     return idea
 
 
-def add_post_history(conn, idea_id, platform, created_at):
-    conn.execute(
-        """
-        INSERT INTO post_history (idea_id, platform, status, created_at)
-        VALUES (?, ?, 'posted', ?)
-        """,
-        (idea_id, platform, created_at.isoformat()),
-    )
-    conn.commit()
-
-
-async def test_paused_platform_is_skipped(fake_db, fake_posting):
-    """A paused platform receives no post; other verified platforms still do."""
-    posted = fake_posting
-    fake_db.execute(
-        "INSERT INTO platforms (name, is_paused) VALUES ('mastodon', 1)"
-    )
-    fake_db.commit()
-
-    await scheduler.process_idea(
-        make_idea(
-            platforms=json.dumps(["mastodon", "linkedin"]),
-            verification_status=json.dumps(
-                {"mastodon": {"verified": True}, "linkedin": {"verified": True}}
-            ),
+@pytest.mark.parametrize(
+    ("is_paused", "expected"),
+    [
+        pytest.param(None, ["mastodon", "linkedin"], id="no-row"),
+        pytest.param(0, ["mastodon", "linkedin"], id="explicitly-unpaused"),
+        pytest.param(1, ["linkedin"], id="paused"),
+    ],
+)
+async def test_process_idea_composes_only_unpaused_platforms(
+    fake_db, composing, is_paused, expected
+):
+    """Pause is read from the ``platforms`` row, per platform."""
+    if is_paused is not None:
+        fake_db.execute(
+            "INSERT INTO platforms (name, is_paused) VALUES ('mastodon', ?)",
+            (is_paused,),
         )
-    )
-
-    assert [handler.posts for handler in FakeHandler.instances] == [
-        ["Base content."]
-    ]
-    assert posted == [
-        ("idea-pause-1", "linkedin", "https://example.test/1")
-    ]
-
-
-async def test_recent_post_keeps_platform_in_cooldown(fake_db, fake_posting):
-    """A platform posted to within the cooldown window is skipped."""
-    posted = fake_posting
-    add_post_history(
-        fake_db,
-        "idea-pause-1",
-        "mastodon",
-        datetime.now(UTC) - timedelta(hours=1),
-    )
+        fake_db.commit()
 
     await scheduler.process_idea(make_idea())
 
-    assert FakeHandler.instances == []
-    assert posted == []
+    assert [platform for platform, _content in composing] == expected
 
 
-async def test_post_after_cooldown_window(fake_db, fake_posting):
-    """A platform whose last post is older than the cooldown posts again."""
-    posted = fake_posting
-    add_post_history(
-        fake_db,
-        "idea-pause-1",
-        "mastodon",
-        datetime.now(UTC) - timedelta(hours=200),
-    )
+async def test_paused_platform_handler_is_never_instantiated(
+    fake_db, composing, monkeypatch
+):
+    """A paused platform must be skipped before its handler is constructed."""
+    fake_db.execute("INSERT INTO platforms (name, is_paused) VALUES ('mastodon', 1)")
+    fake_db.commit()
+    instantiated: list[str] = []
 
-    await scheduler.process_idea(make_idea(cooldown_hours=168))
+    class SpyHandler(RecordingHandler):
+        def __init__(self, *args, **kwargs):
+            instantiated.append(self.platform)
+            super().__init__(*args, **kwargs)
 
-    assert [handler.posts for handler in FakeHandler.instances] == [
-        ["Base content."]
-    ]
-    assert posted == [
-        ("idea-pause-1", "mastodon", "https://example.test/1")
-    ]
+    for platform in ("mastodon", "linkedin"):
+        handler = type(
+            f"{platform.title()}SpyHandler", (SpyHandler,), {"platform": platform}
+        )
+        monkeypatch.setitem(scheduler.HANDLERS, platform, handler)
+
+    await scheduler.process_idea(make_idea())
+
+    assert instantiated == ["linkedin"]

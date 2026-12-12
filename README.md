@@ -1,18 +1,25 @@
-# Autonomedia | Autonomous Social Media Infrastructure
+# Autonomedia | Compose-Only Social Publishing Runtime
 
 _Independent Open-Source Project · 2026 – present_
 
-Building an agent-assisted infrastructure for maintaining an autonomous digital presence while preserving platform-specific constraints and human authorship.
+An agent-assisted runtime that prepares platform-specific drafts, opens the
+platform composer in a persistent local browser profile, types the draft at
+human speed, and stops. Submission stays a human keystroke.
 
 ---
 
 ### Proven Capabilities
 
-- Prepares and publishes social media content from local, persistent browser profiles using accessibility-first interaction and human-like pacing.
-- Keeps the operator in the loop: ideas are created, approved per platform, and only then picked up by the scheduler.
-- Records every publish attempt in `post_history`, with per-platform verification state and the resulting post URL.
-- Runs entirely on a local SQLite file, with no queue service, broker, or SaaS dependency.
-- Uses **AEF/SDD** (Agent Execution Framework / Spec-Driven Development) as the engineering framework for the project's growing complexity.
+- Composes drafts in persistent local Chromium profiles (`mastodon`, `linkedin`,
+  `x`) using accessibility-first selectors and human-paced typing.
+- Keeps the operator in the loop: ideas are created, approved per platform, and
+  only then picked up by the scheduler.
+- Contains **no publish code path**: no submit selector is located, no click on
+  a publish control exists, and nothing is submitted on the operator's behalf.
+- Runs entirely on a local SQLite file, with no queue service, broker, or SaaS
+  dependency.
+- Uses **AEF/SDD** (Agent Execution Framework / Spec-Driven Development) as the
+  engineering framework for the project's growing complexity.
 
 > **Why AEF/SDD?**
 > AEF/SDD became necessary because Autonomedia reached a level of architectural complexity—browser automation, persistent sessions, multi-platform adapters, scheduling windows, and AI-assisted content—that exceeded the capacity of ad-hoc workflows.
@@ -26,54 +33,78 @@ Building an agent-assisted infrastructure for maintaining an autonomous digital 
 
 ## Architecture
 
-Autonomedia is a single-process Python runtime: a synchronous SQLite store, an asyncio scheduler loop, isolated Playwright-backed platform handlers, and a FastAPI server that serves one operator dashboard plus a small JSON API.
+Autonomedia is a single-process Python runtime: a synchronous SQLite store, an
+asyncio scheduler loop, isolated Playwright-backed platform handlers, and a
+FastAPI server that serves one operator dashboard plus a small JSON API.
 
 ```text
 +----------------------------+        +-----------------------------+
 |  Dashboard (FastAPI + JS)  | ---->  |  SQLite store (façade)      |
-|  create / approve / post   |        |  ideas, platforms,          |
+|  create / approve / view   |        |  ideas, platforms,          |
 +----------------------------+        |  post_history, posting_logs |
                                       +--------------+--------------+
                                                      |
                                       +--------------v--------------+
                                       |  Scheduler (asyncio loop)   |
-                                      |  platform pause + cooldown  |
-                                      |  attempt accounting         |
+                                      |  platform pause             |
                                       +--------------+--------------+
                                                      |
                                       +--------------v--------------+
                                       |  Platform handlers          |
                                       |  Playwright, per-platform   |
-                                      |  browser profile + token    |
+                                      |  persistent browser profile |
+                                      |  compose() only             |
                                       +--------------+--------------+
                                                      |
                                       +--------------v--------------+
-                                      |  post_history               |
-                                      |  status + published_url     |
+                                      |  Platform composer          |
+                                      |  draft typed, never sent    |
                                       +-----------------------------+
 ```
 
 ### Idea Lifecycle
 
-Statuses come from `src/autonomedia/core/status.py` and are the only allowed literals:
+Statuses come from `src/autonomedia/core/status.py` and are the only allowed
+literals:
 
 1. **`pending_rewrite`** — the default for a newly created idea.
-2. **`ready_to_post`** — set as soon as at least one platform is verified by an operator (`POST /api/ideas/{id}/approve` or `just approve`); clearing every verification returns the idea to `pending_rewrite`.
-3. **`posted`** — a post attempt reported success; the post URL is stored in `post_history`.
-4. **`published`** — terminal success status.
-5. **`failed`** — the attempt budget (`MAX_ATTEMPTS`) is exhausted. The idea then stays out of the scheduler's selection and surfaces for operator triage.
+2. **`ready_to_post`** — set as soon as at least one platform is verified by an
+   operator (`POST /api/ideas/{id}/approve` or `just approve`); clearing every
+   verification returns the idea to `pending_rewrite`.
+3. **`failed`** — reserved for a terminal error recorded by the store. The
+   compose path never sets it: composing publishes nothing, so a failed
+   composition always leaves the idea where it was.
 
-`approved`, `rewriting`, and `prepared` exist in the vocabulary for the rewrite pipeline, but the shipped scheduler posts `base_content` directly once a platform is verified.
+`posted`, `published`, `approved`, `rewriting`, and `prepared` remain in the
+vocabulary for a future publish recorder, but no runtime code path writes them
+today. Composition deliberately leaves the idea status unchanged.
 
 ### Core Layers
 
-- **Store (`src/autonomedia/core/database.py`)** — synchronous SQLite façade: `store_idea`, `get_idea(s)`, `approve_idea`, `record_post`, `mark_posted`, `get_post_history`, platform pause/health helpers. `AUTONOMEDIA_DB_PATH` selects the file; `get_ready_ideas` performs the scheduler's eligibility query.
-- **Scheduler (`src/autonomedia/scheduler.py`)** — `process_ready_ideas` loops every 60 seconds and calls `process_idea`: per verified platform it honors platform pause, rolling cooldown, and exponential retry backoff, delegates to a platform handler, then records the outcome.
-- **Platforms (`src/autonomedia/platforms/`)** — per-platform handlers and browser routines behind `src/autonomedia/browser/`; each platform owns its own profile and optional `_AUTH_TOKEN`.
-- **Manual CLI (`src/autonomedia/run_manual.py`)** — the `create` / `approve` / `post` subcommands used by the `just` recipes; it can generate rewrites and post once, bypassing the scheduler.
-- **Operator CLI (`src/autonomedia/cli/main.py`)** — `init-db`, `scheduler`, `login`, `post-idea` (packaged as `autonomedia-ideas`).
-- **Web (`src/autonomedia/web/`)** — FastAPI app serving the dashboard at `/`, JSON under `/api`, and `/api/health`.
-- **Logging (`src/autonomedia/core/logging.py`)** — stdlib logging configuration used by the runtime.
+- **Store (`src/autonomedia/core/database.py`)** — synchronous SQLite façade:
+  `store_idea`, `get_idea(s)`, `approve_idea`, `record_post`, `mark_posted`,
+  `get_post_history`, platform pause/health helpers. `AUTONOMEDIA_DB_PATH`
+  selects the file; `get_ready_ideas` performs the scheduler's eligibility
+  query. `record_post` is retained as the future publish recorder and has no
+  caller in the compose path.
+- **Scheduler (`src/autonomedia/scheduler.py`)** — `process_ready_ideas` loops
+  every 60 seconds and calls `process_idea`: for each verified platform it
+  honors platform pause and calls `handler.compose()`; it never writes a
+  `post_history` row and never changes idea status.
+- **Platforms (`src/autonomedia/platforms/`)** — per-platform handlers behind
+  `src/autonomedia/core/platform/`: `compose(content, options)` opens the
+  platform composer, types the draft (45–140 ms per key, 150–600 ms between
+  words), and returns `{"status": "composed"}`. `validate_auth()` is offline and
+  reports only local profile evidence.
+- **Manual CLI (`src/autonomedia/run_manual.py`)** — the `create` / `approve` /
+  `compose` subcommands used by the `just` recipes; it composes once,
+  bypassing the scheduler.
+- **Operator CLI (`src/autonomedia/cli/main.py`)** — `init-db`, `scheduler`,
+  `login`, `post-idea` (packaged as `autonomedia-ideas`).
+- **Web (`src/autonomedia/web/`)** — FastAPI app serving the dashboard at `/`,
+  JSON under `/api`, and `/api/health` (which reports `autonomedia.__version__`).
+- **Logging (`src/autonomedia/core/logging.py`)** — stdlib logging configuration
+  used by the runtime.
 
 ---
 
@@ -83,7 +114,8 @@ Statuses come from `src/autonomedia/core/status.py` and are the only allowed lit
 
 - **OS**: macOS or Linux
 - **Python**: 3.12 or higher
-- **Package Manager**: `uv` (required exclusively; do not use bare `pip`, `poetry`, or `python`)
+- **Package Manager**: `uv` (required exclusively; do not use bare `pip`,
+  `poetry`, or `python`)
 - **Browser**: Chromium (managed via Playwright)
 
 ### Setup
@@ -101,7 +133,11 @@ cp .env.example .env   # optional; every setting has a local default
 | Database file | `runtime/autonomedia.db` | `AUTONOMEDIA_DB_PATH` |
 | Profile root | `runtime/browser_profiles` | `BROWSER_DATA_DIR` |
 | Platform profile | `<root>/<platform>` | `<PLATFORM>_BROWSER_DATA_DIR` |
-| Platform token | none | `<PLATFORM>_AUTH_TOKEN` |
+| Platform URL | platform default | `MASTODON_URL`, `LINKEDIN_URL`, `X_URL` |
+
+There are no tokens to configure. Login state lives in the persistent browser
+profile that `just login <platform>` creates; the runtime never reads, logs, or
+transmits cookies.
 
 ---
 
@@ -114,65 +150,90 @@ just init-db                    # create the SQLite schema
 just create-idea "Topic" "Base content" "mastodon"
 just approve <idea-id> mastodon # verify one platform for this idea
 just login mastodon             # headed browser, saves runtime/browser_profiles/mastodon
-just post-one-shot <idea-id> mastodon   # bypass the scheduler, post once
-just run-scheduler              # poll every 60s until interrupted
+just compose-one-shot <idea-id> mastodon # type the draft into the composer, once
+just run-scheduler              # poll every 60s and compose ready ideas
 just serve                      # http://localhost:8000
 ```
 
-Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`, `autonomedia-serve`.
+Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`,
+`autonomedia-serve`.
 
 ### Dashboard and API
 
 - `GET /` — the operator dashboard (create, list, approve, inspect posts).
 - `POST /api/ideas` — create an idea; returns `201` with the idea id.
 - `GET /api/ideas?status=<status>` — filter the backlog.
-- `GET /api/ideas/{id}/posts` — post history for one idea.
+- `GET /api/ideas/{id}/posts` — recorded publish attempts (empty until a
+  publish recorder exists).
 - `POST /api/ideas/{id}/approve` — approve a platform (body: `{"platform": "..."}`).
 - `POST /api/post/{id}` — dry-run rewrite preview for one idea; it does not publish.
-- `GET /api/health` — process and database health.
+- `GET /api/health` — process health plus the running version.
 
 ### Tests
 
 ```bash
-uv run python -m pytest -q                 # unit + AI suites
+uv run python -m pytest -q                      # unit + AI suites
 uv run python -m pytest tests/integration -q
-uv run python -m pytest tests/e2e/use_cases -q   # needs Chromium
-just check                                 # ruff + mypy
+uv run python -m pytest tests/e2e/use_cases -q  # needs Chromium
+just check                                      # ruff + mypy
 ```
 
 ---
 
 ## Design Decisions
 
+### Compose-Only by Construction
+
+The highest-risk action available is typing text into a composer. Handlers do
+not implement `post()`; `PlatformHandler.ensure_profile()` refuses to launch a
+browser when the persistent profile directory is missing or empty, and the
+platform source tree contains zero `.click(` calls. Publishing is a human
+decision made in the browser the runtime opened.
+
 ### Local-First Runtime
 
-User data, credentials, and browser session cookies stay on the machine. There is no hosted aggregator, no credential forwarding, and the whole pipeline is inspectable with `sqlite3`.
+User data and browser session cookies stay on the machine. There is no hosted
+aggregator, no credential forwarding, and the whole pipeline is inspectable with
+`sqlite3`.
 
 ### Browser-First (Playwright) over Fragile APIs
 
-Platform APIs are frequently paywalled, restricted, or deprecated. Autonomedia drives persistent Chromium profiles with accessibility-first selectors (`get_by_role`, `get_by_label`) so adapters survive UI redesigns.
+Platform APIs are frequently paywalled, restricted, or deprecated. Autonomedia
+drives persistent Chromium profiles with accessibility-first selectors
+(`get_by_role`, `get_by_label`) so adapters survive UI redesigns.
 
 ### One Status Vocabulary
 
-`src/autonomedia/core/status.py` is the single source of truth. Neither modules nor SQL string literals may diverge from it; the store binds statuses as parameters.
+`src/autonomedia/core/status.py` is the single source of truth. Neither modules
+nor SQL string literals may diverge from it; the store binds statuses as
+parameters.
 
-### Explicit Attempt Accounting
+### One Version Number
 
-A post attempt is one `post_history` row. Success closes the idea for that platform; failures increment attempts and eventually mark the idea `failed` instead of retrying forever. Cooldowns are computed from `post_history.last_posted_at`, so restarts do not reset the clock.
+`autonomedia.__version__` is the only version in the tree. `pyproject.toml`
+resolves it dynamically, `/api/health` reports it, and `docs/CHANGELOG.md`
+starts with a heading that must match it.
 
 ### Spec-Driven Development (SDD) via AEF
 
-Changes ship as increments with an explicit allowlist, a test gate, and a documented verification. `just check` is the local contract; `.github/workflows/ci.yml` runs the same lint, typecheck, unit, and integration jobs.
+Changes ship as increments with an explicit allowlist, a test gate, and a
+documented verification. `just check` is the local contract;
+`.github/workflows/ci.yml` runs the same lint, typecheck, unit, and integration
+jobs.
 
 ---
 
 ## Contributing
 
 1. **Use `uv` exclusively** — `uv run <cmd>`, never bare `python`/`pytest`.
-2. **Verify before claiming done** — `uv run python -m py_compile <file>` after a Python edit, then the narrowest test that covers the change.
-3. **No debug prints** — use the stdlib logging setup in `src/autonomedia/core/logging.py`.
-4. **Preserve platform isolation** — no shared profiles, cookies, or selectors between platforms.
-5. **Respect the increment allowlist** — run `just graph-scope-check` on the declared directories.
+2. **Verify before claiming done** — `uv run python -m py_compile <file>` after a
+   Python edit, then the narrowest test that covers the change.
+3. **No debug prints** — use the stdlib logging setup in
+   `src/autonomedia/core/logging.py`.
+4. **Preserve platform isolation** — no shared profiles, cookies, or selectors
+   between platforms.
+5. **Respect the increment allowlist** — run `just graph-scope-check` on the
+   declared directories.
 
 ---
 
@@ -193,20 +254,19 @@ curl -s -X POST http://localhost:8000/api/ideas \
   -d '{"topic":"Boring automation","content":"Boring automation wins because it is inspectable.","platforms":["mastodon"]}'
 ```
 
-### 2. Stored Post History
+### 2. Composing the Draft
 
-```text
-idea_id   platform   status   published_url
-6f2c1d9e  mastodon   posted   https://mastodon.social/@siyah/116619458015935093
+```bash
+just compose-one-shot 6f2c1d9e-... mastodon
 ```
 
-Each row also carries `execution_duration`, `last_posted_at`, and any `error_log`, and is what the rolling cooldown and the attempt limit read.
+A headed Chromium window opens with the operator's saved profile, the Mastodon
+composer receives the draft word by word, and the process exits. The window
+stays open for the operator to review and submit. No `post_history` row is
+written and the idea status is unchanged.
 
-### 3. Terminal Failure
+### 3. Repeated Composition Is Safe
 
-```text
-idea_id   platform   status   error_log
-6f2c1d9e  linkedin   failed   no handler for platform 'linkedin'
-```
-
-The idea stays visible for triage instead of being retried in a loop.
+Re-running the compose command on the same idea opens the composer again and
+types the draft again. Because nothing is submitted, repeating is harmless; the
+operator decides when the draft has been sent.

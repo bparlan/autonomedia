@@ -1,33 +1,26 @@
-"""Contract tests for the INC-15 retry/failure surface.
+"""Contract tests for compose cycle isolation and the read-only history API.
 
-Every assertion below defends a behavior that can regress independently:
-
-* the scheduler honours exponential backoff before attempting a failed idea;
-* the third failed attempt is terminal and keeps its error in ``post_history``;
-* one failing idea cannot abort the rest of a scheduler cycle;
-* a successful attempt appends exactly one history row (scheduler and manual);
-* ``GET /api/ideas/{id}/posts`` exposes that history newest-first;
-* rewrites stay deterministic when ``GEMINI_API_KEY`` is configured.
+The scheduler has no retry/backoff bookkeeping anymore: it makes exactly one
+compose attempt per platform, never aborts the cycle when an idea blows up,
+and writes no ``post_history`` rows. The history endpoint still reads rows
+that were recorded before the publish path was removed.
 """
 
 import json
 import logging
-from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from autonomedia import run_manual, scheduler
+from autonomedia import scheduler
 from autonomedia.ai.rewrites import deterministic_rewrite, rewrite_for_platform
 from autonomedia.core.database import (
-    MAX_ATTEMPTS,
     close_connection,
     get_idea,
     get_pool,
     get_post_history,
     get_ready_ideas,
     init_db,
-    record_post,
     set_verification,
     store_idea,
 )
@@ -77,11 +70,8 @@ def _idea(idea_id: str, **overrides) -> dict:
         "id": idea_id,
         "platforms": json.dumps(["mastodon"]),
         "verification_status": json.dumps({"mastodon": {"verified": True}}),
-        "cooldown_hours": 168,
         "base_content": "Base content.",
         "link_url": None,
-        "attempt_count": 0,
-        "last_attempt_at": None,
     }
     idea.update(overrides)
     return idea
@@ -92,7 +82,7 @@ def _failing_handler(exc: Exception) -> type:
         def __init__(self, *_args, **_kwargs) -> None:
             pass
 
-        async def post(self, content: str, options=None):
+        async def compose(self, content: str, options=None):
             raise exc
 
     return Handler
@@ -119,57 +109,6 @@ async def _run_cycle(monkeypatch, ideas: list[dict], process) -> list[str]:
     return ideas
 
 
-@pytest.mark.parametrize(
-    ("attempts", "age_seconds", "expected"),
-    [
-        # First retry waits 60s; second retry waits 120s (not another 60s).
-        (1, 30, True),
-        (1, 90, False),
-        (2, 90, True),
-        (2, 150, False),
-        # A never-attempted idea is never in backoff.
-        (0, 30, False),
-    ],
-)
-def test_is_in_backoff_uses_exponential_threshold(attempts, age_seconds, expected):
-    """attempt N waits 60 * 2**(N-1) seconds before the next attempt."""
-    idea = {
-        "attempt_count": attempts,
-        "last_attempt_at": (
-            datetime.now(UTC) - timedelta(seconds=age_seconds)
-        ).isoformat(),
-    }
-
-    assert scheduler._is_in_backoff(idea) is expected
-
-
-@pytest.mark.parametrize(
-    ("attempts", "age_seconds", "invoked"),
-    [
-        (1, 30, False),
-        (2, 90, False),
-        (2, 150, True),
-    ],
-)
-async def test_process_ready_ideas_skips_idea_until_backoff_elapses(
-    monkeypatch, attempts, age_seconds, invoked
-):
-    """The loop never calls process_idea while an idea is in backoff."""
-    calls: list[str] = []
-
-    async def process(idea):
-        calls.append(idea["id"])
-
-    last_attempt = (datetime.now(UTC) - timedelta(seconds=age_seconds)).isoformat()
-    ideas = [
-        _idea("idea-backoff", attempt_count=attempts, last_attempt_at=last_attempt)
-    ]
-
-    await _run_cycle(monkeypatch, ideas, process)
-
-    assert calls == (["idea-backoff"] if invoked else [])
-
-
 async def test_one_failing_idea_does_not_abort_the_cycle(monkeypatch):
     """An exception from one idea is isolated; the next idea still runs."""
     calls: list[str] = []
@@ -186,94 +125,73 @@ async def test_one_failing_idea_does_not_abort_the_cycle(monkeypatch):
     assert calls == ["idea-1", "idea-2"]
 
 
-async def test_third_failure_is_terminal_and_keeps_error(db, monkeypatch):
-    """At MAX_ATTEMPTS the idea turns FAILED, leaves the queue, keeps the error."""
+async def test_compose_failure_is_attempted_once_without_bookkeeping(
+    db, monkeypatch
+):
+    """A failing compose is not retried inline and leaves no history row."""
     idea_id = _queued_idea(["mastodon"])
-    record_post(idea_id, "mastodon", False, error="first failure")
-    record_post(idea_id, "mastodon", False, error="second failure")
+    before = get_idea(idea_id)
 
-    row = get_idea(idea_id)
-    assert row is not None
-    assert row["attempt_count"] == MAX_ATTEMPTS - 1
-    assert idea_id in {idea["id"] for idea in get_ready_ideas()}
+    class CountingHandler:
+        calls = 0
 
-    monkeypatch.setitem(
-        scheduler.HANDLERS,
-        "mastodon",
-        _failing_handler(RuntimeError("mastodon broke")),
-    )
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        async def compose(self, content: str, options=None):
+            CountingHandler.calls += 1
+            raise RuntimeError("mastodon broke")
+
+    monkeypatch.setitem(scheduler.HANDLERS, "mastodon", CountingHandler)
+    monkeypatch.setattr(scheduler, "_is_platform_paused", lambda _platform: False)
     monkeypatch.setattr(scheduler.asyncio, "sleep", _no_sleep)
 
     await scheduler.process_idea(_queued_row(idea_id))
 
-    row = get_idea(idea_id)
-    assert row is not None
-    assert row["status"] == FAILED
-    assert row["attempt_count"] == MAX_ATTEMPTS
-    assert idea_id not in {idea["id"] for idea in get_ready_ideas()}
-
-    latest = get_post_history(idea_id)[0]
-    assert latest["status"] == FAILED
-    assert latest["error_log"] == "mastodon broke"
+    assert CountingHandler.calls == 1
+    assert get_post_history(idea_id) == []
+    assert get_idea(idea_id) == before
 
 
-async def test_scheduler_success_appends_exactly_one_history_row(db, monkeypatch):
-    """A successful attempt is recorded once, not once per mark_posted call."""
+async def test_repeated_compose_never_records_a_history_row(db, monkeypatch):
+    """Composing the same idea again stays append-free: status keeps it queued."""
     idea_id = _queued_idea(["mastodon"])
+    before = get_idea(idea_id)
 
     class Handler:
         def __init__(self, *_args, **_kwargs) -> None:
             pass
 
-        async def post(self, content: str, options=None):
-            return {"url": "https://example.test/ok"}
+        async def compose(self, content: str, options=None):
+            return {"status": "composed"}
 
     monkeypatch.setitem(scheduler.HANDLERS, "mastodon", Handler)
+    monkeypatch.setattr(scheduler, "_is_platform_paused", lambda _platform: False)
     monkeypatch.setattr(scheduler.asyncio, "sleep", _no_sleep)
 
     await scheduler.process_idea(_queued_row(idea_id))
+    assert idea_id in {idea["id"] for idea in get_ready_ideas()}
 
-    rows = get_post_history(idea_id)
-    assert len(rows) == 1
-    assert rows[0]["status"] == POSTED
-    assert rows[0]["published_url"] == "https://example.test/ok"
-    assert get_idea(idea_id)["status"] == POSTED
+    await scheduler.process_idea(_queued_row(idea_id))
+
+    assert get_post_history(idea_id) == []
+    assert get_idea(idea_id) == before
 
 
-async def test_manual_success_appends_one_row_and_stores_null_url(db, monkeypatch):
-    """run_one_shot records one row; a missing url is stored as NULL."""
+def test_posts_endpoint_returns_history_newest_first(client, db):
+    """GET /api/ideas/{id}/posts still exposes recorded attempts, newest first."""
     idea_id = _queued_idea(["mastodon"])
-
-    class Handler:
-        def __init__(self, *_args, **_kwargs) -> None:
-            pass
-
-        async def post(self, content: str, options=None):
-            return {"success": True}
-
-    class FakeSettings:
-        def profile_dir(self, platform: str) -> str:
-            return f"/tmp/{platform}"
-
-        def auth_token(self, platform: str) -> None:
-            return None
-
-    monkeypatch.setattr(run_manual, "MastodonHandler", Handler)
-    monkeypatch.setattr(run_manual, "settings", FakeSettings())
-
-    await run_manual.run_one_shot(idea_id, ["mastodon"])
-
-    rows = get_post_history(idea_id)
-    assert len(rows) == 1
-    assert rows[0]["status"] == POSTED
-    assert rows[0]["published_url"] is None
-
-
-def test_posts_endpoint_returns_attempts_newest_first(client, db):
-    """GET /api/ideas/{id}/posts exposes every attempt, newest first."""
-    idea_id = _queued_idea(["mastodon"])
-    record_post(idea_id, "mastodon", True, url="https://example.test/ok")
-    record_post(idea_id, "mastodon", False, error="later failure")
+    db.execute(
+        "INSERT INTO post_history (idea_id, platform, status, published_url) "
+        "VALUES (?, 'mastodon', ?, 'https://example.test/ok')",
+        (idea_id, POSTED),
+    )
+    db.execute(
+        "INSERT INTO post_history (idea_id, platform, status, error_log) "
+        "VALUES (?, 'mastodon', ?, 'later failure')",
+        (idea_id, FAILED),
+    )
+    db.commit()
 
     response = client.get(f"/api/ideas/{idea_id}/posts")
 

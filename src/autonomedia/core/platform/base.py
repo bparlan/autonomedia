@@ -12,6 +12,14 @@ from autonomedia.browser.provider import BrowserProvider
 logger = logging.getLogger("platform_base")
 
 
+class ProfileMissing(RuntimeError):
+    """No persistent browser profile exists for this platform."""
+
+
+class PostingDisabled(RuntimeError):
+    """Publishing is not implemented: the runtime only composes drafts."""
+
+
 class PlatformHandler(ABC):
     """Abstract base class for platform-specific handlers.
 
@@ -101,31 +109,47 @@ class PlatformHandler(ABC):
         raise RuntimeError("Unexpected retry loop exit")
 
     @abstractmethod
-    async def post(
+    async def compose(
         self, content: str, options: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """Post content to the platform.
+        """Open the platform composer and type the draft. Never submits.
 
         Args:
-            content: The content to post
-            options: Platform-specific options (platform_name, tags, article_link, etc.)
+            content: The draft text
+            options: Platform-specific formatting options
 
         Returns:
-            Dictionary with status and metadata
-
-        Raises:
-            Exception: If posting fails
+            Dictionary with ``status="composed"`` and metadata
         """
         pass
 
-    @abstractmethod
+    def ensure_profile(self) -> Path:
+        """Return the profile dir, raising if the operator never logged in."""
+        profile = Path(self.browser_data_dir)
+        if not profile.is_dir() or not any(profile.iterdir()):
+            raise ProfileMissing(
+                f"no browser profile at {profile}; run the login flow first"
+            )
+        return profile
+
     async def validate_auth(self) -> bool:
-        """Validate authentication credentials.
+        """Report local session evidence: a non-empty profile directory.
 
-        Returns:
-            True if authenticated, False otherwise
+        Deliberately offline: no browser launch, no HTTP request, no cookie
+        decryption. Used only to decide whether composing is possible.
         """
         pass
+
+    async def type_like_human(self, locator: Any, text: str) -> None:
+        """Type text at human speed: per-key jitter and word-boundary pauses."""
+        words = text.split(" ")
+        for index, word in enumerate(words):
+            chunk = word if index == len(words) - 1 else f"{word} "
+            await locator.press_sequentially(
+                chunk, delay=random.uniform(45, 140)
+            )
+            if index < len(words) - 1:
+                await asyncio.sleep(random.uniform(0.15, 0.6))
 
     @abstractmethod
     async def get_rate_limit_status(self) -> dict:

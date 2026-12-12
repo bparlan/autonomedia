@@ -6,7 +6,6 @@ contracts. Every test is hermetic: no browser, no network, no real database
 and no reliance on the developer's shell environment or ``.env``.
 """
 
-import asyncio
 import importlib
 import json
 import re
@@ -33,18 +32,9 @@ _SETTINGS_ENV_VARS = (
     "MASTODON_URL",
     "LINKEDIN_URL",
     "X_URL",
-    "MASTODON_AUTH_TOKEN",
-    "LINKEDIN_AUTH_TOKEN",
-    "X_AUTH_TOKEN",
 )
 
 _PLATFORMS = ("mastodon", "linkedin", "x")
-
-_PLATFORM_TOKEN_VARS = {
-    "mastodon": "MASTODON_AUTH_TOKEN",
-    "linkedin": "LINKEDIN_AUTH_TOKEN",
-    "x": "X_AUTH_TOKEN",
-}
 
 _PLATFORM_DIR_VARS = {
     "mastodon": "MASTODON_BROWSER_DATA_DIR",
@@ -69,21 +59,11 @@ def test_platform_registry_is_the_supported_three():
     assert settings_module.PLATFORMS == _PLATFORMS
 
 
-def test_db_path_defaults_to_runtime_database(clean_settings_env):
-    assert settings_module.Settings().db_path == Path("runtime/autonomedia.db")
-
-
 def test_db_path_honors_autonomedia_db_path(clean_settings_env, monkeypatch, tmp_path):
     target = tmp_path / "custom.db"
     monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(target))
 
     assert settings_module.Settings().db_path == target
-
-
-def test_browser_data_dir_defaults_to_runtime_profiles(clean_settings_env):
-    assert settings_module.Settings().browser_data_dir == Path(
-        "runtime/browser_profiles"
-    )
 
 
 def test_browser_data_dir_honors_browser_data_dir(
@@ -94,15 +74,6 @@ def test_browser_data_dir_honors_browser_data_dir(
     monkeypatch.setenv("BROWSER_DATA_DIR", str(target))
 
     assert settings_module.Settings().browser_data_dir == target
-
-
-@pytest.mark.parametrize("platform", _PLATFORMS)
-def test_profile_dir_defaults_to_platform_subdirectory(
-    platform, clean_settings_env
-):
-    expected = Path("runtime/browser_profiles") / platform
-
-    assert settings_module.Settings().profile_dir(platform) == expected
 
 
 @pytest.mark.parametrize("platform", _PLATFORMS)
@@ -125,28 +96,21 @@ def test_profile_dir_platform_override_beats_browser_data_root(
     assert settings_module.Settings().profile_dir(platform) == tmp_path / "own"
 
 
-@pytest.mark.parametrize(
-    ("platform", "url"),
-    [
-        ("mastodon", "https://mastodon.social"),
-        ("linkedin", "https://www.linkedin.com"),
-        ("x", "https://x.com"),
-    ],
-)
-def test_platform_url_maps_each_platform(platform, url, clean_settings_env):
-    assert settings_module.Settings().platform_url(platform) == url
-
-
 @pytest.mark.parametrize("platform", _PLATFORMS)
-def test_auth_token_reads_the_platform_specific_variable(
+def test_platform_url_honors_the_platform_specific_variable(
     platform, clean_settings_env, monkeypatch
 ):
-    env_var = _PLATFORM_TOKEN_VARS[platform]
-    assert settings_module.Settings().auth_token(platform) is None
+    monkeypatch.setenv(f"{platform.upper()}_URL", "https://example.test/override")
 
-    monkeypatch.setenv(env_var, "secret-token")
+    assert (
+        settings_module.Settings().platform_url(platform)
+        == "https://example.test/override"
+    )
 
-    assert settings_module.Settings().auth_token(platform) == "secret-token"
+
+def test_platform_url_rejects_unknown_platform(clean_settings_env):
+    with pytest.raises(ValueError):
+        settings_module.Settings().platform_url("myspace")
 
 
 def test_load_settings_reads_dotenv_once_per_process(monkeypatch):
@@ -294,6 +258,42 @@ async def test_login_platform_creates_profile_and_drives_browser(
 
 
 # ---------------------------------------------------------------------------
+# Manual runner CLI: compose subcommands and aliases
+# ---------------------------------------------------------------------------
+
+_COMPOSE_ALIASES = ("compose", "compose-one-shot", "post", "post-one-shot")
+
+
+@pytest.mark.parametrize("command", _COMPOSE_ALIASES)
+def test_run_manual_parser_routes_every_compose_alias(command):
+    run_manual = importlib.import_module("autonomedia.run_manual")
+
+    args = run_manual.parse_args([command, "idea-1", "mastodon", "linkedin"])
+
+    assert args.command == command
+    assert args.idea_id == "idea-1"
+    assert args.platforms == ["mastodon", "linkedin"]
+
+
+def test_run_manual_parser_routes_approve_and_create():
+    run_manual = importlib.import_module("autonomedia.run_manual")
+
+    approve = run_manual.parse_args(["approve", "idea-1", "mastodon"])
+    create = run_manual.parse_args(["create", "topic", "content", "mastodon"])
+
+    assert (approve.command, approve.idea_id, approve.platform) == (
+        "approve",
+        "idea-1",
+        "mastodon",
+    )
+    assert (create.command, create.topic, create.content) == (
+        "create",
+        "topic",
+        "content",
+    )
+
+
+# ---------------------------------------------------------------------------
 # Database path resolution
 # ---------------------------------------------------------------------------
 
@@ -323,36 +323,32 @@ async def test_scheduler_builds_handler_profile_from_settings(
     scheduler = importlib.import_module("autonomedia.scheduler")
     root = tmp_path / "profiles"
     monkeypatch.setenv("BROWSER_DATA_DIR", str(root))
-    monkeypatch.setenv("MASTODON_AUTH_TOKEN", "mastodon-token")
     settings = settings_module.Settings()
     monkeypatch.setattr(scheduler, "settings", settings, raising=False)
 
     captured = {}
 
     class FakeHandler:
-        def __init__(self, browser_data_dir, *, task_id=None, auth_token=None):
+        def __init__(self, browser_data_dir, *, task_id=None):
             captured["browser_data_dir"] = browser_data_dir
             captured["task_id"] = task_id
-            captured["auth_token"] = auth_token
 
-        async def post(self, text, options=None):
-            return {"url": "https://example.test/1"}
+        async def compose(self, text, options=None):
+            captured["text"] = text
+            return {"status": "composed"}
 
     monkeypatch.setattr(scheduler, "HANDLERS", {"mastodon": FakeHandler})
     monkeypatch.setattr(scheduler, "_is_platform_paused", lambda platform: False)
-    monkeypatch.setattr(scheduler, "_get_last_posted_at", lambda idea_id, platform: None)
 
     async def noop(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(scheduler, "record_post", noop)
-    monkeypatch.setattr(asyncio, "sleep", noop)
+    monkeypatch.setattr(scheduler.asyncio, "sleep", noop)
 
     idea = {
         "id": "idea-1",
         "platforms": ["mastodon"],
         "verification_status": json.dumps({"mastodon": {"verified": True}}),
-        "cooldown_hours": 168,
         "base_content": "hello",
     }
 
@@ -360,30 +356,28 @@ async def test_scheduler_builds_handler_profile_from_settings(
 
     assert Path(captured["browser_data_dir"]) == settings.profile_dir("mastodon")
     assert captured["task_id"] == "idea-1"
-    assert captured["auth_token"] == "mastodon-token"
+    assert captured["text"] == "hello"
 
 
-async def test_run_manual_builds_handler_profile_from_settings(
+async def test_run_manual_composes_with_the_settings_profile(
     monkeypatch, tmp_path, clean_settings_env
 ):
     run_manual = importlib.import_module("autonomedia.run_manual")
     root = tmp_path / "profiles"
     monkeypatch.setenv("BROWSER_DATA_DIR", str(root))
-    monkeypatch.setenv("LINKEDIN_AUTH_TOKEN", "linkedin-token")
     settings = settings_module.Settings()
     monkeypatch.setattr(run_manual, "settings", settings, raising=False)
 
     captured = {}
 
     class FakeHandler:
-        def __init__(self, browser_data_dir, *, task_id=None, auth_token=None):
+        def __init__(self, browser_data_dir, *, task_id=None):
             captured["browser_data_dir"] = browser_data_dir
             captured["task_id"] = task_id
-            captured["auth_token"] = auth_token
 
-        async def post(self, text, options=None):
+        async def compose(self, text, options=None):
             captured["text"] = text
-            return {"success": True, "url": "https://example.test/2"}
+            return {"status": "composed"}
 
     for handler_name in ("LinkedInHandler", "MastodonHandler", "XHandler"):
         monkeypatch.setattr(run_manual, handler_name, FakeHandler)
@@ -396,18 +390,63 @@ async def test_run_manual_builds_handler_profile_from_settings(
     async def fake_get_idea(idea_id):
         return {"base_content": "base", "link_url": "https://ref.test"}
 
-    async def noop(*args, **kwargs):
-        return None
-
     monkeypatch.setattr(run_manual, "async_get_idea", fake_get_idea)
-    monkeypatch.setattr(run_manual, "async_record_post", noop)
 
-    await run_manual.run_one_shot("idea-1", ["linkedin"])
+    await run_manual.compose_one_shot("idea-1", ["linkedin"])
 
     assert Path(captured["browser_data_dir"]) == settings.profile_dir("linkedin")
     assert captured["task_id"] == "idea-1"
-    assert captured["auth_token"] == "linkedin-token"
     assert captured["text"] == "rewritten:linkedin"
+
+
+@pytest.fixture
+def run_db(tmp_path, monkeypatch):
+    """Throwaway database for the one-shot compose path."""
+    database = importlib.import_module("autonomedia.core.database")
+    database.close_connection()
+    monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(tmp_path / "compose.db"))
+    database.init_db()
+    try:
+        yield database
+    finally:
+        database.close_connection()
+
+
+async def test_compose_one_shot_leaves_the_database_untouched(
+    run_db, monkeypatch
+):
+    """The manual compose path types drafts and writes nothing."""
+    run_manual = importlib.import_module("autonomedia.run_manual")
+    idea_id = run_db.store_idea("topic", "Base content.", ["mastodon", "linkedin"])
+    for platform in ("mastodon", "linkedin"):
+        run_db.set_verification(idea_id, platform, True)
+    before = run_db.get_idea(idea_id)
+    composed: list[tuple[str, str]] = []
+
+    class FakeHandler:
+        def __init__(self, browser_data_dir, *, task_id=None):
+            self.task_id = task_id
+
+        async def compose(self, text, options=None):
+            composed.append((options["platform"], text))
+            return {"status": "composed"}
+
+    for handler_name in ("LinkedInHandler", "MastodonHandler", "XHandler"):
+        monkeypatch.setattr(run_manual, handler_name, FakeHandler)
+    monkeypatch.setattr(
+        run_manual,
+        "rewrite_for_platform",
+        lambda content, platform, link: f"{platform}:{content}",
+    )
+
+    await run_manual.compose_one_shot(idea_id, ["mastodon", "linkedin"])
+
+    assert composed == [
+        ("mastodon", "mastodon:Base content."),
+        ("linkedin", "linkedin:Base content."),
+    ]
+    assert run_db.get_idea(idea_id) == before
+    assert run_db.get_post_history(idea_id) == []
 
 
 # ---------------------------------------------------------------------------
@@ -439,17 +478,15 @@ _ENV_EXAMPLE_KEYS = {
     "AUTONOMEDIA_DB_PATH",
     "BROWSER_DATA_DIR",
     "MASTODON_URL",
-    "MASTODON_AUTH_TOKEN",
     "LINKEDIN_URL",
-    "LINKEDIN_AUTH_TOKEN",
     "X_URL",
-    "X_AUTH_TOKEN",
+    "TELEGRAM_BOT_TOKEN",
+    "TELEGRAM_CHAT_ID",
 }
 
 _SECRET_ENV_KEYS = {
-    "MASTODON_AUTH_TOKEN",
-    "LINKEDIN_AUTH_TOKEN",
-    "X_AUTH_TOKEN",
+    "TELEGRAM_BOT_TOKEN",
+    "TELEGRAM_CHAT_ID",
 }
 
 
@@ -472,6 +509,13 @@ def test_env_example_lists_every_variable_and_keeps_secrets_empty():
     assert not missing, f".env.example is missing: {sorted(missing)}"
     for key in _SECRET_ENV_KEYS:
         assert values[key] == "", f".env.example leaks a value for {key}"
+
+
+def test_env_example_advertises_no_auth_tokens():
+    """Publishing is gone, so the runtime reads no ``*_AUTH_TOKEN`` variable."""
+    values = _parse_dotenv_lines(ROOT / ".env.example")
+
+    assert [key for key in values if key.endswith("_AUTH_TOKEN")] == []
 
 
 JUST = shutil.which("just")
