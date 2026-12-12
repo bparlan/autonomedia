@@ -59,10 +59,11 @@ test-collect path:
 test-file path:
 	@uv run python -m pytest {{path}} -q
 
-# Full foundation gate: static checks + graph scope check
-gate scope:
+# Full foundation gate: static checks + test collection + scope check.
+# `scope` is the comma-separated path allowlist; `paths` is what pytest collects.
+gate scope paths="tests/":
 	@just check
-	@just test-collect "{{scope}}"
+	@just test-collect "{{paths}}"
 	@just graph-scope-check "{{scope}}"
 
 # Single-Test Mutation Oracle Pass (mutmut for pure Python)
