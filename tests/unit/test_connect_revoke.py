@@ -1,9 +1,10 @@
 """Contract tests for the operator connect/revoke flows (M18S2).
 
 ``connect`` is the only writer of ``session.json`` and it writes only after
-the platform itself hands out a session cookie; a timeout leaves no session.
-``revoke`` wipes the whole local profile and returns the platform to
-``uninitialized`` in the roster.
+the platform itself verifies a signed-in account -- a live session cookie for
+linkedin/x, the instance serving its authenticated deck entry point for
+mastodon; a timeout leaves no session. ``revoke`` wipes the whole local profile
+and returns the platform to ``uninitialized`` in the roster.
 """
 
 from __future__ import annotations
@@ -22,7 +23,25 @@ NOW = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
 MASTODON_COOKIE = {"name": "_mastodon_session", "value": "live-session"}
 
 
+class FakeResponse:
+    def __init__(self, status: int) -> None:
+        self.status = status
+
+
+class FakeRequest:
+    def __init__(self, status: int) -> None:
+        self.status = status
+        self.calls: list[tuple[str, dict]] = []
+
+    async def get(self, url: str, **kwargs) -> FakeResponse:
+        self.calls.append((url, kwargs))
+        return FakeResponse(self.status)
+
+
 class FakePage:
+    def __init__(self, *, deck_status: int = 200) -> None:
+        self.request = FakeRequest(deck_status)
+
     async def goto(self, _url: str) -> None:
         return None
 
@@ -30,9 +49,9 @@ class FakePage:
 class FakeContext:
     """Minimal browser context exposing only what ``connect`` reads."""
 
-    def __init__(self, cookies: list[dict]) -> None:
+    def __init__(self, cookies: list[dict], *, deck_status: int = 200) -> None:
         self._cookies = cookies
-        self.pages = [FakePage()]
+        self.pages = [FakePage(deck_status=deck_status)]
 
     async def __aenter__(self):
         return self
@@ -44,8 +63,8 @@ class FakeContext:
         return self._cookies
 
 
-def _factory(cookies: list[dict]):
-    return lambda *_args, **_kwargs: FakeContext(cookies)
+def _factory(cookies: list[dict], *, deck_status: int = 200):
+    return lambda *_args, **_kwargs: FakeContext(cookies, deck_status=deck_status)
 
 
 @pytest.fixture
@@ -87,7 +106,7 @@ async def test_connect_timeout_raises_and_writes_no_session(profiles):
         await connect(
             "mastodon",
             handle="operator",
-            provider_factory=_factory([]),
+            provider_factory=_factory([], deck_status=302),
             wait_seconds=0,
         )
 

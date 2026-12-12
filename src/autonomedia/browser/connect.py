@@ -36,12 +36,42 @@ SESSION_COOKIES: dict[str, tuple[str, ...]] = {
 }
 
 
+# Mastodon's web UI authenticates with server-side session cookies, not an
+# access token we can read, so verify_credentials is not an option: it answers
+# 401 for a browser that is signed in. Ask the server's own gate instead. The
+# deck is the authenticated entry point; a signed-in session is served it (200)
+# and a guest is bounced to the landing page (302). Cookies alone prove nothing.
+MASTODON_ENTRY_PATH = "/deck/"
+MASTODON_PROBE_TIMEOUT_MS = 10_000
+
+
 class ConnectTimeoutError(RuntimeError):
     """Raised when the operator never completes the login within the window."""
 
 
-async def session_present(context: Any, platform: str) -> bool:
-    """Return True once the platform holds a live session cookie."""
+async def mastodon_signed_in(page: Any, base_url: str) -> bool:
+    """Return True when the instance keeps a signed-in session out of the guest gate."""
+    if page is None:
+        return False
+    try:
+        response = await page.request.get(
+            base_url.rstrip("/") + MASTODON_ENTRY_PATH,
+            max_redirects=0,
+            timeout=MASTODON_PROBE_TIMEOUT_MS,
+        )
+    except Exception:  # noqa: BLE001 - the page or the network may be mid-flight
+        return False
+    return response.status == 200
+
+
+async def session_present(
+    context: Any, platform: str, page: Any = None, url: str | None = None
+) -> bool:
+    """Return True once the platform itself proves a signed-in session."""
+    if platform == "mastodon":
+        return await mastodon_signed_in(
+            page, url or settings.platform_url("mastodon")
+        )
     cookies = await context.cookies()
     expected = SESSION_COOKIES.get(platform)
     if expected is None:
@@ -75,8 +105,9 @@ async def connect(
     deadline = time.monotonic() + wait_seconds
     async with factory(str(profile_dir), task_id=f"connect-{platform}") as context:
         page = context.pages[0] if context.pages else await context.new_page()
-        await page.goto(settings.platform_url(platform))
-        while not await session_present(context, platform):
+        platform_url = settings.platform_url(platform)
+        await page.goto(platform_url)
+        while not await session_present(context, platform, page, platform_url):
             if time.monotonic() >= deadline:
                 raise ConnectTimeoutError(
                     f"{platform}: login not detected within {wait_seconds:.0f}s"

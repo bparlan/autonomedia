@@ -142,10 +142,13 @@ session_module = importlib.import_module("autonomedia.browser.session")
 
 @pytest.fixture
 def cli_db(tmp_path, monkeypatch):
-    """Point the CLI's database at a throwaway file."""
+    """Point the CLI's database and profile root at throwaway paths."""
     database = importlib.import_module("autonomedia.core.database")
     database.close_connection()
     monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(tmp_path / "cli.db"))
+    # init_db seeds one connection row per platform by probing its profile
+    # directory, so the developer's real profiles must not leak into the rows.
+    monkeypatch.setenv("BROWSER_DATA_DIR", str(tmp_path / "profiles"))
     database.init_db()
     try:
         yield database
@@ -232,10 +235,37 @@ def test_main_revoke_requires_confirmation(monkeypatch, argv, answer, revoked):
     assert calls == (["x"] if revoked else [])
 
 
+class _FakeResponse:
+    def __init__(self, status: int) -> None:
+        self.status = status
+
+
+class _FakeRequest:
+    """Records the server-side deck probe ``connect`` issues via the page."""
+
+    def __init__(self, status: int, error: Exception | None = None) -> None:
+        self.status = status
+        self.error = error
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    async def get(self, url: str, **kwargs: object) -> _FakeResponse:
+        self.calls.append((url, kwargs))
+        if self.error is not None:
+            raise self.error
+        return _FakeResponse(self.status)
+
+
 class _FakePage:
-    def __init__(self, events: list[str]) -> None:
+    def __init__(
+        self,
+        events: list[str],
+        *,
+        request_status: int = 200,
+        request_error: Exception | None = None,
+    ) -> None:
         self.events = events
         self.goto_calls: list[str] = []
+        self.request = _FakeRequest(request_status, request_error)
 
     async def goto(self, url: str) -> None:
         self.events.append("goto")
@@ -294,6 +324,9 @@ async def test_connect_records_green_session_and_connection(
     now = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
     events: list[str] = []
+    # Mastodon hands every guest a session cookie, so a green result there must
+    # come from the instance serving the signed-in deck gate (200), not the
+    # cookie; linkedin/x still prove the login with their own cookie.
     page = _FakePage(events)
     context = _FakeProviderContext(
         events,
@@ -342,7 +375,8 @@ async def test_connect_without_the_session_cookie_times_out_and_leaves_no_sessio
 ):
     root = tmp_path / "profiles"
     monkeypatch.setenv("BROWSER_DATA_DIR", str(root))
-    context = _FakeProviderContext([], _FakePage([]), [])
+    # Mastodon only greens on a 200 from the deck gate; a guest gets the 302.
+    context = _FakeProviderContext([], _FakePage([], request_status=302), [])
 
     with pytest.raises(connect_module.ConnectTimeoutError):
         await connect_module.connect(
@@ -360,21 +394,134 @@ async def test_connect_without_the_session_cookie_times_out_and_leaves_no_sessio
     assert record["last_check"] is None
 
 
-@pytest.mark.parametrize(
-    ("cookies", "expected"),
-    [
-        ([{"name": "_mastodon_session", "value": "live"}], True),
-        ([{"name": "mastodon_session", "value": "live"}], True),
-        ([{"name": "_mastodon_session", "value": ""}], False),
-        ([{"name": "auth_token", "value": "live"}], False),
-        ([], False),
-    ],
-    ids=["cookie", "legacy-cookie", "empty-value", "other-platform", "none"],
-)
-async def test_session_present_requires_a_live_platform_cookie(cookies, expected):
-    context = _FakeProviderContext([], _FakePage([]), [], cookies=tuple(cookies))
+_MASTODON_GUEST_COOKIE = ({"name": "_mastodon_session", "value": "guest"},)
 
-    assert await connect_module.session_present(context, "mastodon") is expected
+
+async def test_session_present_rejects_a_mastodon_guest():
+    """The regression: every mastodon visitor gets a session cookie, so the
+    instance's own deck gate decides instead."""
+    page = _FakePage([], request_status=302)
+    context = _FakeProviderContext([], page, [], cookies=_MASTODON_GUEST_COOKIE)
+
+    assert (
+        await connect_module.session_present(
+            context, "mastodon", page, "https://mastodon.test/"
+        )
+        is False
+    )
+    assert page.request.calls == [
+        (
+            "https://mastodon.test/deck/",
+            {
+                "max_redirects": 0,
+                "timeout": 10_000,
+            },
+        )
+    ]
+
+
+async def test_session_present_accepts_mastodon_when_the_deck_is_served(
+    clean_settings_env,
+):
+    page = _FakePage([], request_status=200)
+    context = _FakeProviderContext([], page, [], cookies=_MASTODON_GUEST_COOKIE)
+
+    assert await connect_module.session_present(context, "mastodon", page) is True
+    # No URL given: the probe targets the configured instance's deck.
+    assert page.request.calls[0][0] == "https://mastodon.social/deck/"
+
+
+async def test_session_present_treats_a_mastodon_probe_failure_as_signed_out():
+    page = _FakePage([], request_error=RuntimeError("net::ERR_ABORTED"))
+    context = _FakeProviderContext([], page, [], cookies=_MASTODON_GUEST_COOKIE)
+
+    assert (
+        await connect_module.session_present(
+            context, "mastodon", page, "https://mastodon.test"
+        )
+        is False
+    )
+
+
+async def test_session_present_requires_a_page_to_verify_mastodon():
+    page = _FakePage([], request_status=200)
+    context = _FakeProviderContext([], page, [], cookies=_MASTODON_GUEST_COOKIE)
+
+    assert await connect_module.session_present(context, "mastodon") is False
+    assert page.request.calls == []
+
+
+@pytest.mark.parametrize(
+    ("platform", "cookies", "expected"),
+    [
+        pytest.param(
+            "linkedin", ({"name": "li_at", "value": "live"},), True, id="linkedin-live"
+        ),
+        pytest.param(
+            "linkedin", ({"name": "li_at", "value": ""},), False, id="linkedin-blank"
+        ),
+        pytest.param("linkedin", (), False, id="linkedin-missing"),
+        pytest.param(
+            "linkedin",
+            ({"name": "auth_token", "value": "live"},),
+            False,
+            id="linkedin-foreign-cookie",
+        ),
+        pytest.param(
+            "x", ({"name": "auth_token", "value": "live"},), True, id="x-live"
+        ),
+        pytest.param(
+            "x", ({"name": "auth_token", "value": ""},), False, id="x-blank"
+        ),
+        pytest.param("x", (), False, id="x-missing"),
+        pytest.param(
+            "x", ({"name": "li_at", "value": "live"},), False, id="x-foreign-cookie"
+        ),
+    ],
+)
+async def test_session_present_requires_the_platform_cookie_for_linkedin_and_x(
+    platform, cookies, expected
+):
+    page = _FakePage([], request_status=200)
+    context = _FakeProviderContext([], page, [], cookies=cookies)
+
+    assert await connect_module.session_present(context, platform) is expected
+    assert page.request.calls == []
+
+
+async def test_connect_never_greens_mastodon_from_the_guest_cookie_alone(
+    monkeypatch, tmp_path, clean_settings_env, cli_db
+):
+    root = tmp_path / "profiles"
+    monkeypatch.setenv("BROWSER_DATA_DIR", str(root))
+    page = _FakePage([], request_status=302)
+    context = _FakeProviderContext(
+        [], page, [], cookies=_MASTODON_GUEST_COOKIE
+    )
+
+    with pytest.raises(connect_module.ConnectTimeoutError):
+        await connect_module.connect(
+            "mastodon",
+            handle="@operator",
+            provider_factory=lambda *args, **kwargs: context,
+            wait_seconds=0,
+            poll_seconds=0,
+            now=datetime(2026, 1, 2, tzinfo=UTC),
+        )
+
+    # The instance is what decides: the probe ran and the gate redirected the
+    # guest away from the deck, so no session may be recorded.
+    assert page.request.calls == [
+        (
+            "https://mastodon.social/deck/",
+            {
+                "max_redirects": 0,
+                "timeout": 10_000,
+            },
+        )
+    ]
+    assert session_module.read_session(root / "mastodon") is None
+    assert cli_db.get_connection("mastodon")["status"] == UNINITIALIZED
 
 
 async def test_connect_rejects_a_blank_handle_before_opening_a_browser(

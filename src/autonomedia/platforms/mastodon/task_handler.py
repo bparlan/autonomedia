@@ -181,6 +181,34 @@ class MastodonHandler(PlatformHandler):
             ),
         }
 
+    COMPOSER_PLACEHOLDERS = ("What's on your mind?", "What would you like to say?")
+    CLASSIC_COMPOSER_SELECTOR = (
+        ".compose-form__autosuggest-wrapper textarea, "
+        ".compose-form__autosuggest-wrapper div[contenteditable='true']"
+    )
+    # mastodon.social's deck UI renders no composer on its pages; the composer is
+    # its own route, and the classic modal route redirects there.
+    COMPOSE_PATHS = ("/statuses/new", "/web/statuses/new")
+
+    async def find_composer(self, page: Any) -> Any:
+        """Return the composer field, opening the composer route when needed."""
+        for placeholder in self.COMPOSER_PLACEHOLDERS:
+            composer = page.get_by_placeholder(placeholder)
+            if await composer.count():
+                return composer.first
+        classic = page.locator(self.CLASSIC_COMPOSER_SELECTOR)
+        if await classic.count():
+            return classic.first
+        base = self.mastodon_url.rstrip("/")
+        for path in self.COMPOSE_PATHS:
+            await page.goto(f"{base}{path}")
+            await self.random_delay(0.4, 1.2)
+            for placeholder in self.COMPOSER_PLACEHOLDERS:
+                composer = page.get_by_placeholder(placeholder)
+                if await composer.count():
+                    return composer.first
+        raise ValueError("Compose area not found")
+
     async def compose(
         self, content: str, options: dict[str, Any] | None = None
     ) -> dict[str, Any]:
@@ -202,18 +230,11 @@ class MastodonHandler(PlatformHandler):
             page = context.pages[0] if context.pages else await context.new_page()
             await page.goto(self.mastodon_url)
             await self.random_delay(0.5, 2.5)
-            composer = page.get_by_placeholder("What's on your mind?")
-            if not await composer.count():
-                composer = page.locator(
-                    ".compose-form__autosuggest-wrapper textarea, "
-                    ".compose-form__autosuggest-wrapper div[contenteditable='true']"
-                )
-            if await composer.count() == 0:
-                raise ValueError("Compose area not found")
+            composer = await self.find_composer(page)
             await self.random_delay(0.4, 1.2)
-            await self.type_like_human(composer.first, text)
+            await self.type_like_human(composer, text)
             evidence = await self.capture_compose_evidence(
-                composer.first, page, text=text, options=options
+                composer, page, text=text, options=options
             )
             self.log_event(
                 "Draft typed; no submit performed "
