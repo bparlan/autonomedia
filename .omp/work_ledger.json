@@ -1,6 +1,6 @@
 {
   "spec_id": "SPEC-AUTONOMEDIA-MVP-V1",
-  "total_increments": 18,
+  "total_increments": 19,
   "increments": [
     {
       "id": "INC-01",
@@ -438,6 +438,44 @@
         "record_post/mark_posted stay in the store as the future publish recorder but have no caller in the compose path",
         "attempt accounting, cooldown, exponential backoff and the research/summary AI providers were deleted with the publish path instead of being kept as dead options",
         "normalize_content became a pure sync helper and ensure_profile stayed sync; handlers had awaited both, which made real compose unreachable"
+      ]
+    },
+    {
+      "id": "INC-19",
+      "title": "M18S2: session plane, contents matrix, deterministic drafts, rail",
+      "status": "APPROVED",
+      "spec": "docs/specs/M18S2.md",
+      "allowlist": [
+        "justfile",
+        "src/autonomedia/",
+        "scripts/",
+        "frontend/",
+        "tests/",
+        "docs/PLAYBOOK.md",
+        "docs/specs/",
+        "docs/milestones/",
+        "docs/state.json",
+        "docs/FRAMEWORK.md",
+        "docs/DATA.md",
+        ".omp/work_ledger.json"
+      ],
+      "test_command": "just check && uv run python -m pytest -q && uv run python -m pytest tests/integration -q && uv run python -m pytest tests/e2e/use_cases -q",
+      "acceptance": [
+        "connections(platform, profile_path, status, last_check) replaces platform_health and platforms.is_paused; the migration is idempotent and preserves existing rows",
+        "session.json holds handle, verified_at, viewport and user_agent only - no secret field is ever written",
+        "health status is derived from session.json and the profile dir mtime (green < 24 h with handle, expired if stale, uninitialized otherwise) with the browser provider never constructed",
+        "connect opens the platform in the operator's profile and writes session.json without filling a credential field or clicking a sign-in control",
+        "revoke requires confirmation, deletes the profile dir and sets status uninitialized",
+        "fingerprint (user agent and viewport) is chosen at connect, persisted in session.json and identical across launches",
+        "contents table stores one draft per (idea, platform, spec_id) with UNIQUE enforced; post_history.content_id links attempts to drafts",
+        "draft rendering for the same idea, platform and spec is byte-identical across runs and performs no network or RNG call",
+        "/api/health returns version, increment, db, runtime, tests and src, degrading a failing section to unknown instead of 500",
+        "the rail renders at 240 px with computed border-radius 0, scrolls independently of the right pane and applies the theme before first paint"
+      ],
+      "decisions": [
+        "A manual edit writes a new contents row with an incremented spec_id; earlier rows are never mutated, so every draft stays traceable",
+        "Only the operator's explicit connect refreshes session.json verified_at; a successful compose writes nothing",
+        "Draft provider is 'template'/model 'v1' for the deterministic renderer; a future LLM provider writes its own row rather than mutating template output"
       ]
     }
   ]
