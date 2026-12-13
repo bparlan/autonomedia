@@ -18,6 +18,7 @@ from autonomedia.core.database import (
     async_latest_posts_for_ideas,
     async_pause_idea,
     async_resume_idea,
+    async_set_platform_publish_state,
     async_store_idea,
 )
 from autonomedia.core.status import PENDING_REWRITE
@@ -36,6 +37,10 @@ class IdeaCreate(BaseModel):
 class PlatformApproval(BaseModel):
     platform: str
     verified: bool = True
+
+
+class PlatformPublishState(BaseModel):
+    enabled: bool
 
 
 def _serialize_idea(idea: dict[str, Any]) -> dict[str, Any]:
@@ -135,6 +140,36 @@ async def approve_latest_drafts(idea_id: str) -> dict[str, Any]:
         f"{len(result['skipped'])} skipped"
     )
     return result
+
+
+@router.post("/{idea_id}/platforms/{platform}/publish")
+async def set_platform_publish(
+    idea_id: str, platform: str, payload: PlatformPublishState
+) -> dict[str, Any]:
+    """Enable or disable publishing for one idea and platform.
+
+    The switch approves or revokes the newest draft for that pair. A missing
+    draft is a conflict, not a server error, because the operator can generate
+    drafts and try again.
+    """
+    await async_init_db()
+    try:
+        result = await async_set_platform_publish_state(
+            idea_id, platform, payload.enabled
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if result is None or result.get("idea") is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    logger.info(
+        f"Set {platform} publishing for idea {idea_id} to {payload.enabled}"
+    )
+    return {
+        "idea": _serialize_idea(result["idea"]),
+        "content": result["content"],
+    }
 
 
 @router.post("/{idea_id}/pause")

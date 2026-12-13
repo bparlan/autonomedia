@@ -22,7 +22,8 @@ def test_create_idea_requires_topic_and_content(
         "request",
         lambda req: (
             create_requests.append(req.url)
-            if req.url.split("?")[0].endswith("/api/ideas")
+            if req.method == "POST"
+            and req.url.split("?")[0].endswith("/api/ideas")
             else None
         ),
     )

@@ -11,7 +11,9 @@
 - The scheduler **selects** one approved content at a time. `SCHEDULER_MODE`
   defaults to `off`; `dry` logs the selection; `live` may publish only with
   `PUBLISH_ENABLED=true` and a platform listed in `PUBLISH_PLATFORMS`
-  (default: `mastodon`).
+  (default: `mastodon`). The rail's Scheduler panel can set a persisted
+  operator override (Off / Dry run / Live) without restarting the loop, and
+  Halt now blocks scheduling until Clear halt.
 - `select_next` applies repeat interval, daily platform caps, platform/global
   gaps, the 72-hour same-link window, and idea/content/platform pauses. The rail
   renders the same `schedule_view()`, so "what is next and why not now" is

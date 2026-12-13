@@ -1,13 +1,28 @@
 # src/autonomedia/web/routers/schedule.py
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Query
+from pydantic import BaseModel
 
 from autonomedia.browser.health import check_all
-from autonomedia.scheduler import reset_halt, schedule_view, select_next
+from autonomedia.scheduler import (
+    halt_scheduler,
+    reset_halt,
+    schedule_view,
+    select_next,
+    set_mode,
+)
 
 router = APIRouter()
+
+
+class ModeRequest(BaseModel):
+    mode: Literal["off", "dry", "live"]
+
+
+class HaltRequest(BaseModel):
+    reason: str | None = None
 
 
 @router.get("/schedule")
@@ -25,6 +40,21 @@ async def get_schedule(
         "health_probed": probe,
         "selected": select_next(view),
     }
+
+
+@router.post("/schedule/mode")
+async def set_scheduler_mode(payload: ModeRequest) -> dict[str, Any]:
+    """Persist an operator mode; a running loop reads it on its next tick."""
+    set_mode(payload.mode)
+    view = schedule_view()
+    return {**view, "selected": select_next(view)}
+
+
+@router.post("/schedule/halt")
+async def halt_publishing(payload: HaltRequest | None = None) -> dict[str, Any]:
+    """Halt scheduling and publishing until an operator clears the halt."""
+    reason = halt_scheduler(payload.reason if payload else None)
+    return {"halted": reason}
 
 
 @router.post("/schedule/clear-halt")

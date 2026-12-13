@@ -39,6 +39,7 @@ __all__ = [
     "async_approve_content",
     "async_approve_idea",
     "async_approve_latest_contents_for_idea",
+    "async_set_platform_publish_state",
     "async_get_content",
     "async_get_contents",
     "async_get_idea",
@@ -99,6 +100,7 @@ __all__ = [
     "schedule_snapshot",
     "set_runtime_flag",
     "save_content",
+    "set_platform_publish_state",
     "upsert_connection",
     "get_ready_ideas",
     "init_db",
@@ -534,6 +536,101 @@ def approve_idea(
             f"SELECT {COLUMNS_STR} FROM ideas WHERE id = ?", (idea_id,)
         ).fetchone()
         return dict(updated) if updated else None
+
+
+def set_platform_publish_state(
+    idea_id: str, platform: str, enabled: bool
+) -> dict[str, Any] | None:
+    """Enable or disable publishing for one idea and platform.
+
+    The switch acts on the newest stored draft, because approval is
+    content-targeted. Enabling approves that draft and clears its pause;
+    disabling revokes approval from every draft of the pair so no older,
+    hidden version can still be scheduled. The idea's legacy
+    ``verification_status`` map is kept in sync, which also keeps the idea
+    status (``ready_to_post`` or ``pending_rewrite``) truthful.
+
+    Returns ``None`` when the idea does not exist, raises ``LookupError`` when
+    there is no draft to approve, and ``ValueError`` when the platform is not
+    one of the idea's targets.
+    """
+    with _db_lock:
+        conn = get_pool()
+        row = conn.execute(
+            "SELECT platforms, verification_status, approved_at "
+            "FROM ideas WHERE id = ?",
+            (idea_id,),
+        ).fetchone()
+        if not row:
+            return None
+
+        targeted = json.loads(row["platforms"] or "[]")
+        if platform not in targeted:
+            raise ValueError(f"platform {platform!r} is not targeted by idea {idea_id}")
+
+        drafts = conn.execute(
+            "SELECT id, spec_id FROM contents WHERE idea_id = ? AND platform = ?",
+            (idea_id, platform),
+        ).fetchall()
+        if not drafts:
+            raise LookupError(f"no draft for {platform} on idea {idea_id}")
+        latest = max(
+            drafts, key=lambda draft: _spec_number(draft["spec_id"])
+        )
+        now = datetime.now(UTC).isoformat()
+
+        if enabled:
+            conn.execute(
+                "UPDATE contents SET approved_at = COALESCE(approved_at, ?), "
+                "paused_at = NULL WHERE id = ?",
+                (now, latest["id"]),
+            )
+            conn.execute(
+                "UPDATE contents SET approved_at = NULL "
+                "WHERE idea_id = ? AND platform = ? AND id != ?",
+                (idea_id, platform, latest["id"]),
+            )
+        else:
+            conn.execute(
+                "UPDATE contents SET approved_at = NULL "
+                "WHERE idea_id = ? AND platform = ?",
+                (idea_id, platform),
+            )
+
+        v_status = json.loads(row["verification_status"] or "{}")
+        v_status[platform] = {"verified": enabled}
+        status = (
+            READY_TO_POST
+            if _verified_platforms(json.dumps(v_status))
+            else PENDING_REWRITE
+        )
+        approved_at = (
+            (row["approved_at"] or now) if status == READY_TO_POST else None
+        )
+        conn.execute(
+            "UPDATE ideas SET verification_status = ?, status = ?, approved_at = ? "
+            "WHERE id = ?",
+            (json.dumps(v_status), status, approved_at, idea_id),
+        )
+        conn.commit()
+        idea = conn.execute(
+            f"SELECT {COLUMNS_STR} FROM ideas WHERE id = ?", (idea_id,)
+        ).fetchone()
+        content = conn.execute(
+            """
+            SELECT id, idea_id, platform, spec_id, provider, model, body,
+                   approved_at, paused_at, created_at,
+                   CASE WHEN paused_at IS NOT NULL THEN 'paused'
+                        WHEN approved_at IS NOT NULL THEN 'approved'
+                        ELSE 'draft' END AS draft_status
+            FROM contents WHERE id = ?
+            """,
+            (latest["id"],),
+        ).fetchone()
+        return {
+            "idea": dict(idea) if idea else None,
+            "content": dict(content) if content else None,
+        }
 
 
 def get_ready_ideas() -> list[dict[str, Any]]:
@@ -1506,6 +1603,7 @@ async_get_idea = _to_async(get_idea)
 async_update_idea_status = _to_async(update_idea_status)
 async_set_verification = _to_async(set_verification)
 async_approve_idea = _to_async(approve_idea)
+async_set_platform_publish_state = _to_async(set_platform_publish_state)
 async_get_ready_ideas = _to_async(get_ready_ideas)
 async_record_post = _to_async(record_post)
 async_record_compose = _to_async(record_compose)

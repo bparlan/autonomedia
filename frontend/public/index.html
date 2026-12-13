@@ -271,14 +271,81 @@
         .topic-link:hover { text-decoration: underline; }
         .muted-id { display: block; color: var(--muted); font-size: 0.75rem; }
         .platform-list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-        .platform-pill {
-            padding: 0.1rem 0.45rem;
+        .platform-inline { display: inline-flex; align-items: center; gap: 0.35rem; }
+        .platform-inline .platform-icon { width: 1rem; height: 1rem; fill: currentColor; flex: none; }
+        .platform-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            padding: 0.15rem 0.4rem;
             border: 1px solid var(--border);
             border-radius: 999px;
-            font-size: 0.75rem;
-            white-space: nowrap;
+            color: var(--error);
+            cursor: pointer;
         }
-        .platform-pill.verified { color: var(--success); border-color: var(--success); }
+        .platform-toggle input { margin: 0; width: 0.85rem; height: 0.85rem; accent-color: var(--success); }
+        .platform-toggle .platform-icon { width: 1rem; height: 1rem; fill: currentColor; flex: none; }
+        .platform-toggle input:checked ~ .platform-icon { color: var(--success); }
+        .platform-toggle:has(input:disabled) { cursor: not-allowed; opacity: 0.55; }
+        .platform-toggle.untargeted { color: var(--muted); border-style: dashed; }
+        .platform-toggle:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+        .platform-picker { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+        .picker-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 0.4rem;
+        }
+        .picker-toolbar button {
+            padding: 0.25rem 0.55rem;
+            font-size: 0.8rem;
+            background-color: transparent;
+            color: var(--fg);
+            border-color: var(--border);
+        }
+        .picker-toolbar .muted { font-size: 0.8rem; }
+        .runtime-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.5rem;
+            margin-top: 1rem;
+        }
+        .mode-switch {
+            display: inline-flex;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            overflow: hidden;
+        }
+        .mode-switch button {
+            border: none;
+            border-radius: 0;
+            padding: 0.35rem 0.8rem;
+            background-color: transparent;
+            color: var(--muted);
+        }
+        .mode-switch button + button { border-left: 1px solid var(--border); }
+        .mode-switch button[aria-pressed="true"] {
+            background-color: var(--accent);
+            color: var(--bg);
+        }
+        #sched-control-note { margin: 0.6rem 0 0; font-size: 0.8rem; }
+        .platform-choice {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.35rem 0.6rem;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            color: var(--muted);
+            cursor: pointer;
+        }
+        .platform-choice .platform-icon { width: 1rem; height: 1rem; fill: currentColor; flex: none; }
+        .platform-choice:has(input:checked) { color: var(--success); border-color: var(--success); }
+        .platform-choice input { margin: 0; width: 0.85rem; height: 0.85rem; accent-color: var(--success); }
+        .platform-choice:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+        .schedule-draft { max-width: 32rem; max-height: 5.5rem; overflow-y: auto; white-space: pre-wrap; }
         .detail-row td { background-color: var(--bg); }
         .detail-grid { display: grid; gap: 1rem; grid-template-columns: minmax(240px, 1fr) minmax(240px, 1fr); }
         .detail-grid h4, .detail-grid h5 { margin: 0 0 0.35rem; font-size: 0.85rem; color: var(--muted); }
@@ -297,7 +364,14 @@
         .attempt-note { font-size: 0.75rem; color: var(--muted); margin-top: 0.3rem; }
         .attempt-note.failed { color: var(--error); }
         .attempt-note.published { color: var(--success); }
-        .draft-editor { min-height: 6rem; margin-top: 0.5rem; }
+        .draft-editor-wrap {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.4rem;
+            margin-top: 0.5rem;
+        }
+        .draft-editor { min-height: 6rem; width: 100%; margin: 0; }
         .composer-check {
             margin-top: 1.5rem;
             padding-top: 1rem;
@@ -436,10 +510,17 @@
                         <label for="content-input">Content</label>
                         <textarea id="content-input" rows="4" placeholder="Base content to render per platform"></textarea>
                     </div>
-                    <div class="form-group">
-                        <label for="create-platforms-input">Target Platforms (comma-separated)</label>
-                        <input type="text" id="create-platforms-input" placeholder="linkedin, mastodon, x">
-                    </div>
+                    <fieldset class="form-group">
+                        <legend>Target platforms</legend>
+                        <div class="picker-toolbar">
+                            <button type="button" data-picker-target="create-platforms" data-picker-action="select">Select all</button>
+                            <button type="button" data-picker-target="create-platforms" data-picker-action="clear">Clear</button>
+                            <span class="muted" data-picker-count="create-platforms">0 selected</span>
+                        </div>
+                        <div id="create-platforms" class="platform-picker">
+                            <span class="muted">If the platform choices do not load, reload the page.</span>
+                        </div>
+                    </fieldset>
                     <button id="create-btn" aria-label="Create Idea button">Create Idea</button>
                     <div style="margin-top: 1rem;">
                         <label id="create-output-label">Create Output</label>
@@ -453,10 +534,18 @@
                         <label for="idea-id-input">Idea ID</label>
                         <input type="text" id="idea-id-input" placeholder="e.g. test-idea-123 or UUID">
                     </div>
-                    <div class="form-group">
-                        <label for="platforms-input">Target Platforms (comma-separated or leave blank for all)</label>
-                        <input type="text" id="platforms-input" placeholder="linkedin, mastodon, x">
-                    </div>
+                    <fieldset class="form-group">
+                        <legend>Target platforms</legend>
+                        <div class="picker-toolbar">
+                            <button type="button" data-picker-target="preview-platforms" data-picker-action="select">Select all</button>
+                            <button type="button" data-picker-target="preview-platforms" data-picker-action="clear">Clear</button>
+                            <span class="muted" data-picker-count="preview-platforms" data-empty-label="all platforms">0 selected</span>
+                        </div>
+                        <div id="preview-platforms" class="platform-picker">
+                            <span class="muted">If the platform choices do not load, reload the page.</span>
+                        </div>
+                        <p class="muted">Leave every platform unchecked to preview all of them.</p>
+                    </fieldset>
                     <button id="trigger-btn" aria-label="Preview Drafts (Dry Run) button">Preview Drafts (Dry Run)</button>
                     <div style="margin-top: 1rem;">
                         <label id="preview-output-label">Preview Output (dry-run, nothing posted online)</label>
@@ -496,13 +585,14 @@
                         <button id="ideas-filter-btn" type="button">Apply filters</button>
                         <button id="refresh-ideas-btn" type="button">Refresh Ideas</button>
                     </div>
+                    <p class="muted">Check a platform logo to approve its newest draft for publishing; uncheck to revoke. The row pause button still blocks all platforms.</p>
                     <div class="table-wrap">
                         <table>
                             <thead>
                                 <tr>
                                     <th scope="col">Topic</th>
                                     <th scope="col">Type</th>
-                                    <th scope="col">Platforms</th>
+                                    <th scope="col">Publishing</th>
                                     <th scope="col">Drafts</th>
                                     <th scope="col">Status</th>
                                     <th scope="col">Updated</th>
@@ -603,6 +693,8 @@
                         <dd id="sched-mode">-</dd>
                         <dt>Queue</dt>
                         <dd><span id="sched-queue-count">0</span> active approved contents</dd>
+                        <dt>Eligible now</dt>
+                        <dd><span id="sched-eligible-count">0</span> ready, <span id="sched-blocked-count">0</span> blocked</dd>
                         <dt>Next eligible</dt>
                         <dd id="sched-next">nothing eligible</dd>
                         <dt>Halted</dt>
@@ -612,28 +704,41 @@
                         <dt>Selection</dt>
                         <dd>Approved, unpaused content; platform caps and gaps block the rest</dd>
                     </dl>
+                    <div class="runtime-controls">
+                        <div class="mode-switch" role="group" aria-label="Scheduler mode">
+                            <button type="button" data-scheduler-mode="off" aria-pressed="false">Off</button>
+                            <button type="button" data-scheduler-mode="dry" aria-pressed="false">Dry run</button>
+                            <button type="button" data-scheduler-mode="live" aria-pressed="false">Live</button>
+                        </div>
+                        <button id="sched-halt-btn" type="button" class="danger" aria-label="Halt scheduling and publishing now">Halt now</button>
+                        <button id="sched-clear-halt-btn" type="button" aria-label="Clear scheduler halt">Clear halt</button>
+                    </div>
+                    <p class="muted" id="sched-control-note">Mode changes apply to a running scheduler loop on its next tick.</p>
                     <p class="muted" id="sched-mode-note"></p>
                 </div>
                 <div class="card">
                     <h2>Schedule</h2>
-                    <p class="muted">Why each approved draft will not post now, and when it becomes eligible.</p>
-                    <table>
-                        <thead>
-                            <tr>
-                                <th scope="col">Idea</th>
-                                <th scope="col">Platform</th>
-                                <th scope="col">Spec</th>
-                                <th scope="col">State</th>
-                                <th scope="col">Next due</th>
-                                <th scope="col">Last published</th>
-                                <th scope="col">Blocked because</th>
-                                <th scope="col">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody id="sched-tbody">
-                            <tr><td colspan="8" class="muted">Loading schedule…</td></tr>
-                        </tbody>
-                    </table>
+                    <p class="muted">The exact approved body that would post, why it will not post now, and when it becomes eligible.</p>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Idea</th>
+                                    <th scope="col">Platform</th>
+                                    <th scope="col">Spec</th>
+                                    <th scope="col">Draft</th>
+                                    <th scope="col">State</th>
+                                    <th scope="col">Next due</th>
+                                    <th scope="col">Last published</th>
+                                    <th scope="col">Blocked because</th>
+                                    <th scope="col">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="sched-tbody">
+                                <tr><td colspan="9" class="muted">Loading schedule…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </section>
         </main>

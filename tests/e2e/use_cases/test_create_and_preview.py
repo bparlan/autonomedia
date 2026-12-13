@@ -26,9 +26,7 @@ def test_create_idea_then_preview_rewrites(
     create_region.get_by_label("Content", exact=True).fill(
         "Shipping a new dashboard for creators."
     )
-    create_region.get_by_label(
-        "Target Platforms (comma-separated)", exact=True
-    ).fill("mastodon")
+    create_region.get_by_role("checkbox", name="Mastodon", exact=True).check()
 
     with page.expect_response("**/api/ideas") as response_info:
         create_region.get_by_role("button", name="Create Idea button").click()

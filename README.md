@@ -94,7 +94,9 @@ approval, pause and repeat history.
    exactly one spec; approving a second spec for the same idea/platform does not
    revoke the first. Editing appends a new spec and clears the earlier approvals
    for that idea/platform; the operator always approves the text that will be
-   typed.
+   typed. The rail's per-platform logo checkbox is the shorthand: checking it
+   approves the newest draft for that pair and clears its pause; unchecking
+   revokes approval from every draft of the pair.
 4. **Scheduled** — the scheduler builds a view from approved contents. A row is
    eligible only when its session is green, its repeat interval has elapsed, no
    platform cap or gap is hit, the same link is outside the 72-hour window, and
@@ -128,7 +130,10 @@ approval, next-due and last-URL state from `contents` and `post_history`.
 - **Scheduler (`src/autonomedia/scheduler.py`)** — builds `schedule_view()`,
   selects the most overdue eligible row, and runs one tick at a time.
   `SCHEDULER_MODE=off|dry|live`; `dry` only logs the selection, `live` requires
-  `PUBLISH_ENABLED=true` and a publish-enabled platform. Repeat interval is
+  `PUBLISH_ENABLED=true` and a publish-enabled platform. The rail's Scheduler
+  panel sets an operator override (`POST /api/schedule/mode`) that the running
+  loop reads on its next tick; Halt now uses `POST /api/schedule/halt`. Repeat
+  interval is
   `cooldown_hours * stretch * 2^(cycles-1)`, capped at
   `SCHED_MAX_INTERVAL_DAYS`. One tick never selects more than one row.
 - **Publish path (`src/autonomedia/publish/`)** — content-targeted:

@@ -156,6 +156,70 @@ async def test_dry_tick_skips_a_compose_only_platform(db, monkeypatch):
     assert selected["content_id"] == mastodon_content
 
 
+def test_schedule_mode_endpoint_persists_an_operator_override(client, db, monkeypatch):
+    """The rail's mode buttons must change the mode a running loop reads."""
+    monkeypatch.setenv("SCHEDULER_MODE", "off")
+
+    response = client.post("/api/schedule/mode", json={"mode": "dry"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["mode"], body["mode_source"]) == ("dry", "operator")
+    assert body["configured_mode"] == "off"
+    assert runtime_flag("scheduler_mode") == "dry"
+    assert client.get("/api/schedule").json()["mode"] == "dry"
+
+
+def test_schedule_mode_endpoint_rejects_an_unknown_mode(client, db):
+    """Only the three scheduler modes are accepted; typos never act."""
+    response = client.post("/api/schedule/mode", json={"mode": "publish"})
+
+    assert response.status_code == 422
+    assert runtime_flag("scheduler_mode") is None
+
+
+async def test_scheduler_loop_uses_the_persisted_operator_mode(db, monkeypatch):
+    """An override set from the rail takes effect without a process restart."""
+    monkeypatch.setenv("SCHEDULER_MODE", "off")
+    scheduler.set_mode("dry")
+    captured: dict = {}
+
+    class _LoopStopped(Exception):
+        pass
+
+    async def fake_tick(**kwargs):
+        captured.update(kwargs)
+
+    async def stop_sleep(_seconds):
+        raise _LoopStopped
+
+    monkeypatch.setattr(scheduler, "run_tick", fake_tick)
+    monkeypatch.setattr(scheduler.asyncio, "sleep", stop_sleep)
+
+    with pytest.raises(_LoopStopped):
+        await scheduler.run_scheduler()
+
+    assert captured["mode"] == "dry"
+
+
+def test_schedule_halt_endpoint_sets_and_clears_the_reason(client, db):
+    """Halt now must block scheduling with the operator's reason."""
+    response = client.post(
+        "/api/schedule/halt", json={"reason": "operator maintenance"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"halted": "operator maintenance"}
+    assert runtime_flag("halt") == "operator maintenance"
+    assert client.get("/api/schedule").json()["halted"] == "operator maintenance"
+
+    cleared = client.post("/api/schedule/clear-halt")
+
+    assert cleared.status_code == 200
+    assert cleared.json() == {"halted": False}
+    assert runtime_flag("halt") is None
+
+
 def test_schedule_view_blocks_a_compose_only_platform(db, monkeypatch):
     """The UI must show why an approved row on a compose-only platform waits."""
     _idea_id, content_id = _due_content("linkedin", session=False)

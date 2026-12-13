@@ -1,9 +1,10 @@
 # src/autonomedia/web/app.py
 
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from autonomedia import __version__
@@ -24,6 +25,18 @@ app = FastAPI(
     description="Main API for Autonomedia services",
     version=__version__,
 )
+
+
+@app.middleware("http")
+async def no_cache_dashboard(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Keep the local rail's HTML and JS fresh after each edit."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 app.include_router(health.router, prefix="/api")
 app.include_router(ideas.router, prefix="/api")

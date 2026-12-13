@@ -69,6 +69,29 @@ HealthProbe = Callable[..., Awaitable[list[dict[str, Any]]]]
 # Stable jitter keeps a large queue from firing at the same midnight instant.
 JITTER_MAX_SECONDS = 900
 
+SCHEDULER_MODES = ("off", "dry", "live")
+
+
+def effective_mode() -> str:
+    """Return the operator override when set, otherwise the env mode."""
+    override = runtime_flag("scheduler_mode")
+    return override if override in SCHEDULER_MODES else settings.scheduler_mode
+
+
+def set_mode(mode: str) -> str:
+    """Persist an operator mode override so the running loop picks it up."""
+    if mode not in SCHEDULER_MODES:
+        raise ValueError(f"Unknown scheduler mode: {mode}")
+    set_runtime_flag("scheduler_mode", mode)
+    return mode
+
+
+def halt_scheduler(reason: str | None = None) -> str:
+    """Set the global publish halt with an operator-readable reason."""
+    text = (reason or "").strip() or "operator halted from the rail"
+    set_runtime_flag("halt", text)
+    return text
+
 
 def _parse_timestamp(value: str | None) -> datetime | None:
     """Parse the two timestamp shapes SQLite writes, as aware UTC."""
@@ -127,19 +150,24 @@ def schedule_view(
     *,
     health: dict[str, bool] | None = None,
     check_session: bool = True,
+    mode: str | None = None,
 ) -> dict[str, Any]:
     """Compute the queue, next due instants and blocking reasons.
 
     ``health`` maps platform to the live probe verdict. When it is ``None`` the
     view can check the derived session status; ``check_session=False`` is for
     dry runs, which must work against an imported library with no profiles.
+    ``mode`` overrides the persisted/env mode for a tick's own view.
     """
     current = now or datetime.now(UTC)
     snapshot = schedule_snapshot(current)
     contents = snapshot["contents"]
     publishes = snapshot["publishes"]
     halt = runtime_flag("halt")
-    mode = settings.scheduler_mode
+    override = runtime_flag("scheduler_mode")
+    active_mode = mode or (
+        override if override in SCHEDULER_MODES else settings.scheduler_mode
+    )
 
     pools: dict[str, int] = {}
     for content in contents:
@@ -179,7 +207,7 @@ def schedule_view(
             reasons.append(
                 f"platform {platform} is compose-only (PUBLISH_PLATFORMS)"
             )
-        if mode == "live" and not settings.publish_enabled:
+        if active_mode == "live" and not settings.publish_enabled:
             reasons.append("publishing is disabled (PUBLISH_ENABLED=false)")
         if health is not None and health.get(platform) is not True:
             reasons.append("platform health is not live")
@@ -243,7 +271,18 @@ def schedule_view(
             row["content_id"],
         )
     )
-    return {"now": current.isoformat(), "mode": mode, "halted": halt, "rows": rows}
+    return {
+        "now": current.isoformat(),
+        "mode": active_mode,
+        "configured_mode": settings.scheduler_mode,
+        "mode_source": (
+            "operator" if override in SCHEDULER_MODES else "env"
+        ),
+        "publish_enabled": settings.publish_enabled,
+        "publishable_platforms": sorted(settings.publishable_platforms),
+        "halted": halt,
+        "rows": rows,
+    }
 
 
 def select_next(view: dict[str, Any]) -> dict[str, Any] | None:
@@ -264,7 +303,7 @@ async def run_tick(
     and a handler enabled in ``PUBLISH_PLATFORMS``.
     """
     current = now or datetime.now(UTC)
-    active_mode = mode or settings.scheduler_mode
+    active_mode = mode or effective_mode()
     stale = mark_stale_attempts() if active_mode == "live" else 0
     if stale:
         logger.error(
@@ -272,7 +311,10 @@ async def run_tick(
         )
 
     view = schedule_view(
-        current, health=health, check_session=active_mode != "dry"
+        current,
+        health=health,
+        check_session=active_mode != "dry",
+        mode=active_mode,
     )
     selected = select_next(view)
     if selected is None:
@@ -332,7 +374,7 @@ async def run_scheduler(
     """Loop forever: probe health, select one content, sleep one tick."""
     probe = health_probe or _default_health_probe()
     while True:
-        active_mode = mode or settings.scheduler_mode
+        active_mode = mode or effective_mode()
         if runtime_flag("halt"):
             logger.error("Scheduler halted: %s", runtime_flag("halt"))
             await asyncio.sleep(settings.sched_tick_seconds)

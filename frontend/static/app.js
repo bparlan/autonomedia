@@ -278,7 +278,6 @@ async function removePlatform(platform, button) {
 async function createIdea() {
     const topicInput = document.getElementById('topic-input');
     const contentInput = document.getElementById('content-input');
-    const createPlatformsInput = document.getElementById('create-platforms-input');
     const createOutputPre = document.getElementById('create-output-pre');
     const createBtn = document.getElementById('create-btn');
 
@@ -289,8 +288,11 @@ async function createIdea() {
         return;
     }
 
-    const platformsText = createPlatformsInput.value.trim();
-    const platforms = platformsText ? platformsText.split(',').map(s => s.trim()).filter(Boolean) : null;
+    const platforms = selectedPlatforms('create-platforms');
+    if (!platforms.length) {
+        alert('Choose at least one target platform');
+        return;
+    }
 
     createBtn.disabled = true;
     createOutputPre.textContent = `Creating idea "${topic}"...`;
@@ -340,7 +342,6 @@ function formatPreview(result, outputPre) {
 
 async function triggerPost() {
     const ideaIdInput = document.getElementById('idea-id-input');
-    const platformsInput = document.getElementById('platforms-input');
     const outputPre = document.getElementById('output-pre');
     const triggerBtn = document.getElementById('trigger-btn');
     
@@ -350,8 +351,8 @@ async function triggerPost() {
         return;
     }
     
-    const platformsText = platformsInput.value.trim();
-    const platforms = platformsText ? platformsText.split(',').map(s => s.trim()) : null;
+    const selected = selectedPlatforms('preview-platforms');
+    const platforms = selected.length ? selected : null;
     
     triggerBtn.disabled = true;
     outputPre.textContent = `Previewing rewrites for ${ideaId} (dry-run)...`;
@@ -415,25 +416,118 @@ function statusChip(status) {
     return chip;
 }
 
+const PLATFORM_LABELS = {
+    x: 'X',
+    linkedin: 'LinkedIn',
+    facebook_pages: 'Facebook Pages',
+    mastodon: 'Mastodon',
+    threads: 'Threads',
+    bluesky: 'Bluesky',
+};
+const PLATFORM_ORDER = [
+    'mastodon',
+    'linkedin',
+    'x',
+    'threads',
+    'bluesky',
+    'facebook_pages',
+];
+
+// Official simple-icons paths (CC0), inlined so the rail has no external asset.
+const PLATFORM_ICONS = {
+    x: "M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z",
+    linkedin: "M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z",
+    facebook_pages: "M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z",
+    mastodon: "M23.268 5.313c-.35-2.578-2.617-4.61-5.304-5.004C17.51.242 15.792 0 11.813 0h-.03c-3.98 0-4.835.242-5.288.309C3.882.692 1.496 2.518.917 5.127.64 6.412.61 7.837.661 9.143c.074 1.874.088 3.745.26 5.611.118 1.24.325 2.47.62 3.68.55 2.237 2.777 4.098 4.96 4.857 2.336.792 4.849.923 7.256.38.265-.061.527-.132.786-.213.585-.184 1.27-.39 1.774-.753a.057.057 0 0 0 .023-.043v-1.809a.052.052 0 0 0-.02-.041.053.053 0 0 0-.046-.01 20.282 20.282 0 0 1-4.709.545c-2.73 0-3.463-1.284-3.674-1.818a5.593 5.593 0 0 1-.319-1.433.053.053 0 0 1 .066-.054c1.517.363 3.072.546 4.632.546.376 0 .75 0 1.125-.01 1.57-.044 3.224-.124 4.768-.422.038-.008.077-.015.11-.024 2.435-.464 4.753-1.92 4.989-5.604.008-.145.03-1.52.03-1.67.002-.512.167-3.63-.024-5.545zm-3.748 9.195h-2.561V8.29c0-1.309-.55-1.976-1.67-1.976-1.23 0-1.846.79-1.846 2.35v3.403h-2.546V8.663c0-1.56-.617-2.35-1.848-2.35-1.112 0-1.668.668-1.67 1.977v6.218H4.822V8.102c0-1.31.337-2.35 1.011-3.12.696-.77 1.608-1.164 2.74-1.164 1.311 0 2.302.5 2.962 1.498l.638 1.06.638-1.06c.66-.999 1.65-1.498 2.96-1.498 1.13 0 2.043.395 2.74 1.164.675.77 1.012 1.81 1.012 3.12z",
+    threads: "M18.263 11.097c-.03-3.486-1.92-5.586-5.111-5.586-2.13 0-3.922.963-4.863 2.499l2.062 1.438c.535-.843 1.272-1.543 2.628-1.543 1.528 0 2.318.85 2.544 2.431a15 15 0 0 0-2.236-.173c-4.125 0-6.068 1.867-6.068 4.336s1.943 3.99 4.804 3.99c3.139 0 5.013-2.115 5.781-4.735.798.361 1.348 1.204 1.348 2.47 0 3.387-3.907 5.232-7.22 5.232-4.885 0-8.077-3.207-8.077-8.424 0-6.392 4.223-10.487 9.9-10.487 3.808 0 5.69 1.671 6.97 3.914l2.108-1.475C21.44 2.078 18.331 0 13.663 0 6.227 0 1.168 5.277 1.168 12.934c0 7 4.953 11.066 10.856 11.066 4.878 0 9.809-2.846 9.809-7.716 0-2.545-1.46-4.231-3.569-5.187m-6.33 4.855c-1.077 0-2.026-.512-2.026-1.453 0-1.483 1.822-1.934 3.606-1.934.678 0 1.34.045 1.927.173-.422 1.927-1.671 3.215-3.508 3.214Z",
+    bluesky: "M5.202 2.857C7.954 4.922 10.913 9.11 12 11.358c1.087-2.247 4.046-6.436 6.798-8.501C20.783 1.366 24 .213 24 3.883c0 .732-.42 6.156-.667 7.037-.856 3.061-3.978 3.842-6.755 3.37 4.854.826 6.089 3.562 3.422 6.299-5.065 5.196-7.28-1.304-7.847-2.97-.104-.305-.152-.448-.153-.327 0-.121-.05.022-.153.327-.568 1.666-2.782 8.166-7.847 2.97-2.667-2.737-1.432-5.473 3.422-6.3-2.777.473-5.899-.308-6.755-3.369C.42 10.04 0 4.615 0 3.883c0-3.67 3.217-2.517 5.202-1.026",
+};
+
+function platformIcon(platform) {
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('class', 'platform-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', PLATFORM_ICONS[platform] || '');
+    icon.appendChild(path);
+    return icon;
+}
+
+function buildPlatformPicker(containerId) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    container.replaceChildren(...PLATFORM_ORDER.map((platform) => {
+        const choice = document.createElement('label');
+        choice.className = 'platform-choice';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.name = containerId;
+        input.value = platform;
+        const name = PLATFORM_LABELS[platform] || platform;
+        choice.append(input, platformIcon(platform), document.createTextNode(name));
+        return choice;
+    }));
+    container.addEventListener('change', () => updatePlatformCount(containerId));
+    updatePlatformCount(containerId);
+}
+
+function selectedPlatforms(containerId) {
+    return [...document.querySelectorAll(`#${containerId} input:checked`)]
+        .map((input) => input.value);
+}
+
+function updatePlatformCount(containerId) {
+    const count = document.querySelector(`[data-picker-count="${containerId}"]`);
+    if (!count) return;
+    const selected = selectedPlatforms(containerId).length;
+    count.textContent = selected ? `${selected} selected` : (count.dataset.emptyLabel || '0 selected');
+}
+
+function setPlatformPicker(containerId, checked) {
+    for (const input of document.querySelectorAll(`#${containerId} input[type="checkbox"]`)) {
+        input.checked = checked;
+    }
+    updatePlatformCount(containerId);
+}
+
+function platformPublishToggle(idea, platform, targeted) {
+    const drafts = Array.isArray(idea.contents) ? idea.contents : [];
+    const draft = drafts.find((item) => item.platform === platform);
+    const approved = Boolean(draft && draft.draft_status === 'approved');
+    const paused = Boolean(draft && draft.draft_status === 'paused');
+    const name = PLATFORM_LABELS[platform] || platform;
+    const wrap = document.createElement('label');
+    wrap.className = 'platform-toggle';
+    if (!targeted) wrap.classList.add('untargeted');
+    wrap.title = !targeted
+        ? `${name}: not targeted for this idea. The icon stays visible as a comparison slot.`
+        : !draft
+            ? `${name}: no draft yet. Generate drafts before enabling publishing.`
+            : paused
+                ? `${name}: paused. Check to resume and publish.`
+                : approved
+                    ? `${name}: publishing enabled. Uncheck to revoke approval.`
+                    : `${name}: draft only. Check to approve for publishing.`;
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = approved;
+    input.disabled = !draft;
+    input.setAttribute(
+        'aria-label',
+        `${name} publishing for ${idea.topic || idea.id}`,
+    );
+    input.addEventListener('change', () => setPlatformPublish(idea, platform, input));
+    wrap.append(input, platformIcon(platform));
+    return wrap;
+}
+
 function platformPills(idea) {
     const wrap = document.createElement('div');
     wrap.className = 'platform-list';
     const platforms = Array.isArray(idea.platforms) ? idea.platforms : [];
-    const verification = idea.verification_status || {};
-    for (const platform of platforms) {
-        const entry = verification[platform];
-        const verified = Boolean(entry && typeof entry === 'object' ? entry.verified : entry);
-        const pill = document.createElement('span');
-        pill.className = `platform-pill${verified ? ' verified' : ''}`;
-        pill.textContent = platform;
-        pill.title = verified ? `${platform}: approved` : `${platform}: not approved`;
-        wrap.appendChild(pill);
-    }
-    if (!platforms.length) {
-        const muted = document.createElement('span');
-        muted.className = 'muted';
-        muted.textContent = 'none';
-        wrap.appendChild(muted);
+    for (const platform of PLATFORM_ORDER) {
+        wrap.appendChild(platformPublishToggle(idea, platform, platforms.includes(platform)));
     }
     return wrap;
 }
@@ -624,6 +718,30 @@ async function toggleIdeaPause(idea, button) {
     } catch (err) {
         alert(`${action} failed: ${err.message}`);
         button.disabled = false;
+    }
+}
+
+async function setPlatformPublish(idea, platform, input) {
+    const enabled = input.checked;
+    input.disabled = true;
+    try {
+        const response = await fetch(
+            `/api/ideas/${encodeURIComponent(idea.id)}/platforms/${encodeURIComponent(platform)}/publish`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enabled }),
+            },
+        );
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        const name = PLATFORM_LABELS[platform] || platform;
+        approvalNotes.set(idea.id, `${name} publishing ${enabled ? 'enabled' : 'disabled'}.`);
+        await refreshIdeaSurface();
+    } catch (err) {
+        input.checked = !enabled;
+        input.disabled = false;
+        alert(`Could not change ${platform} publishing: ${err.message}`);
     }
 }
 
@@ -940,6 +1058,32 @@ function renderHalt(data) {
         : 'an interrupted publish attempt needs review';
 }
 
+function renderSchedulerControls(data) {
+    const mode = data.mode || 'off';
+    for (const button of document.querySelectorAll('[data-scheduler-mode]')) {
+        const active = button.dataset.schedulerMode === mode;
+        button.setAttribute('aria-pressed', String(active));
+        button.classList.toggle('active', active);
+    }
+    const haltButton = document.getElementById('sched-halt-btn');
+    if (haltButton) haltButton.disabled = Boolean(data.halted);
+    const clearButton = document.getElementById('sched-clear-halt-btn');
+    if (clearButton) clearButton.disabled = !data.halted;
+
+    const note = document.getElementById('sched-control-note');
+    if (!note) return;
+    const source = data.mode_source === 'operator'
+        ? `rail override (SCHEDULER_MODE=${data.configured_mode})`
+        : 'SCHEDULER_MODE';
+    const publishNote = data.publish_enabled === false
+        ? ' PUBLISH_ENABLED=false blocks every live publish.'
+        : '';
+    const platformNote = mode === 'live' && Array.isArray(data.publishable_platforms)
+        ? ` Live publishing is enabled for: ${data.publishable_platforms.join(', ') || 'no platforms'}.`
+        : '';
+    note.textContent = `Mode source: ${source}. Changes apply to a running loop on its next tick.${publishNote}${platformNote}`;
+}
+
 function scheduleActionCell(row) {
     const cell = document.createElement('td');
     const actions = document.createElement('div');
@@ -978,8 +1122,13 @@ async function loadScheduler() {
         const data = await response.json();
         schedulerRows = Array.isArray(data.rows) ? data.rows : [];
         renderHalt(data);
+        renderSchedulerControls(data);
         document.getElementById('sched-mode').textContent = data.mode || 'off';
         document.getElementById('sched-queue-count').textContent = String(schedulerRows.length);
+        const eligibleCount = schedulerRows.filter((row) => row.eligible).length;
+        document.getElementById('sched-eligible-count').textContent = String(eligibleCount);
+        document.getElementById('sched-blocked-count').textContent =
+            String(schedulerRows.length - eligibleCount);
         document.getElementById('sched-halted').textContent = data.halted ? 'yes' : 'no';
         const eligible = schedulerRows.find((row) => row.eligible);
         document.getElementById('sched-next').textContent = eligible
@@ -995,7 +1144,7 @@ async function loadScheduler() {
         if (!schedulerRows.length) {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
-            cell.colSpan = 8;
+            cell.colSpan = 9;
             cell.className = 'muted';
             cell.textContent = 'No approved drafts. Approve a draft in Ideas or Contents first.';
             row.appendChild(cell);
@@ -1014,9 +1163,20 @@ async function loadScheduler() {
             ideaId.title = entry.idea_id;
             topicCell.append(topic, ideaId);
             const platformCell = document.createElement('td');
-            platformCell.textContent = entry.platform;
+            const platformWrap = document.createElement('span');
+            platformWrap.className = 'platform-inline';
+            platformWrap.append(
+                platformIcon(entry.platform),
+                document.createTextNode(PLATFORM_LABELS[entry.platform] || entry.platform),
+            );
+            platformCell.appendChild(platformWrap);
             const specCell = document.createElement('td');
             specCell.textContent = entry.spec_id;
+            const draftCell = document.createElement('td');
+            const draftBody = document.createElement('div');
+            draftBody.className = 'draft-body schedule-draft';
+            draftBody.textContent = entry.body || '(empty draft)';
+            draftCell.appendChild(draftBody);
             const stateCell = document.createElement('td');
             const state = statusChip(entry.eligible ? 'eligible' : 'blocked');
             stateCell.appendChild(state);
@@ -1047,6 +1207,7 @@ async function loadScheduler() {
                 topicCell,
                 platformCell,
                 specCell,
+                draftCell,
                 stateCell,
                 dueCell,
                 publishedCell,
@@ -1058,7 +1219,7 @@ async function loadScheduler() {
     } catch (err) {
         const row = document.createElement('tr');
         const cell = document.createElement('td');
-        cell.colSpan = 8;
+        cell.colSpan = 9;
         cell.textContent = `Error: ${err.message}`;
         row.appendChild(cell);
         tbody.replaceChildren(row);
@@ -1066,11 +1227,13 @@ async function loadScheduler() {
 }
 
 function toggleDraftEditor(cell, draft) {
-    const existing = cell.querySelector('.draft-editor');
+    const existing = cell.querySelector('.draft-editor-wrap');
     if (existing) {
         existing.remove();
         return;
     }
+    const editor = document.createElement('div');
+    editor.className = 'draft-editor-wrap';
     const textarea = document.createElement('textarea');
     textarea.className = 'draft-editor';
     textarea.value = draft.body;
@@ -1097,7 +1260,8 @@ function toggleDraftEditor(cell, draft) {
             alert(`Save failed: ${err.message}`);
         }
     });
-    cell.append(textarea, save);
+    editor.append(textarea, save);
+    cell.appendChild(editor);
 }
 
 // Composer check: type one stored draft into the real post box, never submit.
@@ -1162,6 +1326,16 @@ function renderComposerCheck(result) {
 }
 
 // Initial update
+buildPlatformPicker('create-platforms');
+buildPlatformPicker('preview-platforms');
+for (const button of document.querySelectorAll('[data-picker-target]')) {
+    button.addEventListener('click', () => {
+        setPlatformPicker(
+            button.dataset.pickerTarget,
+            button.dataset.pickerAction === 'select',
+        );
+    });
+}
 updateHealth();
 loadConnections();
 refreshIdeaSurface();
@@ -1212,8 +1386,7 @@ document.getElementById('nav-toggle').addEventListener('click', () => {
     const open = document.body.classList.toggle('nav-open');
     document.getElementById('nav-toggle').setAttribute('aria-expanded', String(open));
 });
-document.getElementById('clear-halt-btn').addEventListener('click', async (event) => {
-    const button = event.currentTarget;
+async function clearSchedulerHalt(button) {
     button.disabled = true;
     try {
         const response = await fetch('/api/schedule/clear-halt', { method: 'POST' });
@@ -1223,8 +1396,67 @@ document.getElementById('clear-halt-btn').addEventListener('click', async (event
         }
         await loadScheduler();
     } catch (err) {
+        button.disabled = false;
         alert(`Clear halt failed: ${err.message}`);
+    }
+}
+
+async function setSchedulerMode(mode, button) {
+    if (mode === 'live' && !window.confirm(
+        'Live mode publishes approved drafts when PUBLISH_ENABLED=true. Continue?',
+    )) {
+        return;
+    }
+    button.disabled = true;
+    try {
+        const response = await fetch('/api/schedule/mode', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        await loadScheduler();
+    } catch (err) {
+        alert(`Scheduler mode change failed: ${err.message}`);
     } finally {
         button.disabled = false;
     }
+}
+
+async function haltScheduler(button) {
+    if (!window.confirm(
+        'Halt the scheduler and block every publish now? Approved drafts stay queued.',
+    )) {
+        return;
+    }
+    button.disabled = true;
+    try {
+        const response = await fetch('/api/schedule/halt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason: 'operator halted from the rail' }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        await loadScheduler();
+    } catch (err) {
+        button.disabled = false;
+        alert(`Halt failed: ${err.message}`);
+    }
+}
+
+document.getElementById('clear-halt-btn').addEventListener('click', async (event) => {
+    await clearSchedulerHalt(event.currentTarget);
 });
+document.getElementById('sched-clear-halt-btn')?.addEventListener('click', async (event) => {
+    await clearSchedulerHalt(event.currentTarget);
+});
+document.getElementById('sched-halt-btn')?.addEventListener('click', async (event) => {
+    await haltScheduler(event.currentTarget);
+});
+for (const button of document.querySelectorAll('[data-scheduler-mode]')) {
+    button.addEventListener('click', () => {
+        setSchedulerMode(button.dataset.schedulerMode, button);
+    });
+}

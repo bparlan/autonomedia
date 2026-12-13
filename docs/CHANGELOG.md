@@ -12,6 +12,10 @@ shows when each draft will run and why it is blocked.
 - `GET /api/schedule`, `GET /api/schedule/next`, `autonomedia-ideas schedule
   [--json]`, and a schedule view in the rail with each row's next due time and
   blocking reason.
+- `POST /api/schedule/mode` and `POST /api/schedule/halt` back the rail's
+  Off / Dry run / Live switch and Halt now button. The rail's mode is a
+  persisted operator override that a running loop reads on its next tick, and
+  the panel names the source and the live-enabled platforms.
 - A global halt with `autonomedia-ideas halt`, `halt --clear`,
   `POST /api/schedule/clear-halt`, and a global banner. Halt blocks the
   scheduler but not an explicit operator publish.
@@ -22,6 +26,21 @@ shows when each draft will run and why it is blocked.
   site stays in `publish.py`; handlers still never locate a submit control.
 - Rail content cards show status, spec, provider/model, next due time and last
   URL, with bulk approve per idea. Approval never extends to an edited row.
+- Ideas rows show all six brand-logo checkboxes. Targeted, approved platforms
+  are green; targeted drafts stay red until approved; untargeted platforms stay
+  visible but dimmed and disabled, so every idea reads against the same row.
+  Checking one approves that platform's newest draft and clears its pause;
+  unchecking revokes every approval for the idea/platform pair. Invalid
+  platforms return `422`, a missing draft or idea returns `409`/`404`, so an
+  operator can generate drafts and retry.
+- The Create and Preview forms use the same six-platform checkbox picker
+  instead of a comma-separated text field; Preview leaves everything unchecked
+  to render all platforms. Each picker has Select all / Clear buttons and a
+  live selected count, so the checked state is readable without scrolling.
+- The scheduler table shows the exact approved body, a platform icon, and
+  ready/blocked counts alongside the existing due time and blocked reason.
+- `POST /api/ideas/{id}/platforms/{platform}/publish` exposes the same toggle,
+  and the content editor now keeps its Save button visible.
 
 ### Changed
 - Publishing is content-targeted: `POST /api/contents/{content_id}/publish`
