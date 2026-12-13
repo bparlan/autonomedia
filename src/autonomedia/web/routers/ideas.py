@@ -13,6 +13,7 @@ from autonomedia.core.database import (
     async_get_ideas_by_status,
     async_get_post_history,
     async_init_db,
+    async_latest_posts_for_ideas,
     async_store_idea,
 )
 from autonomedia.core.status import PENDING_REWRITE
@@ -39,6 +40,8 @@ def _serialize_idea(idea: dict[str, Any]) -> dict[str, Any]:
         **idea,
         "platforms": json.loads(idea.get("platforms") or "[]"),
         "verification_status": json.loads(idea.get("verification_status") or "{}"),
+        "hashtags": json.loads(idea.get("hashtags") or "[]"),
+        "mentions": json.loads(idea.get("mentions") or "{}"),
     }
 
 
@@ -66,15 +69,35 @@ async def create_idea(payload: IdeaCreate) -> dict[str, Any]:
 
 
 @router.get("")
-async def list_ideas(status: str | None = None) -> list[dict[str, Any]]:
-    """Return ideas, optionally filtered by ``status`` query param.
+async def list_ideas(
+    status: str | None = None,
+    q: str | None = None,
+    platform: str | None = None,
+    batch_id: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Return ideas with optional filters.
 
     ``status`` matches the canonical status constants (e.g.
-    ``pending_rewrite``). If omitted, all ideas are returned.
+    ``pending_rewrite``). ``q`` searches topic, body and id; ``platform``
+    matches targeted platforms and ``batch_id`` groups imported rows. Each
+    idea also carries its latest attempt per platform.
     """
     await async_init_db()
-    ideas = await async_get_ideas_by_status(status)
-    return [_serialize_idea(idea) for idea in ideas]
+    ideas = await async_get_ideas_by_status(
+        status,
+        q=q,
+        platform=platform,
+        batch_id=batch_id,
+        limit=limit,
+        offset=offset,
+    )
+    latest = await async_latest_posts_for_ideas([idea["id"] for idea in ideas])
+    return [
+        {**_serialize_idea(idea), "latest_posts": latest.get(idea["id"], {})}
+        for idea in ideas
+    ]
 
 
 @router.get("/{idea_id}/posts")

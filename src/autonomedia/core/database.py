@@ -33,7 +33,9 @@ from autonomedia.core.status import (
 __all__ = [
     "INIT_SCHEMA",
     "close_connection",
+    "approve_content",
     "approve_idea",
+    "async_approve_content",
     "async_approve_idea",
     "async_get_content",
     "async_get_contents",
@@ -47,6 +49,9 @@ __all__ = [
     "async_finish_publish_attempt",
     "async_list_contents",
     "async_mark_posted",
+    "async_pause_content",
+    "async_resume_content",
+    "async_upsert_imported_idea",
     "async_has_compose_attempt",
     "async_latest_compose_attempt",
     "async_record_compose",
@@ -59,9 +64,13 @@ __all__ = [
     "async_update_idea_status",
     "get_idea",
     "get_ideas_by_status",
+    "pause_content",
+    "resume_content",
+    "upsert_imported_idea",
     "get_post_history",
     "has_compose_attempt",
     "latest_compose_attempt",
+    "latest_posts_for_ideas",
     "record_compose",
     "claim_idea_for_publish",
     "finish_publish_attempt",
@@ -163,6 +172,8 @@ CREATE TABLE IF NOT EXISTS contents (
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
     body TEXT NOT NULL,
+    approved_at TIMESTAMP,
+    paused_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(idea_id, platform, spec_id)
 );
@@ -265,6 +276,55 @@ def store_idea(
     return idea_id
 
 
+def upsert_imported_idea(
+    idea_id: str,
+    topic: str,
+    base_content: str,
+    platforms: list[str],
+    *,
+    idea_type: str,
+    batch_id: str,
+    link_url: str | None = None,
+    hashtags: list[str] | None = None,
+    mentions: list[str] | None = None,
+    status: str = PENDING_REWRITE,
+    cooldown_hours: float = 168.0,
+) -> bool:
+    """Insert one CSV row under its original id; return True when it is new.
+
+    A repeated import is a no-op: the row keeps its status, approvals and
+    drafts, so re-running the exporter never resets editorial state.
+    """
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute(
+            """
+            INSERT INTO ideas (
+                id, topic, base_content, platforms, cooldown_hours, type,
+                status, source_idea, link_url, batch_id, hashtags, mentions
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO NOTHING
+            """,
+            (
+                idea_id,
+                topic,
+                base_content,
+                json.dumps(platforms),
+                cooldown_hours,
+                idea_type,
+                status,
+                "csv-import",
+                link_url,
+                batch_id,
+                json.dumps(hashtags or []),
+                json.dumps(mentions or []),
+            ),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
 def get_idea(idea_id: str) -> dict[str, Any] | None:
     """Retrieve idea by ID."""
     with _db_lock:
@@ -285,21 +345,59 @@ def get_idea(idea_id: str) -> dict[str, Any] | None:
 
 def get_ideas_by_status(
     status: str | None = None,
+    *,
+    q: str | None = None,
+    platform: str | None = None,
+    batch_id: str | None = None,
+    limit: int | None = 100,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
-    """Return ideas, optionally filtered by ``status``.
+    """Return ideas with optional filters and per-idea draft coverage.
 
     Rows are returned using ``COLUMNS_STR`` so the shape matches
-    ``get_idea`` and ``get_ready_ideas``.
+    ``get_idea`` and ``get_ready_ideas``, plus ``draft_platforms``,
+    ``draft_count`` and ``latest_draft_at``.
+    """
+    clauses: list[str] = []
+    params: list[Any] = []
+    if status is not None:
+        clauses.append("i.status = ?")
+        params.append(status)
+    if q:
+        needle = f"%{q}%"
+        clauses.append(
+            "(i.topic LIKE ? OR i.base_content LIKE ? OR i.id LIKE ?)"
+        )
+        params.extend([needle, needle, needle])
+    if platform:
+        clauses.append("instr(i.platforms, ?) > 0")
+        params.append(f'"{platform}"')
+    if batch_id:
+        clauses.append("i.batch_id = ?")
+        params.append(batch_id)
+
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    safe_limit = max(0, min(limit, 500)) if limit is not None else None
+    limit_sql = (
+        f" LIMIT {safe_limit} OFFSET {max(0, offset)}"
+        if safe_limit is not None
+        else ""
+    )
+    sql = f"""
+        SELECT i.*,
+               (SELECT COUNT(DISTINCT c.platform) FROM contents c
+                WHERE c.idea_id = i.id) AS draft_platforms,
+               (SELECT COUNT(*) FROM contents c
+                WHERE c.idea_id = i.id) AS draft_count,
+               (SELECT MAX(c.created_at) FROM contents c
+                WHERE c.idea_id = i.id) AS latest_draft_at
+        FROM ideas i
+        {where}
+        ORDER BY i.created_at DESC, i.id DESC
+        {limit_sql}
     """
     with _db_lock:
-        conn = get_pool()
-        if status is None:
-            rows = conn.execute(f"SELECT {COLUMNS_STR} FROM ideas").fetchall()
-        else:
-            rows = conn.execute(
-                f"SELECT {COLUMNS_STR} FROM ideas WHERE status = ?",
-                (status,),
-            ).fetchall()
+        rows = get_pool().execute(sql, params).fetchall()
         return [dict(row) for row in rows]
 
 
@@ -730,6 +828,36 @@ def get_post_history(idea_id: str) -> list[dict[str, Any]]:
         return [dict(row) for row in rows]
 
 
+def latest_posts_for_ideas(
+    idea_ids: list[str],
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """Return each idea's newest attempt per platform, keyed by idea and platform."""
+    if not idea_ids:
+        return {}
+    placeholders = ",".join("?" for _ in idea_ids)
+    with _db_lock:
+        rows = get_pool().execute(
+            f"""
+            SELECT p.idea_id, p.platform, p.status, p.error_log, p.created_at
+            FROM post_history p
+            JOIN (
+                SELECT MAX(id) AS id FROM post_history
+                WHERE idea_id IN ({placeholders})
+                GROUP BY idea_id, platform
+            ) newest ON newest.id = p.id
+            """,
+            idea_ids,
+        ).fetchall()
+    result: dict[str, dict[str, dict[str, Any]]] = {}
+    for row in rows:
+        result.setdefault(row["idea_id"], {})[row["platform"]] = {
+            "status": row["status"],
+            "error_log": row["error_log"],
+            "created_at": row["created_at"],
+        }
+    return result
+
+
 # --- Connections: the session-plane roster ----------------------------------
 # ``status`` is a cache of the last derived value; the authoritative status is
 # derived from ``<profile>/session.json`` by ``browser.session`` on every read.
@@ -804,9 +932,9 @@ def save_content(
 
     Rows are never mutated: an edit passes no ``spec_id`` and gets the next
     ``v<N>`` for that idea and platform, so every draft stays traceable. An
-    edit of an already-stored draft revokes approval: the operator approved
-    different text, so the idea returns to ``pending_rewrite`` and must be
-    approved again before publishing. Creating the first draft does not revoke.
+    edit of an already-stored draft revokes approval: every earlier row for the
+    pair loses ``approved_at`` and ``paused_at``, because the operator approved
+    different text. Creating the first draft does not revoke.
     """
     with _db_lock:
         conn = get_pool()
@@ -838,6 +966,11 @@ def save_content(
         )
         if replaced:
             conn.execute(
+                "UPDATE contents SET approved_at = NULL, paused_at = NULL "
+                "WHERE idea_id = ? AND platform = ?",
+                (idea_id, platform),
+            )
+            conn.execute(
                 "UPDATE ideas SET status = ?, approved_at = NULL "
                 "WHERE id = ? AND status = ?",
                 (PENDING_REWRITE, idea_id, READY_TO_POST),
@@ -851,6 +984,8 @@ def save_content(
             "provider": provider,
             "model": model,
             "body": body,
+            "approved_at": None,
+            "paused_at": None,
         }
 
 
@@ -859,7 +994,8 @@ def get_contents(idea_id: str) -> list[dict[str, Any]]:
     with _db_lock:
         rows = get_pool().execute(
             """
-            SELECT id, idea_id, platform, spec_id, provider, model, body, created_at
+            SELECT id, idea_id, platform, spec_id, provider, model, body,
+                   approved_at, paused_at, created_at
             FROM contents WHERE idea_id = ?
             """,
             (idea_id,),
@@ -870,19 +1006,81 @@ def get_contents(idea_id: str) -> list[dict[str, Any]]:
         )
 
 
-def list_contents() -> list[dict[str, Any]]:
-    """Return every draft, newest spec last, for the Contents page."""
-    with _db_lock:
-        rows = get_pool().execute(
-            """
-            SELECT id, idea_id, platform, spec_id, provider, model, body, created_at
-            FROM contents
-            """
-        ).fetchall()
-    return sorted(
-        (dict(row) for row in rows),
-        key=lambda row: (row["idea_id"], row["platform"], _spec_number(row["spec_id"])),
+def list_contents(
+    *,
+    latest_only: bool = False,
+    q: str | None = None,
+    platform: str | None = None,
+    status: str | None = None,
+    limit: int | None = 100,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Return drafts for the Contents page, newest spec per row.
+
+    ``status`` filters on the derived draft state: ``draft`` (never approved),
+    ``approved`` (approved and running) or ``paused``. ``latest_only`` keeps
+    just the highest spec per idea/platform before the status filter applies.
+    """
+    inner: list[str] = []
+    params: list[Any] = []
+    if q:
+        needle = f"%{q}%"
+        inner.append(
+            "(c.body LIKE ? OR i.topic LIKE ? OR c.idea_id LIKE ?)"
+        )
+        params.extend([needle, needle, needle])
+    if platform:
+        inner.append("c.platform = ?")
+        params.append(platform)
+    inner_where = f"WHERE {' AND '.join(inner)}" if inner else ""
+
+    outer: list[str] = []
+    if status == "draft":
+        outer.append("approved_at IS NULL")
+    elif status == "approved":
+        outer.append("approved_at IS NOT NULL AND paused_at IS NULL")
+    elif status == "paused":
+        outer.append("paused_at IS NOT NULL")
+    if latest_only:
+        outer.append("rank = 1")
+    outer_where = f"WHERE {' AND '.join(outer)}" if outer else ""
+
+    safe_limit = max(0, min(limit, 500)) if limit is not None else None
+    limit_sql = (
+        f" LIMIT {safe_limit} OFFSET {max(0, offset)}"
+        if safe_limit is not None
+        else ""
     )
+    sql = f"""
+        WITH ranked AS (
+            SELECT c.id, c.idea_id, c.platform, c.spec_id, c.provider,
+                   c.model, c.body, c.approved_at, c.paused_at, c.created_at,
+                   i.topic AS idea_topic,
+                   CASE WHEN c.paused_at IS NOT NULL THEN 'paused'
+                        WHEN c.approved_at IS NOT NULL THEN 'approved'
+                        ELSE 'draft' END AS draft_status,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY c.idea_id, c.platform
+                       ORDER BY CAST(SUBSTR(c.spec_id, 2) AS INTEGER) DESC
+                   ) AS rank
+            FROM contents c
+            LEFT JOIN ideas i ON i.id = c.idea_id
+            {inner_where}
+        )
+        SELECT id, idea_id, idea_topic, platform, spec_id, provider, model,
+               body, approved_at, paused_at, created_at, draft_status,
+               (rank = 1) AS is_latest
+        FROM ranked
+        {outer_where}
+        ORDER BY idea_topic COLLATE NOCASE, platform, rank DESC
+        {limit_sql}
+    """
+    with _db_lock:
+        rows = get_pool().execute(sql, params).fetchall()
+        return [
+            {**dict(row), "is_latest": bool(row["is_latest"])}
+            for row in rows
+        ]
 
 
 def latest_content(idea_id: str, platform: str) -> dict[str, Any] | None:
@@ -890,7 +1088,8 @@ def latest_content(idea_id: str, platform: str) -> dict[str, Any] | None:
     with _db_lock:
         rows = get_pool().execute(
             """
-            SELECT id, idea_id, platform, spec_id, provider, model, body, created_at
+            SELECT id, idea_id, platform, spec_id, provider, model, body,
+                   approved_at, paused_at, created_at
             FROM contents WHERE idea_id = ? AND platform = ?
             """,
             (idea_id, platform),
@@ -908,12 +1107,77 @@ def get_content(content_id: str) -> dict[str, Any] | None:
     with _db_lock:
         row = get_pool().execute(
             """
-            SELECT id, idea_id, platform, spec_id, provider, model, body, created_at
+            SELECT id, idea_id, platform, spec_id, provider, model, body,
+                   approved_at, paused_at, created_at
             FROM contents WHERE id = ?
             """,
             (content_id,),
         ).fetchone()
         return dict(row) if row else None
+
+
+def approve_content(content_id: str) -> dict[str, Any] | None:
+    """Approve exactly one draft row; return ``None`` when it does not exist.
+
+    Approval is the publishing gate from M21 onward: it names the row, not the
+    idea, so later text cannot inherit it.
+    """
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute(
+            "UPDATE contents SET approved_at = CURRENT_TIMESTAMP, paused_at = NULL "
+            "WHERE id = ?",
+            (content_id,),
+        )
+        conn.commit()
+        if cursor.rowcount == 0:
+            return None
+        row = conn.execute(
+            """
+            SELECT id, idea_id, platform, spec_id, provider, model, body,
+                   approved_at, paused_at, created_at
+            FROM contents WHERE id = ?
+            """,
+            (content_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def pause_content(content_id: str) -> dict[str, Any] | None:
+    """Pause an approved draft; ``ValueError`` when it is not approved."""
+    with _db_lock:
+        conn = get_pool()
+        row = conn.execute(
+            "SELECT approved_at FROM contents WHERE id = ?", (content_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        if row["approved_at"] is None:
+            raise ValueError("content must be approved before it can be paused")
+        conn.execute(
+            "UPDATE contents SET paused_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (content_id,),
+        )
+        conn.commit()
+        return get_content(content_id)
+
+
+def resume_content(content_id: str) -> dict[str, Any] | None:
+    """Resume a paused draft; ``ValueError`` when it is not approved."""
+    with _db_lock:
+        conn = get_pool()
+        row = conn.execute(
+            "SELECT approved_at FROM contents WHERE id = ?", (content_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        if row["approved_at"] is None:
+            raise ValueError("content must be approved before it can be resumed")
+        conn.execute(
+            "UPDATE contents SET paused_at = NULL WHERE id = ?", (content_id,)
+        )
+        conn.commit()
+        return get_content(content_id)
 
 
 # --- Async façade wrapper ---------------------------------------------------
@@ -945,12 +1209,17 @@ async_finish_publish_attempt = _to_async(finish_publish_attempt)
 async_release_claim = _to_async(release_claim)
 async_get_ideas_by_status = _to_async(get_ideas_by_status)
 async_get_post_history = _to_async(get_post_history)
+async_latest_posts_for_ideas = _to_async(latest_posts_for_ideas)
 async_init_db = _to_async(init_db)
 async_list_connections = _to_async(list_connections)
 async_list_contents = _to_async(list_contents)
 async_get_contents = _to_async(get_contents)
 async_get_content = _to_async(get_content)
 async_save_content = _to_async(save_content)
+async_approve_content = _to_async(approve_content)
+async_pause_content = _to_async(pause_content)
+async_resume_content = _to_async(resume_content)
+async_upsert_imported_idea = _to_async(upsert_imported_idea)
 
 
 def _rebuild_post_history_without_unique(conn: sqlite3.Connection) -> None:
@@ -1004,6 +1273,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             "duration_days INTEGER DEFAULT NULL",
             "post_count INTEGER DEFAULT 0",
             "approved_at TIMESTAMP",
+        ],
+        "contents": [
+            "approved_at TIMESTAMP",
+            "paused_at TIMESTAMP",
         ],
         "post_history": [
             "execution_duration REAL",

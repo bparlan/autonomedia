@@ -1,20 +1,28 @@
-# concepts_brief - Platforms: Threads, Bluesky, Facebook Pages
+# concepts_brief — Publishing the 2026-12 idea library
 
-All seven lenses rejected appending to `PLATFORMS`: it is a capability registry (seeds `connections`, admits `PUT /contents`, raises from `get_handler`), not a display list. Declare, don't enable: read-only `planned` rows until a real connector exists.
+**Decisions:** same text returns on a per-idea interval (7 d); platforms by type (RefLink → x/bluesky/mastodon/threads, SelfPromotion → all six); every CSV variant is its own idea; chain stays compose-only (real submit Mastodon only); 003/019 `needs_review`; two empty rows skipped.
+
+**Export:** 30 rows, no schedule, one link each — 16 referral links over 12 brands, 14 posts about own properties, 8 topics duplicated as variants. A link farm with a voice, not a calendar.
 
 ## Lenses
-- **contrarian** - `PLATFORMS += 3` invents support; ship a reserved list surfaced as `planned`, excluded from the green count.
-- **cost** - ~0.5 ms per row per 30 s poll; real cost is per connected profile (51 MB) and per false green: `connect.py:76` accepts any cookie, so `did`/`datr` go green.
-- **ux** - slugs leak (`facebook_pages: uninitialized`), un-fixable rows get error red, Connect 422s, badge divides by 6 so "all connected" is unreachable. Split Connected (operable) from Planned (muted, no buttons); count operable only.
-- **migration** - additive, rollback-safe; flip `PLATFORMS` last, atomically with URLs/cookies/handlers. `preview.py:48` hardcodes three; `PUBLISHABLE_PLATFORMS` stays `{mastodon}`.
-- **sre** - one new terminal state `unsupported`; one predicate gates above `connection_status()`; `connect` answers 501; warn once at startup.
-- **debt** - ten hand-written lists; `if (!card) continue` makes HTML authoritative. Consume `/api/connections`; delete the hardcoded blocks; fold `PLATFORMS` + URL defaults + `SESSION_COOKIES` into one record.
-- **catalyst** - `PlatformSpec(name, label, login_url, session_cookies|None, composer, stage)`: going live means flipping `stage` and filling cookie names.
+- contrarian — the spam unit is one link on several platforms the same day; dedupe on `link_url`.
+- cost — each repeat is a Chromium launch; one daily cap beats a queue engine.
+- ux — show `next_at`/`last_on`; pause is a status, not a column.
+- migration — `scripts/ingest_content.py` `DROP TABLE`s ideas; legacy `approved` → `pending_rewrite`, `approved_at` NULL.
+- sre — one JSON line per attempt; reconcile rows stuck in `publishing`.
+- debt — `scheduled_at`, `cooldown_hours`, `ix_ideas_due` exist unread; publish substring-tests the JSON `platforms` string.
+- catalyst — rotate variants via `contents.spec_id`; nothing new to store.
+
+## Breaks today
+1. `get_ready_ideas` ignores `scheduled_at` → every imported row composes on the next tick.
+2. `check_publish_ready` refuses any `published` idea+platform → cycle 2 never runs.
+3. Only mastodon/linkedin/x compose; bluesky/threads/facebook have profiles, no handler.
 
 ## Build order
-1. `PLATFORM_META` single source; `PLATFORMS` = operable names; any-cookie fallback refuses.
-2. `/api/connections` appends planned rows (`status: planned`, `connectable: false`); badge counts operable.
-3. Cards render from the API; planned cards show label + note, no input/buttons; rail muted.
-4. Move the three-tuple pins and the `PLATFORM_ABSTRACTION.md` table.
+1. `import` verb: upsert by id, no drop, targets per type, 003/019 `needs_review`.
+2. Due filter + `scheduled_at = now + cooldown_hours`; parse `platforms` in `get_idea`.
+3. Repeat-aware publish gate: cooldown + newest `content_id`.
+4. Daily cap, same-`link_url` dedupe.
+5. Rail: next/last, pause.
 
-`ponytail:` no schema change, no handler stubs, no new colors - existing status vocabulary plus one string.
+`ponytail:` no occurrence table, cron, calendar UI or variant table — `scheduled_at`, `cooldown_hours` and `spec_id` carry the loop.

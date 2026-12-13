@@ -72,6 +72,24 @@ def cmd_health(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def cmd_import_csv(args: argparse.Namespace) -> None:
+    """Load the exported idea CSV once, leaving published state untouched."""
+    from autonomedia.ingestion.csv_import import import_csv
+
+    report = import_csv(
+        args.csv, batch_id=args.batch, dry_run=args.dry_run
+    )
+    print(json.dumps(report, indent=2))
+
+
+def cmd_generate_drafts(args: argparse.Namespace) -> None:
+    """Write every missing idea/platform draft; stored drafts are never replaced."""
+    from autonomedia.content.generate import generate_drafts
+
+    report = asyncio.run(generate_drafts(dry_run=args.dry_run))
+    print(json.dumps(report, indent=2))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="autonomedia", description="Autonomedia CLI"
@@ -123,6 +141,28 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help="Print the verdicts as JSON"
     )
     health_parser.set_defaults(func=cmd_health)
+
+    import_parser = subparsers.add_parser(
+        "import", help="Import an exported idea CSV as local draft ideas"
+    )
+    import_parser.add_argument("csv", help="Path to the exported CSV")
+    import_parser.add_argument(
+        "--batch",
+        default=None,
+        help="Batch id recorded on new rows (default: import-<today>)",
+    )
+    import_parser.add_argument(
+        "--dry-run", action="store_true", help="Report counts without writing"
+    )
+    import_parser.set_defaults(func=cmd_import_csv)
+
+    generate_parser = subparsers.add_parser(
+        "generate", help="Generate missing drafts for every idea/platform"
+    )
+    generate_parser.add_argument(
+        "--dry-run", action="store_true", help="Report counts without writing"
+    )
+    generate_parser.set_defaults(func=cmd_generate_drafts)
 
     return parser
 

@@ -3,11 +3,24 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from autonomedia.core.database import close_connection, init_db
 from autonomedia.web.main import app
 
 
 @pytest.fixture
-def client() -> TestClient:
+def db(tmp_path, monkeypatch):
+    """Run every query against a throwaway database file."""
+    close_connection()
+    monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(tmp_path / "ideas-api.db"))
+    init_db()
+    try:
+        yield
+    finally:
+        close_connection()
+
+
+@pytest.fixture
+def client(db) -> TestClient:
     """Return test client for FastAPI app."""
     return TestClient(app)
 

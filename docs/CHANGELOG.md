@@ -1,3 +1,32 @@
+## [0.14.0] - 2026-12-13
+
+Backlog import and per-draft approval (M20): an exported idea CSV becomes local
+ideas with one draft row per idea/platform, and each stored draft is approved,
+paused or resumed on its own.
+
+### Added
+- `src/autonomedia/ingestion/csv_import.py` + `autonomedia-ideas import`. Rows
+  keep their exported id (blank ids get a deterministic `csv-<hash>`), the
+  platform set is derived from the exported type (RefLink: `mastodon`, `x`,
+  `bluesky`, `threads`; SelfPromotion: all six), the first URL becomes
+  `link_url`, hashtags/mentions are copied, and rows with an empty body are
+  skipped. `--batch` and `--dry-run` control the batch id and writes.
+- `src/autonomedia/content/generate.py` + `autonomedia-ideas generate`. Writes
+  only missing idea/platform rows, so reruns are no-ops; a platform failure
+  parks the idea as `needs_review` and keeps earlier successes.
+- `contents.approved_at` and `contents.paused_at`, exposed by
+  `POST /api/contents/{content_id}/approve|pause|resume`. One row is approved
+  at a time; pause requires an approval, resume clears only the pause.
+- Sensitive-content classification on import: posts mentioning war, graphic
+  violence or similar land in `needs_review` until the operator clears them.
+
+### Changed
+- Saving a new edit clears every approval for that idea/platform: the operator
+  approved the text that was stored, not the next one.
+- `contents.id` is a UUID string path parameter; the approve/pause/resume
+  routes take it as such.
+- `store_idea` and the importer share the same derived-field rules.
+
 ## [0.13.0] - 2026-12-12
 
 Agentic draft rewrite: the first draft for an idea/platform is written by a

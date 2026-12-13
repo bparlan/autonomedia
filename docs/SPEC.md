@@ -16,7 +16,7 @@ the operator explicitly asks — publish one approved draft on Mastodon.
 
 Autonomous publishing is **not** part of this contract. Nothing posts on a timer.
 
-## Capabilities (shipped, `0.13.0`)
+## Capabilities (shipped, `0.14.0`)
 
 | Capability | Surface |
 |---|---|
@@ -24,6 +24,9 @@ Autonomous publishing is **not** part of this contract. Nothing posts on a timer
 | Approve an idea for a platform | `POST /api/ideas/{id}/approve` (sets `approved_at`; editing a stored draft revokes it) |
 | Render a draft for review | `POST /api/ideas/{id}/preview` — rewrites through FreeLLMAPI on first use, then returns the stored row with its `provider` and `model` |
 | Read and edit the contents matrix | `GET /api/contents`, `PUT /api/contents/{idea_id}/{platform}` |
+| Approve, pause or resume one stored draft | `POST /api/contents/{content_id}/approve`, `/pause`, `/resume` — rows are approved one at a time; an edit revokes every earlier approval for that idea/platform |
+| Import an exported idea CSV | `uv run autonomedia-ideas import <csv> --batch <id> [--dry-run]` — derives platform sets, links, hashtags and mentions; re-imports change nothing |
+| Generate missing drafts | `uv run autonomedia-ideas generate [--dry-run]` — writes one row per missing idea/platform with the model or the verbatim template; existing rows are never replaced |
 | Compose a draft into a composer | scheduler loop, `just compose-one-shot`, or `POST /api/ideas/{id}/compose/{platform}` — types only, never submits |
 | Check a composer without posting | `POST /api/ideas/{id}/compose/{platform}` types the stored draft, reads the box back and screenshots it; `GET /api/ideas/{id}/compose/{platform}/evidence.png` serves that screenshot |
 | Publish one approved draft | `POST /api/ideas/{id}/publish` -> `202`, Mastodon only, `PUBLISH_ENABLED` |

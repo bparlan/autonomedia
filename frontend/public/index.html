@@ -216,6 +216,78 @@
         }
         th { color: var(--muted); font-weight: bold; }
         .draft-body { white-space: pre-wrap; font-size: 0.85rem; }
+        .filters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            align-items: end;
+            margin: 1rem 0;
+        }
+        .filter-group { display: flex; flex-direction: column; gap: 0.25rem; }
+        .filter-group label { margin: 0; font-size: 0.8rem; }
+        .filter-group input[type="text"], .filter-group select {
+            padding: 0.4rem 0.6rem;
+            background-color: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            color: var(--fg);
+            font-family: inherit;
+            min-width: 10rem;
+        }
+        .filter-group.checkbox { flex-direction: row; align-items: center; gap: 0.4rem; }
+        .filter-group.checkbox label { color: var(--fg); }
+        .chip {
+            display: inline-block;
+            padding: 0.15rem 0.5rem;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            font-size: 0.75rem;
+            white-space: nowrap;
+        }
+        .chip.needs_review, .chip.pending_rewrite { color: var(--warning); border-color: var(--warning); }
+        .chip.ready_to_post, .chip.approved, .chip.published { color: var(--success); border-color: var(--success); }
+        .chip.failed { color: var(--error); border-color: var(--error); }
+        .chip.paused { color: var(--muted); }
+        .chip.draft { color: var(--muted); }
+        .topic-link {
+            background: none;
+            border: none;
+            color: var(--fg);
+            padding: 0;
+            font: inherit;
+            font-weight: bold;
+            text-align: left;
+            cursor: pointer;
+        }
+        .topic-link:hover { text-decoration: underline; }
+        .muted-id { display: block; color: var(--muted); font-size: 0.75rem; }
+        .platform-list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+        .platform-pill {
+            padding: 0.1rem 0.45rem;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            font-size: 0.75rem;
+            white-space: nowrap;
+        }
+        .platform-pill.verified { color: var(--success); border-color: var(--success); }
+        .detail-row td { background-color: var(--bg); }
+        .detail-grid { display: grid; gap: 1rem; grid-template-columns: minmax(240px, 1fr) minmax(240px, 1fr); }
+        .detail-grid h4, .detail-grid h5 { margin: 0 0 0.35rem; font-size: 0.85rem; color: var(--muted); }
+        .meta-list { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; font-size: 0.85rem; }
+        .meta-list dt { color: var(--muted); }
+        .meta-list dd { margin: 0; overflow-wrap: anywhere; }
+        .row-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
+        .row-actions button { padding: 0.3rem 0.6rem; font-size: 0.8rem; }
+        .platform-control {
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 0.5rem;
+            min-width: 11rem;
+        }
+        .platform-control .row-actions { margin-top: 0; }
+        .attempt-note { font-size: 0.75rem; color: var(--muted); margin-top: 0.3rem; }
+        .attempt-note.failed { color: var(--error); }
+        .attempt-note.published { color: var(--success); }
         .draft-editor { min-height: 6rem; margin-top: 0.5rem; }
         .composer-check {
             margin-top: 1.5rem;
@@ -322,19 +394,50 @@
 
                 <div class="card" role="region" aria-label="Ideas list">
                     <h2 id="ideas-card-title">Ideas</h2>
-                    <button id="refresh-ideas-btn" type="button">Refresh Ideas</button>
+                    <div class="filters" role="search" aria-label="Filter ideas">
+                        <div class="filter-group">
+                            <label for="ideas-search">Search</label>
+                            <input type="text" id="ideas-search" placeholder="topic, content or id">
+                        </div>
+                        <div class="filter-group">
+                            <label for="ideas-status">Status</label>
+                            <select id="ideas-status">
+                                <option value="">All statuses</option>
+                                <option value="pending_rewrite">pending_rewrite</option>
+                                <option value="needs_review">needs_review</option>
+                                <option value="ready_to_post">ready_to_post</option>
+                                <option value="publishing">publishing</option>
+                                <option value="published">published</option>
+                                <option value="failed">failed</option>
+                            </select>
+                        </div>
+                        <div class="filter-group">
+                            <label for="ideas-platform">Platform</label>
+                            <select id="ideas-platform">
+                                <option value="">All platforms</option>
+                            </select>
+                        </div>
+                        <div class="filter-group">
+                            <label for="ideas-batch">Batch</label>
+                            <input type="text" id="ideas-batch" placeholder="e.g. example-csv-2026-12-13">
+                        </div>
+                        <button id="ideas-filter-btn" type="button">Apply filters</button>
+                        <button id="refresh-ideas-btn" type="button">Refresh Ideas</button>
+                    </div>
                     <div class="table-wrap">
                         <table>
                             <thead>
                                 <tr>
-                                    <th scope="col">ID</th>
                                     <th scope="col">Topic</th>
-                                    <th scope="col">Status</th>
+                                    <th scope="col">Type</th>
                                     <th scope="col">Platforms</th>
+                                    <th scope="col">Drafts</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Updated</th>
                                 </tr>
                             </thead>
                             <tbody id="ideas-tbody">
-                                <tr><td colspan="4">Loading...</td></tr>
+                                <tr><td colspan="6">Loading...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -344,21 +447,48 @@
             <section id="view-contents" class="view" role="region" aria-label="Contents view" hidden>
                 <div class="card">
                     <h2>Contents</h2>
-                    <p class="muted">One row per draft. An edit appends a new spec id; earlier drafts are never overwritten.</p>
-                    <button id="refresh-contents-btn" type="button">Refresh Contents</button>
+                    <p class="muted">Latest draft per idea and platform. An edit appends a new spec id; earlier drafts are never overwritten.</p>
+                    <div class="filters" role="search" aria-label="Filter contents">
+                        <div class="filter-group checkbox">
+                            <input type="checkbox" id="contents-latest-only" checked>
+                            <label for="contents-latest-only">Latest only</label>
+                        </div>
+                        <div class="filter-group">
+                            <label for="contents-search">Search</label>
+                            <input type="text" id="contents-search" placeholder="topic, draft or idea id">
+                        </div>
+                        <div class="filter-group">
+                            <label for="contents-platform">Platform</label>
+                            <select id="contents-platform">
+                                <option value="">All platforms</option>
+                            </select>
+                        </div>
+                        <div class="filter-group">
+                            <label for="contents-status">Status</label>
+                            <select id="contents-status">
+                                <option value="">All statuses</option>
+                                <option value="draft">draft</option>
+                                <option value="approved">approved</option>
+                                <option value="paused">paused</option>
+                            </select>
+                        </div>
+                        <button id="contents-filter-btn" type="button">Apply filters</button>
+                        <button id="refresh-contents-btn" type="button">Refresh Contents</button>
+                    </div>
                     <div class="table-wrap">
                         <table>
                             <thead>
                                 <tr>
-                                    <th scope="col">Idea</th>
+                                    <th scope="col">Topic</th>
                                     <th scope="col">Platform</th>
-                                    <th scope="col">Spec</th>
-                                    <th scope="col">Provider</th>
+                                    <th scope="col">Status</th>
                                     <th scope="col">Draft</th>
+                                    <th scope="col">Spec</th>
+                                    <th scope="col">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="contents-tbody">
-                                <tr><td colspan="5">Loading...</td></tr>
+                                <tr><td colspan="6">Loading...</td></tr>
                             </tbody>
                         </table>
                     </div>

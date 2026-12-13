@@ -48,9 +48,11 @@ def _wait_for_health(port: int, timeout: float = 20.0) -> str:
 @pytest.fixture(scope="session")
 def dashboard_base_url() -> Iterator[str]:
     """Launch uvicorn in a subprocess; yield base URL; terminate after."""
+    port = _free_port()
+    db_path = REPO_ROOT / "runtime" / "tmp" / f"e2e-{port}.db"
     env = os.environ.copy()
     env["PYTHONPATH"] = str(REPO_ROOT / "src")
-    port = _free_port()
+    env["AUTONOMEDIA_DB_PATH"] = str(db_path)
     # Log to a file, never a pipe: uvicorn's access log would fill an unread
     # pipe and block the server mid-suite.
     log_path = REPO_ROOT / "runtime" / "tmp" / "e2e-uvicorn.log"
@@ -85,3 +87,5 @@ def dashboard_base_url() -> Iterator[str]:
                 proc.kill()
                 proc.wait(timeout=5)
         log_file.close()
+        for suffix in ("", "-wal", "-shm"):
+            Path(f"{db_path}{suffix}").unlink(missing_ok=True)

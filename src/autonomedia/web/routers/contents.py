@@ -7,9 +7,12 @@ from pydantic import BaseModel
 
 from autonomedia.core.config import PLATFORMS
 from autonomedia.core.database import (
+    async_approve_content,
     async_get_contents,
     async_get_idea,
     async_list_contents,
+    async_pause_content,
+    async_resume_content,
     async_save_content,
 )
 
@@ -21,11 +24,26 @@ class ContentEdit(BaseModel):
 
 
 @router.get("")
-async def list_contents(idea_id: str | None = None) -> list[dict[str, Any]]:
-    """Return drafts for one idea, or every draft when no idea is given."""
+async def list_contents(
+    idea_id: str | None = None,
+    latest_only: bool = False,
+    q: str | None = None,
+    platform: str | None = None,
+    status: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Return drafts for one idea, or a filtered view for the Contents page."""
     if idea_id:
         return await async_get_contents(idea_id)
-    return await async_list_contents()
+    return await async_list_contents(
+        latest_only=latest_only,
+        q=q,
+        platform=platform,
+        status=status,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.put("/{idea_id}/{platform}")
@@ -41,3 +59,36 @@ async def edit_content(
     if await async_get_idea(idea_id) is None:
         raise HTTPException(status_code=404, detail=f"unknown idea: {idea_id}")
     return await async_save_content(idea_id, platform, body)
+
+
+@router.post("/{content_id}/approve")
+async def approve_content(content_id: str) -> dict[str, Any]:
+    """Approve exactly this draft row; later text does not inherit it."""
+    row = await async_approve_content(content_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"unknown content: {content_id}")
+    return row
+
+
+@router.post("/{content_id}/pause")
+async def pause_content(content_id: str) -> dict[str, Any]:
+    """Pause an approved draft without revoking its approval."""
+    try:
+        row = await async_pause_content(content_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"unknown content: {content_id}")
+    return row
+
+
+@router.post("/{content_id}/resume")
+async def resume_content(content_id: str) -> dict[str, Any]:
+    """Resume a paused draft; returns 409 when it was never approved."""
+    try:
+        row = await async_resume_content(content_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"unknown content: {content_id}")
+    return row

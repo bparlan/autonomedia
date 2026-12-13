@@ -17,6 +17,9 @@ verified session plus an approved stored draft.
 - Writes each platform draft once through the local FreeLLMAPI gateway, then
   stores it: the preview, the composer and the publish path all read the same
   row. `AUTONOMEDIA_LLM=off` renders the idea verbatim instead.
+- Imports an exported idea CSV and generates every missing platform draft up
+  front (`autonomedia-ideas import` / `generate`); each stored draft is approved,
+  paused or resumed on its own before the scheduler sees it.
 - Keeps the operator in the loop: ideas are created, approved per platform, and
   only then picked up by the scheduler. `Composer check` on the Contents page
   types a stored draft into the live post box and shows the read-back beside the
@@ -205,6 +208,8 @@ just approve <idea-id> mastodon # verify one platform for this idea
 just connect mastodon           # headed browser, operator logs in; writes session.json
 just revoke mastodon            # delete the profile, back to uninitialized
 just health                     # read-only: are the connected sessions still accepted?
+uv run autonomedia-ideas import export.csv --batch 2026-12-13   # load the backlog
+uv run autonomedia-ideas generate                              # fill missing drafts
 just compose-one-shot <idea-id> mastodon # type the draft into the composer, once
 just run-scheduler              # poll every 60s and compose ready ideas
 just serve                      # http://localhost:8000
@@ -234,7 +239,9 @@ Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`
   connected profile headless and reads an authenticated-only endpoint with its
   cookies; `live`, `needs refresh` or `unknown` per platform.
 - `GET /api/contents[?idea_id=]` — the draft matrix; `PUT /api/contents/{idea}/{platform}`
-  stores an edit as a new spec row.
+  stores an edit as a new spec row and revokes earlier approvals for that pair.
+- `POST /api/contents/{content_id}/approve|pause|resume` — approve one stored
+  draft, pause it, or clear the pause; `409` when pausing an unapproved row.
 - `GET /api/health` — `{version, increment, db, runtime, tests, src}`; a failing
   section degrades to `unknown` and never returns 500.
 

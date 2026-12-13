@@ -53,9 +53,12 @@ def test_contents_section_lists_append_only_drafts(
         _nav(page).get_by_role("button", name="Contents", exact=True)
     ).to_have_attribute("aria-current", "page")
 
-    expect(contents_view).to_contain_text("One row per draft")
+    expect(contents_view).to_contain_text("Latest draft per idea and platform")
     expect(contents_view).to_contain_text("Spec")
-    expect(contents_view.get_by_role("button", name="Refresh Contents")).to_be_visible()
+    expect(
+        contents_view.get_by_role("button", name="Apply filters", exact=True)
+    ).to_be_visible()
+    expect(contents_view.get_by_label("Latest only")).to_be_checked()
 
 
 def test_platforms_section_lists_supported_platforms(
