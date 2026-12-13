@@ -3,6 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from autonomedia.core import database
 from autonomedia.core.database import close_connection, init_db
 from autonomedia.web.main import app
 
@@ -102,3 +103,32 @@ def test_get_ideas_no_status_returns_all(client: TestClient):
     data = response.json()
     assert isinstance(data, list)
     assert len(data) >= 2
+
+
+def test_latest_posts_keep_the_last_successful_url_after_a_failure(client: TestClient):
+    """A newer failed attempt must not erase the link to the last real post."""
+    idea_id = client.post(
+        "/api/ideas",
+        json={"topic": "published idea", "content": "published content"},
+    ).json()["idea_id"]
+    conn = database.get_pool()
+    conn.execute(
+        "INSERT INTO post_history (idea_id, platform, status, published_url) "
+        "VALUES (?, 'mastodon', 'published', 'https://example.test/@operator/1')",
+        (idea_id,),
+    )
+    conn.execute(
+        "INSERT INTO post_history (idea_id, platform, status, error_log) "
+        "VALUES (?, 'mastodon', 'failed', 'composer missing')",
+        (idea_id,),
+    )
+    conn.commit()
+
+    response = client.get("/api/ideas", params={"q": "published idea"})
+
+    assert response.status_code == 200
+    idea = next(row for row in response.json() if row["id"] == idea_id)
+    latest = idea["latest_posts"]["mastodon"]
+    assert latest["status"] == "failed"
+    assert latest["published_url"] is None
+    assert latest["last_published_url"] == "https://example.test/@operator/1"

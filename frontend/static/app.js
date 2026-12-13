@@ -460,10 +460,8 @@ function draftStateLabel(action) {
     return action === 'approve' ? 'Approve' : action === 'pause' ? 'Pause' : 'Resume';
 }
 
-function scheduledRow(ideaId, platform) {
-    return schedulerRows.find(
-        (row) => row.idea_id === ideaId && row.platform === platform,
-    );
+function scheduledRow(contentId) {
+    return schedulerRows.find((row) => row.content_id === contentId);
 }
 
 async function refreshIdeaSurface() {
@@ -474,7 +472,7 @@ async function refreshIdeaSurface() {
 const approvalNotes = new Map();
 
 function contentCard(idea, draft) {
-    const schedule = scheduledRow(idea.id, draft.platform);
+    const schedule = scheduledRow(draft.id);
     const action = draftStateAction(draft);
     const card = document.createElement('article');
     card.className = `content-card${draft.draft_status === 'paused' ? ' paused' : ''}`;
@@ -501,9 +499,12 @@ function contentCard(idea, draft) {
             : 'not approved, so not scheduled',
     );
     let last = 'never';
-    if (schedule && schedule.last_published_url) {
+    const latest = (idea.latest_posts || {})[draft.platform] || {};
+    const lastUrl = (schedule && schedule.last_published_url)
+        || latest.last_published_url;
+    if (lastUrl) {
         const link = document.createElement('a');
-        link.href = schedule.last_published_url;
+        link.href = lastUrl;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.textContent = 'open last post';
@@ -1163,13 +1164,12 @@ function renderComposerCheck(result) {
 // Initial update
 updateHealth();
 loadConnections();
-loadScheduler();
-loadIdeas();
-// Refresh health, connections, and the schedule every 30 seconds
+refreshIdeaSurface();
+// Refresh health, connections, schedule, and idea cards every 30 seconds
 setInterval(() => {
     updateHealth();
     loadConnections();
-    loadScheduler();
+    refreshIdeaSurface();
 }, 30000);
 
 document.getElementById('trigger-btn').addEventListener('click', triggerPost);

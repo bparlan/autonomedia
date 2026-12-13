@@ -543,3 +543,40 @@ def test_schedule_snapshot_keeps_publishes_inside_a_window_wider_than_72h(
     monkeypatch.setenv("SCHED_LINK_WINDOW_HOURS", "72")
     narrow = schedule_snapshot(now)
     assert narrow["publishes"] == []
+
+
+def test_schedule_view_uses_the_idea_cooldown_for_repeat_due(db):
+    """A 24 h cooldown makes a two-day-old publish due again, not blocked."""
+    idea_id = store_idea("topic", "Base content.", ["mastodon"], cooldown_hours=24)
+    content_id = save_content(idea_id, "mastodon", "Draft body.")["id"]
+    approve_content(content_id)
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    last_published = now - timedelta(days=2)
+    db.execute(
+        "INSERT INTO post_history "
+        "(idea_id, platform, status, content_id, last_posted_at) "
+        "VALUES (?, 'mastodon', ?, ?, ?)",
+        (idea_id, PUBLISHED, content_id, last_published.isoformat()),
+    )
+    db.commit()
+
+    view = scheduler.schedule_view(now, check_session=False)
+    row = next(row for row in view["rows"] if row["content_id"] == content_id)
+
+    assert "repeat not due" not in row["blocks"]
+    assert row["eligible"] is True
+    expected = last_published + timedelta(days=1)
+    assert abs(datetime.fromisoformat(row["next_due"]) - expected) <= timedelta(
+        minutes=20
+    )
+
+
+def test_partial_platform_caps_merge_over_the_built_in_defaults(monkeypatch):
+    """Overriding one platform must not drop the built-in caps for the rest."""
+    monkeypatch.setenv("SCHED_PLATFORM_CAPS", '{"x": 2}')
+
+    caps = settings.sched_platform_caps
+
+    assert caps["x"] == 2
+    assert caps["mastodon"] == 4
+

@@ -369,7 +369,7 @@ Pre-implementation validation only; no code was changed.
 
 ## Implementation record — 2026-12-13
 
-M20 shipped as `0.14.0`; M21-M23 are unchanged and not started.
+M20 shipped as `0.14.0`; M21-M23 shipped as `0.15.0` and are closed.
 
 - **Import run** (`AUTONOMEDIA_LLM=off`, throwaway DB): `total 30, inserted 28,
   existing 0, skipped 2, needs_review 2, bare_urls 4`; the two blank-body rows
@@ -382,5 +382,22 @@ M20 shipped as `0.14.0`; M21-M23 are unchanged and not started.
 - **Approval contract**: approving one row leaves the other row for the same
   idea/platform untouched; storing an edit clears both old approvals; pause on
   an unapproved row is `409`; resume clears only `paused_at`.
+- **M21 acceptance**: repeat backoff, caps and gaps, 72 h link window,
+  content-targeted claim, stale-attempt halt and `schedule_view` are covered by
+  unit tests; the scheduler no longer runs a compose loop.
+- **M22 acceptance**: all six handlers implement the shared handler interface
+  and appear in `CONNECTABLE_PLATFORMS`; compose-only contract tests cover
+  truncation and tag/link reservation. Publishing stays flag-gated per
+  platform; no headed vendor validation was performed for Bluesky, Threads or
+  Facebook Pages, so first live use is the selector probe.
+- **M23 acceptance**: rail shows status, spec, next due, last URL and blocking
+  reasons; bulk approve ignores edited rows; halt is global. `record_post`,
+  `mark_posted` and `get_ready_ideas` remain exported for legacy
+  direct-database callers, as documented in the M19 closure; no shipped runtime
+  path calls them. `scheduled_at` is never written.
 - **Gates**: `just check` (ruff + configured mypy) clean; `uv run python -m
-  pytest tests/unit tests/integration -q` -> 386 passed.
+  pytest tests/unit tests/integration -q` -> 386 passed; `uv run python -m
+  pytest tests/e2e/use_cases/test_navigation.py -q` -> 5 passed; JS bundle
+  builds.
+- **Live DB**: 28 ideas, all `batch_id='example-csv-2026-12-13'`; 136 generated
+  contents; no `post_history` rows; no development test topics remain.

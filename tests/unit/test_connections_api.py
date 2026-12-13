@@ -121,7 +121,10 @@ def test_delete_connection_removes_only_that_platform(client):
 
     assert database.get_connection("mastodon") is None
     assert [row["platform"] for row in database.list_connections()] == [
+        "bluesky",
+        "facebook_pages",
         "linkedin",
+        "threads",
         "x",
     ]
 

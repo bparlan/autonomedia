@@ -70,6 +70,15 @@ class LinkedInHandler(PlatformHandler):
         "textarea[aria-label='Post editor']",
         "div[contenteditable='true']",
     )
+    # The publish path probes these after clicking Post to detect a click that
+    # did not land. Only dialog-scoped shapes count: a background editor must
+    # not masquerade as the composer that is still open.
+    COMPOSER_PLACEHOLDERS: tuple[str, ...] = ()
+    CLASSIC_COMPOSER_SELECTOR = (
+        "div[role='dialog'] div[role='textbox'][contenteditable='true'], "
+        "div[role='dialog'] div[contenteditable='true'], "
+        "textarea[aria-label='Post editor']"
+    )
 
     def __init__(
         self,
@@ -229,6 +238,20 @@ class LinkedInHandler(PlatformHandler):
         except Exception:
             return None
         return await self._visible_composer(page)
+
+    async def find_composer(self, page: Any) -> Any:
+        """Open LinkedIn's share dialog and return its editor.
+
+        The feed itself has no editable area, so the publish path needs this
+        trigger click before typing. No submit control is touched here.
+        """
+        editor = await self._visible_composer(page)
+        if editor is None and await self._open_composer(page):
+            await self.random_delay(0.6, 1.4)
+            editor = await self._wait_for_composer(page)
+        if editor is None:
+            raise ValueError("LinkedIn compose area not found")
+        return editor
 
     async def compose(
         self, content: str, options: dict[str, Any] | None = None

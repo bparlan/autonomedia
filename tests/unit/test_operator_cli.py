@@ -37,12 +37,22 @@ _SETTINGS_ENV_VARS = (
     "X_URL",
 )
 
-_PLATFORMS = ("mastodon", "linkedin", "x")
+_PLATFORMS = (
+    "mastodon",
+    "linkedin",
+    "x",
+    "threads",
+    "bluesky",
+    "facebook_pages",
+)
 
 _PLATFORM_DIR_VARS = {
     "mastodon": "MASTODON_BROWSER_DATA_DIR",
     "linkedin": "LINKEDIN_BROWSER_DATA_DIR",
     "x": "X_BROWSER_DATA_DIR",
+    "threads": "THREADS_BROWSER_DATA_DIR",
+    "bluesky": "BLUESKY_BROWSER_DATA_DIR",
+    "facebook_pages": "FACEBOOK_PAGES_BROWSER_DATA_DIR",
 }
 
 
@@ -58,7 +68,7 @@ def clean_settings_env(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_platform_registry_is_the_supported_three():
+def test_platform_registry_is_the_supported_six():
     assert PLATFORMS == _PLATFORMS
 
 
@@ -371,13 +381,22 @@ async def test_connect_records_green_session_and_connection(
     # Mastodon hands every guest a session cookie, so a green result there must
     # come from the instance serving the signed-in deck gate (200), not the
     # cookie; linkedin/x still prove the login with their own cookie.
-    page = _FakePage(events)
+    # Bluesky keeps the signed-in account out of cookie reach, so the fake page
+    # answers its shell probe instead; every other platform proves a cookie.
+    page = _FakePage(events, probe_result=platform == "bluesky")
     context = _FakeProviderContext(
         events,
         page,
         [page] if has_existing_page else [],
         cookies=(
-            {"name": connect_module.SESSION_COOKIES[platform][0], "value": "live"},
+            (
+                {
+                    "name": connect_module.SESSION_COOKIES[platform][0],
+                    "value": "live",
+                },
+            )
+            if platform in connect_module.SESSION_COOKIES
+            else ()
         ),
     )
     factory_calls: list[tuple[str, str]] = []

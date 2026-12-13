@@ -91,11 +91,15 @@ class Settings:
             parsed = json.loads(raw)
         except json.JSONDecodeError:
             return default
-        return {
-            str(key): int(value)
-            for key, value in parsed.items()
-            if isinstance(value, int | float)
-        }
+        merged = dict(default)
+        merged.update(
+            {
+                str(key): int(value)
+                for key, value in parsed.items()
+                if isinstance(value, int | float)
+            }
+        )
+        return merged
 
     @property
     def sched_min_gap_minutes(self) -> float:

@@ -90,9 +90,11 @@ approval, pause and repeat history.
 2. **Draft generated** — one `contents` row per idea/platform. Generation is
    idempotent: an existing row is never replaced. The renderer enforces each
    platform's limits and appends disclosure, link, hashtags and mentions.
-3. **Draft approved** — `POST /api/contents/{content_id}/approve`. Exactly one
-   spec is approved per idea/platform. Editing appends a new spec and clears the
-   earlier approval; the operator always approves the text that will be typed.
+3. **Draft approved** — `POST /api/contents/{content_id}/approve`. Approval names
+   exactly one spec; approving a second spec for the same idea/platform does not
+   revoke the first. Editing appends a new spec and clears the earlier approvals
+   for that idea/platform; the operator always approves the text that will be
+   typed.
 4. **Scheduled** — the scheduler builds a view from approved contents. A row is
    eligible only when its session is green, its repeat interval has elapsed, no
    platform cap or gap is hit, the same link is outside the 72-hour window, and

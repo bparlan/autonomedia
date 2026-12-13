@@ -22,8 +22,11 @@ from autonomedia.browser.provider import BrowserProvider
 from autonomedia.browser.session import SESSION_FILENAME, fingerprint
 from autonomedia.content.render import draft_limit, render_draft
 from autonomedia.core import database
+from autonomedia.core.config import PLATFORMS as CAPABILITY_PLATFORMS
+from autonomedia.core.platform import HANDLERS, _ensure_handlers_registered
+from autonomedia.publish.publish import PERMALINKS, PUBLISHABLE_PLATFORMS
 
-PLATFORMS = ("mastodon", "linkedin", "x")
+PLATFORMS = ("mastodon", "linkedin", "x", "bluesky", "threads", "facebook_pages")
 LINK = "https://example.com/draft"
 LONG_CONTENT = "Lead line for the draft\n" + "Detailed body sentence. " * 8
 OVERSIZE_CONTENT = "Lead line for the draft\n" + "Detailed body sentence. " * 40
@@ -94,6 +97,31 @@ def test_x_truncates_and_mastodon_rejects_an_oversize_body():
     assert tweet.endswith("...")
     with pytest.raises(ValueError, match="mastodon draft"):
         render_draft("mastodon", OVERSIZE_CONTENT)
+
+
+@pytest.mark.parametrize("platform", ("x", "bluesky", "threads", "facebook_pages"))
+def test_truncation_keeps_the_disclosure_tag_and_link(platform):
+    huge = "Detailed body sentence. " * 5000
+    body = render_draft(
+        platform, huge, hashtags=["Launch"], link=LINK, disclose=True
+    )
+
+    assert len(body) <= draft_limit(platform)
+    assert "#ad" in body
+    assert LINK in body
+
+
+def test_every_available_and_publishable_handler_has_the_composer_contract():
+    _ensure_handlers_registered()
+
+    assert set(CAPABILITY_PLATFORMS) == set(HANDLERS)
+    assert set(PUBLISHABLE_PLATFORMS) <= set(HANDLERS)
+    for platform in PUBLISHABLE_PLATFORMS:
+        handler = HANDLERS[platform]
+        assert hasattr(handler, "find_composer")
+        assert hasattr(handler, "COMPOSER_PLACEHOLDERS")
+        assert hasattr(handler, "CLASSIC_COMPOSER_SELECTOR")
+        assert platform in PERMALINKS
 
 
 def test_disclosure_is_first_tag_and_duplicates_are_not_appended():

@@ -29,13 +29,18 @@ class FacebookPagesHandler(PlatformHandler):
     def format_post(
         self, content: str, tags: list[str], link: str | None = None
     ) -> str:
-        parts = [content.strip()]
+        body = content.strip()
+        parts = [body]
         if tags:
             parts.append(" ".join(tags))
         if link:
             parts.append(link.strip())
-        rendered = "\n\n".join(part for part in parts if part)
-        return rendered[: self.LIMIT]
+        suffix = "\n\n".join(part for part in parts[1:] if part)
+        suffix = f"\n\n{suffix}" if suffix else ""
+        if len(body) + len(suffix) <= self.LIMIT:
+            return body + suffix
+        room = max(0, self.LIMIT - len(suffix) - 3)
+        return body[:room].rstrip() + "..." + suffix
 
     async def find_composer(self, page: Any) -> Any:
         for placeholder in self.COMPOSER_PLACEHOLDERS:

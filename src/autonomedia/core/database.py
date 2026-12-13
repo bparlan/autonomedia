@@ -982,7 +982,12 @@ def latest_posts_for_ideas(
             f"""
             SELECT p.idea_id, p.platform, p.status, p.error_log, p.created_at,
                    p.content_id, p.published_url, p.evidence_path,
-                   p.last_posted_at
+                   p.last_posted_at,
+                   (SELECT published.published_url FROM post_history published
+                    WHERE published.idea_id = p.idea_id
+                      AND published.platform = p.platform
+                      AND published.status = 'published'
+                    ORDER BY published.id DESC LIMIT 1) AS last_published_url
             FROM post_history p
             JOIN (
                 SELECT MAX(id) AS id FROM post_history
@@ -1000,6 +1005,7 @@ def latest_posts_for_ideas(
             "created_at": row["created_at"],
             "content_id": row["content_id"],
             "published_url": row["published_url"],
+            "last_published_url": row["last_published_url"],
             "evidence_path": row["evidence_path"],
             "last_posted_at": row["last_posted_at"],
         }
@@ -1444,7 +1450,8 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
                 """
                 SELECT c.id, c.idea_id, c.platform, c.spec_id, c.body,
                        c.approved_at, c.paused_at, i.topic AS idea_topic,
-                       i.link_url, i.paused_at AS idea_paused_at,
+                       i.link_url, i.cooldown_hours,
+                       i.paused_at AS idea_paused_at,
                        conn.paused_at AS platform_paused_at,
                        (SELECT COUNT(*) FROM post_history p
                         WHERE p.content_id = c.id AND p.status = 'published')

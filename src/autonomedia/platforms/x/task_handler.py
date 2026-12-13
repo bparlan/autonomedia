@@ -21,6 +21,11 @@ class XHandler(PlatformHandler):
         "hashtags": {"max_count": 3, "max_length": 25},
         "mentions": {"max_count": 1, "max_length": 50},
     }
+    COMPOSER_PLACEHOLDERS = ("What is happening?!", "Post text")
+    CLASSIC_COMPOSER_SELECTOR = (
+        "div[data-testid='tweetTextarea_0'], "
+        "div[contenteditable='true'][role='textbox']"
+    )
 
     def __init__(
         self,
@@ -35,10 +40,18 @@ class XHandler(PlatformHandler):
         # Accessing USER_AGENTS directly from BrowserProvider class
         return random.choice(BrowserProvider.USER_AGENTS)
 
-    def truncate_tweet(self, content: str, article_link: str | None = None) -> str:
-        """Truncate content to 280 characters with ellipsis, preserving the
-        article link."""
-        suffix = f"\n\n{article_link}" if article_link else ""
+    def truncate_tweet(
+        self,
+        content: str,
+        article_link: str | None = None,
+        tags: list[str] | None = None,
+    ) -> str:
+        """Truncate the body while keeping the tag and link envelope intact."""
+        suffix = ""
+        if tags:
+            suffix += " " + " ".join(tags)
+        if article_link:
+            suffix += f"\n\n{article_link}"
         available_space = self.CHARACTER_LIMIT - len(suffix) - 3
 
         if len(content) + len(suffix) > self.CHARACTER_LIMIT:
@@ -90,6 +103,17 @@ class XHandler(PlatformHandler):
         link = f"\n\n{article_link}"
         return content.rstrip() + link
 
+    async def find_composer(self, page: Any) -> Any:
+        """Return X's inline composer without clicking a submit control."""
+        for placeholder in self.COMPOSER_PLACEHOLDERS:
+            composer = page.get_by_placeholder(placeholder)
+            if await composer.count():
+                return composer.first
+        classic = page.locator(self.CLASSIC_COMPOSER_SELECTOR)
+        if await classic.count():
+            return classic.first
+        raise ValueError("Compose area not found")
+
     def format_post(
         self, content: str, tags: list[str], link: str | None = None
     ) -> str:
@@ -106,15 +130,9 @@ class XHandler(PlatformHandler):
         # 1. Apply hook to content to ensure the first line is prominent.
         processed_content = self.preserve_hook(content)
 
-        # 2. Append hashtags, ensuring a space before them.
-        if tags:
-            # Format hashtags as: #Tag1 #Tag2
-            # The character limit will be checked after all components are added.
-            processed_content += " " + " ".join(tags)
-
-        # 3. Truncate the body while reserving room for the link. The link is
-        # a suffix outside the truncated body, so it is never cut in half.
-        return self.truncate_tweet(processed_content, link)
+        # 2. Truncate the body while reserving room for the tag and link
+        # envelope, so neither is ever cut in half.
+        return self.truncate_tweet(processed_content, link, tags)
 
     async def get_rate_limit_status(self) -> dict:
         """Get rate limit status for X (Twitter).

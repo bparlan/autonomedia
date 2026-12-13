@@ -111,10 +111,12 @@ traceable. `provider='freellmapi'` plus the gateway's resolved model for a
 model-written draft, or `provider='template'`, `model='v1'` when
 `AUTONOMEDIA_LLM=off`; the stored row is never rewritten.
 
-`approved_at` and `paused_at` are per draft. Approving one row clears approval on
-the other specs for the same (idea, platform); an edit appends a fresh unapproved
-row, so approval always names the exact text to publish. Pausing preserves
-`approved_at`; resume only makes an approved row eligible again.
+`approved_at` and `paused_at` are per draft. Approval writes only the named row;
+approving a second spec for the same (idea, platform) does not clear the first,
+so two specs can both be approved. An edit appends a fresh unapproved row and
+clears earlier approvals for that (idea, platform), so approval always names the
+exact text to publish. Pausing preserves `approved_at`; resume only makes an
+approved row eligible again.
 
 ```sql
 CREATE TABLE IF NOT EXISTS contents (

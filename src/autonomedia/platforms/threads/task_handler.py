@@ -27,12 +27,13 @@ class ThreadsHandler(PlatformHandler):
             parts.append(" ".join(tags))
         if link:
             parts.append(link.strip())
-        rendered = " ".join(part for part in parts if part)
-        if len(rendered) <= self.LIMIT:
-            return rendered
-        suffix = f" {link}" if link else ""
-        room = max(0, self.LIMIT - len(suffix) - 4)
-        return rendered[:room].rstrip() + "..." + suffix
+        body = parts[0]
+        suffix = " ".join(part for part in parts[1:] if part)
+        suffix = f" {suffix}" if suffix else ""
+        if len(body) + len(suffix) <= self.LIMIT:
+            return body + suffix
+        room = max(0, self.LIMIT - len(suffix) - 3)
+        return body[:room].rstrip() + "..." + suffix
 
     async def find_composer(self, page: Any) -> Any:
         for placeholder in self.COMPOSER_PLACEHOLDERS:
