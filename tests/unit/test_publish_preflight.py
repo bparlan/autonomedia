@@ -305,7 +305,7 @@ def test_finish_as_published_records_the_url_without_closing_the_idea(db) -> Non
     assert rows[0]["published_url"] == "http://localhost/@operator/42"
     assert rows[0]["last_posted_at"] is not None
     idea = get_idea(idea_id)
-    assert idea is not None and idea["status"] == "pending_rewrite"
+    assert idea is not None and idea["status"] == "ready_to_post"
 
 
 def test_partial_index_rejects_a_second_in_flight_attempt(db) -> None:

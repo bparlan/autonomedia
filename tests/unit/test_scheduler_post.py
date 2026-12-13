@@ -30,7 +30,12 @@ from autonomedia.core.database import (
     store_idea,
 )
 from autonomedia.core.platform.base import ProfileMissing
-from autonomedia.core.status import COMPOSED, FAILED, PENDING_REWRITE, READY_TO_POST
+from autonomedia.core.status import (
+    COMPOSED,
+    FAILED,
+    NEEDS_REVIEW,
+    READY_TO_POST,
+)
 from autonomedia.web.main import app
 
 
@@ -290,7 +295,7 @@ async def test_process_idea_explicit_platforms_bypass_the_verified_check(
 
     assert list(calls) == ["mastodon"]
     assert [row["platform"] for row in get_post_history(idea["id"])] == ["mastodon"]
-    assert get_idea(idea["id"])["status"] == PENDING_REWRITE
+    assert get_idea(idea["id"])["status"] == NEEDS_REVIEW
 
 
 async def test_existing_draft_is_reused_byte_for_byte(db, handlers):

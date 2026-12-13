@@ -60,7 +60,7 @@ def test_editing_an_approved_idea_revokes_approval(client):
     _edit(client, idea_id, "mastodon", "Changed after approval.")
 
     stored = database.get_idea(idea_id)
-    assert stored["status"] == "pending_rewrite"
+    assert stored["status"] == "needs_review"
     assert stored["approved_at"] is None
 
 

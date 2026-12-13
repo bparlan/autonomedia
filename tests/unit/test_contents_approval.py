@@ -26,10 +26,12 @@ def test_approval_names_one_row_only(client):
     idea_id = database.store_idea("Topic", "Base.", ["mastodon"])
     older = _draft(idea_id, "First text.")
     newer = _draft(idea_id, "Second text.")
+    assert database.get_idea(idea_id)["status"] == "needs_review"
 
     response = client.post(f"/api/contents/{older['id']}/approve")
 
     assert response.status_code == 200
+    assert database.get_idea(idea_id)["status"] == "ready_to_post"
     assert response.json()["approved_at"] is not None
     approved_older = database.get_content(older["id"])
     approved_newer = database.get_content(newer["id"])
@@ -95,6 +97,28 @@ def test_bulk_approval_takes_the_latest_row_per_platform(client):
     }
     assert database.get_content(latest["id"])["approved_at"] is not None
     assert database.get_content(linkedin["id"])["approved_at"] is not None
+    assert database.get_idea(idea_id)["status"] == "ready_to_post"
+
+
+def test_platform_toggle_follows_stored_approvals(client):
+    idea_id = database.store_idea("Topic", "Base.", ["mastodon", "linkedin"])
+    database.save_content(idea_id, "mastodon", "Mastodon body.")
+    database.save_content(idea_id, "linkedin", "Linkedin body.")
+    assert database.get_idea(idea_id)["status"] == "needs_review"
+
+    enabled = client.post(
+        f"/api/ideas/{idea_id}/platforms/mastodon/publish",
+        json={"enabled": True},
+    )
+    assert enabled.status_code == 200
+    assert database.get_idea(idea_id)["status"] == "ready_to_post"
+
+    disabled = client.post(
+        f"/api/ideas/{idea_id}/platforms/mastodon/publish",
+        json={"enabled": False},
+    )
+    assert disabled.status_code == 200
+    assert database.get_idea(idea_id)["status"] == "needs_review"
 
 
 def test_bulk_approval_never_approves_an_operator_edited_row(client):

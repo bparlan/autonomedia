@@ -172,7 +172,7 @@ async def test_permalink_confirms_publish_for_the_content(
     assert history[0]["content_id"] == content_id
     assert history[0]["published_url"] == result["url"]
     # Publishing one content row no longer closes the idea itself.
-    assert get_idea(idea_id)["status"] == "pending_rewrite"
+    assert get_idea(idea_id)["status"] == "ready_to_post"
     evidence = Path(result["evidence_path"])
     assert evidence.is_file()  # noqa: ASYNC240
     assert evidence.stat().st_size > 0  # noqa: ASYNC240
@@ -199,7 +199,7 @@ async def test_timeline_fallback_finds_the_status_when_redirect_is_useless(
     assert history[0]["status"] == PUBLISHED
     assert history[0]["content_id"] == content_id
     assert history[0]["published_url"] == result["url"]
-    assert get_idea(idea_id)["status"] == "pending_rewrite"
+    assert get_idea(idea_id)["status"] == "ready_to_post"
     assert spike.submit_count == 1
     assert spike.compose_views == 1
     assert spike.submitted_texts == [DRAFT]
@@ -224,7 +224,7 @@ async def test_unprovable_publish_parks_the_idea_for_review(
 
     assert result["outcome"] == NEEDS_REVIEW
     assert "neither a status permalink" in result["error"]
-    assert get_idea(idea_id)["status"] == "pending_rewrite"
+    assert get_idea(idea_id)["status"] == "ready_to_post"
     history = get_post_history(idea_id)
     assert len(history) == 1
     assert history[0]["status"] == NEEDS_REVIEW

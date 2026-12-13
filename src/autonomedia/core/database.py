@@ -538,6 +538,53 @@ def approve_idea(
         return dict(updated) if updated else None
 
 
+def _sync_idea_status(conn: sqlite3.Connection, idea_id: str) -> None:
+    """Keep the idea status aligned with its stored drafts and approvals.
+
+    ``pending_rewrite`` means no draft exists yet, ``needs_review`` means
+    drafts await an operator, and ``ready_to_post`` means at least one draft
+    is approved or a platform still carries legacy verification. Only
+    editorial states are rewritten; publish failures and in-flight attempts
+    keep their own status.
+    """
+    row = conn.execute(
+        "SELECT status, verification_status FROM ideas WHERE id = ?", (idea_id,)
+    ).fetchone()
+    if row is None or row["status"] not in (
+        PENDING_REWRITE,
+        NEEDS_REVIEW,
+        READY_TO_POST,
+    ):
+        return
+    has_approved = (
+        conn.execute(
+            "SELECT 1 FROM contents "
+            "WHERE idea_id = ? AND approved_at IS NOT NULL LIMIT 1",
+            (idea_id,),
+        ).fetchone()
+        is not None
+    )
+    has_verified = bool(_verified_platforms(row["verification_status"]))
+    has_drafts = (
+        conn.execute(
+            "SELECT 1 FROM contents WHERE idea_id = ? LIMIT 1", (idea_id,)
+        ).fetchone()
+        is not None
+    )
+    if has_approved or has_verified:
+        conn.execute(
+            "UPDATE ideas SET status = ?, "
+            "approved_at = COALESCE(approved_at, CURRENT_TIMESTAMP) "
+            "WHERE id = ?",
+            (READY_TO_POST, idea_id),
+        )
+    else:
+        conn.execute(
+            "UPDATE ideas SET status = ?, approved_at = NULL WHERE id = ?",
+            (NEEDS_REVIEW if has_drafts else PENDING_REWRITE, idea_id),
+        )
+
+
 def set_platform_publish_state(
     idea_id: str, platform: str, enabled: bool
 ) -> dict[str, Any] | None:
@@ -547,8 +594,8 @@ def set_platform_publish_state(
     content-targeted. Enabling approves that draft and clears its pause;
     disabling revokes approval from every draft of the pair so no older,
     hidden version can still be scheduled. The idea's legacy
-    ``verification_status`` map is kept in sync, which also keeps the idea
-    status (``ready_to_post`` or ``pending_rewrite``) truthful.
+    ``verification_status`` map is kept in sync, while its status follows the
+    stored approvals.
 
     Returns ``None`` when the idea does not exist, raises ``LookupError`` when
     there is no draft to approve, and ``ValueError`` when the platform is not
@@ -557,8 +604,7 @@ def set_platform_publish_state(
     with _db_lock:
         conn = get_pool()
         row = conn.execute(
-            "SELECT platforms, verification_status, approved_at "
-            "FROM ideas WHERE id = ?",
+            "SELECT platforms, verification_status FROM ideas WHERE id = ?",
             (idea_id,),
         ).fetchone()
         if not row:
@@ -599,19 +645,11 @@ def set_platform_publish_state(
 
         v_status = json.loads(row["verification_status"] or "{}")
         v_status[platform] = {"verified": enabled}
-        status = (
-            READY_TO_POST
-            if _verified_platforms(json.dumps(v_status))
-            else PENDING_REWRITE
-        )
-        approved_at = (
-            (row["approved_at"] or now) if status == READY_TO_POST else None
-        )
         conn.execute(
-            "UPDATE ideas SET verification_status = ?, status = ?, approved_at = ? "
-            "WHERE id = ?",
-            (json.dumps(v_status), status, approved_at, idea_id),
+            "UPDATE ideas SET verification_status = ? WHERE id = ?",
+            (json.dumps(v_status), idea_id),
         )
+        _sync_idea_status(conn, idea_id)
         conn.commit()
         idea = conn.execute(
             f"SELECT {COLUMNS_STR} FROM ideas WHERE id = ?", (idea_id,)
@@ -1221,11 +1259,17 @@ def save_content(
                 "WHERE idea_id = ? AND platform = ?",
                 (idea_id, platform),
             )
-            conn.execute(
-                "UPDATE ideas SET status = ?, approved_at = NULL "
-                "WHERE id = ? AND status = ?",
-                (PENDING_REWRITE, idea_id, READY_TO_POST),
-            )
+            row = conn.execute(
+                "SELECT verification_status FROM ideas WHERE id = ?", (idea_id,)
+            ).fetchone()
+            verified = json.loads((row["verification_status"] if row else None) or "{}")
+            if platform in verified:
+                verified[platform]["verified"] = False
+                conn.execute(
+                    "UPDATE ideas SET verification_status = ? WHERE id = ?",
+                    (json.dumps(verified), idea_id),
+                )
+        _sync_idea_status(conn, idea_id)
         conn.commit()
         return {
             "id": content_id,
@@ -1417,8 +1461,8 @@ def approve_content(content_id: str) -> dict[str, Any] | None:
             "WHERE id = ?",
             (content_id,),
         )
-        conn.commit()
         if cursor.rowcount == 0:
+            conn.commit()
             return None
         row = conn.execute(
             """
@@ -1428,6 +1472,9 @@ def approve_content(content_id: str) -> dict[str, Any] | None:
             """,
             (content_id,),
         ).fetchone()
+        if row is not None:
+            _sync_idea_status(conn, row["idea_id"])
+        conn.commit()
         return dict(row) if row else None
 
 
@@ -1473,6 +1520,7 @@ def approve_latest_contents_for_idea(idea_id: str) -> dict[str, Any]:
                 (item["id"],),
             )
             approved.append(item)
+        _sync_idea_status(conn, idea_id)
         conn.commit()
     return {"approved": approved, "skipped": skipped}
 
