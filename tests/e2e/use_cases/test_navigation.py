@@ -112,8 +112,9 @@ def test_scheduler_section_shows_runtime_contract(
     expect(_view(page, "Ideas view")).to_be_hidden()
 
     expect(scheduler_view).to_contain_text("60 seconds")
-    expect(scheduler_view).to_contain_text("168 hours")
-    expect(scheduler_view).to_contain_text("deterministic draft")
+    expect(scheduler_view).to_contain_text("at most one publish per tick")
+    expect(scheduler_view).to_contain_text("Approved, unpaused content")
+    expect(scheduler_view).to_contain_text("Scheduler is off")
 
 
 def test_sidebar_collapses_on_mobile(page: Page, dashboard_base_url: str) -> None:

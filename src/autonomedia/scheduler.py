@@ -1,62 +1,376 @@
-"""Compose-only scheduler loop.
+"""Content-paced scheduler and the explicit compose helper.
 
-Each pass picks ready ideas that have at least one verified platform, makes sure
-a per-platform draft exists in ``contents`` (one model rewrite per idea/platform
-on first use; later passes reuse the stored row), types that draft into the
-platform's composer and records the attempt in ``post_history`` with the draft's
-``content_id``. Nothing is submitted: the publish path lives in
-``autonomedia.publish`` and is only reachable through the operator endpoint. A
-draft already composed for a platform is not typed twice.
+The scheduler is no longer a compose loop. It reads approved ``contents`` rows,
+computes eligibility with injected time, and publishes at most one content per
+tick through ``autonomedia.publish``. A dry tick only logs the choice.
+
+Compose stays here as the explicit, no-submit preview used by the rail.
 """
 
 import asyncio
+import hashlib
 import json
 import logging
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from autonomedia.browser.session import connection_status
 from autonomedia.content.drafts import ensure_draft
 from autonomedia.core.config import load_settings, settings
-from autonomedia.core.database import async_get_ready_ideas as get_ready_ideas
 from autonomedia.core.database import (
     async_has_compose_attempt,
     async_record_compose,
+    clear_halt,
+    mark_stale_attempts,
+    pause_content,
+    recent_failed_attempts,
+    runtime_flag,
+    schedule_snapshot,
+    set_runtime_flag,
 )
 from autonomedia.core.logging import configure_logging
 from autonomedia.core.platform.base import ProfileMissing
-from autonomedia.core.status import GREEN
+from autonomedia.core.status import (
+    FAILED,
+    GREEN,
+    NEEDS_AUTH,
+    NEEDS_REVIEW,
+)
+from autonomedia.platforms.bluesky.task_handler import BlueskyHandler
+from autonomedia.platforms.facebook_pages.task_handler import FacebookPagesHandler
 from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
 from autonomedia.platforms.mastodon.task_handler import MastodonHandler
+from autonomedia.platforms.threads.task_handler import ThreadsHandler
 from autonomedia.platforms.x.task_handler import XHandler
 
 logger = logging.getLogger("autonomedia.scheduler")
 
-
-HandlerType = type[LinkedInHandler] | type[MastodonHandler] | type[XHandler]
+HandlerType = (
+    type[BlueskyHandler]
+    | type[FacebookPagesHandler]
+    | type[LinkedInHandler]
+    | type[MastodonHandler]
+    | type[ThreadsHandler]
+    | type[XHandler]
+)
 HANDLERS: dict[str, HandlerType] = {
     "mastodon": MastodonHandler,
     "linkedin": LinkedInHandler,
     "x": XHandler,
+    "bluesky": BlueskyHandler,
+    "threads": ThreadsHandler,
+    "facebook_pages": FacebookPagesHandler,
 }
 
+Publisher = Callable[[str, str], Awaitable[dict[str, Any]]]
+HealthProbe = Callable[..., Awaitable[list[dict[str, Any]]]]
 
-async def process_ready_ideas() -> None:
-    """Compose every ready idea, then wait a minute before looking again."""
+# Stable jitter keeps a large queue from firing at the same midnight instant.
+JITTER_MAX_SECONDS = 900
+
+
+def _parse_timestamp(value: str | None) -> datetime | None:
+    """Parse the two timestamp shapes SQLite writes, as aware UTC."""
+    if not value:
+        return None
+    text = value.strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
+
+
+def _jitter_seconds(content_id: str) -> int:
+    digest = hashlib.sha256(content_id.encode("utf-8")).digest()
+    return int.from_bytes(digest[:2], "big") % (2 * JITTER_MAX_SECONDS + 1) - (
+        JITTER_MAX_SECONDS
+    )
+
+
+def repeat_interval_days(
+    content: dict[str, Any], pool_size: int
+) -> float:
+    """Return the repeat interval for one content at its current cycle count."""
+    cooldown_hours = float(content.get("cooldown_hours") or 168)
+    base = cooldown_hours / 24
+    soft_pool = float(settings.sched_soft_pool)
+    stretch = max(1.0, pool_size / soft_pool)
+    cycles = max(1, int(content.get("published_count") or 0))
+    interval = base * stretch * (2 ** min(cycles - 1, 4))
+    return float(min(interval, settings.sched_max_interval_days))
+
+
+def next_due(content: dict[str, Any], now: datetime) -> datetime:
+    """Return the next eligible instant; a never-published content is due now."""
+    count = int(content.get("published_count") or 0)
+    if count == 0:
+        return now
+    last = _parse_timestamp(content.get("last_published_at"))
+    if last is None:
+        return now
+    jitter = timedelta(seconds=_jitter_seconds(str(content["id"])))
+    interval = timedelta(
+        days=repeat_interval_days(content, int(content["pool_size"]))
+    )
+    return last + interval + jitter
+
+
+def _in_window(publish: dict[str, Any], now: datetime, hours: float) -> bool:
+    at = _parse_timestamp(publish.get("last_posted_at"))
+    return at is not None and at >= now - timedelta(hours=hours)
+
+
+def schedule_view(
+    now: datetime | None = None,
+    *,
+    health: dict[str, bool] | None = None,
+    check_session: bool = True,
+) -> dict[str, Any]:
+    """Compute the queue, next due instants and blocking reasons.
+
+    ``health`` maps platform to the live probe verdict. When it is ``None`` the
+    view can check the derived session status; ``check_session=False`` is for
+    dry runs, which must work against an imported library with no profiles.
+    """
+    current = now or datetime.now(UTC)
+    snapshot = schedule_snapshot(current)
+    contents = snapshot["contents"]
+    publishes = snapshot["publishes"]
+    halt = runtime_flag("halt")
+    mode = settings.scheduler_mode
+
+    pools: dict[str, int] = {}
+    for content in contents:
+        if content["paused_at"] is None and content["idea_paused_at"] is None:
+            pools[content["platform"]] = pools.get(content["platform"], 0) + 1
+
+    platform_last: dict[str, datetime] = {}
+    global_last: datetime | None = None
+    for publish in publishes:
+        at = _parse_timestamp(publish.get("last_posted_at"))
+        if at is None:
+            continue
+        if global_last is None or at > global_last:
+            global_last = at
+        previous = platform_last.get(publish["platform"])
+        if previous is None or at > previous:
+            platform_last[publish["platform"]] = at
+
+    caps = settings.sched_platform_caps
+    rows: list[dict[str, Any]] = []
+    for content in contents:
+        platform = content["platform"]
+        pool_size = pools.get(platform, 0)
+        enriched = {**content, "pool_size": pool_size}
+        due = next_due(enriched, current)
+        reasons: list[str] = []
+
+        if halt:
+            reasons.append(f"halted: {halt}")
+        if content["paused_at"] is not None:
+            reasons.append("content paused")
+        if content["idea_paused_at"] is not None:
+            reasons.append("idea paused")
+        if content["platform_paused_at"] is not None:
+            reasons.append("platform paused")
+        if platform not in settings.publishable_platforms:
+            reasons.append(
+                f"platform {platform} is compose-only (PUBLISH_PLATFORMS)"
+            )
+        if mode == "live" and not settings.publish_enabled:
+            reasons.append("publishing is disabled (PUBLISH_ENABLED=false)")
+        if health is not None and health.get(platform) is not True:
+            reasons.append("platform health is not live")
+        if health is None:
+            session = connection_status(settings.profile_dir(platform))
+            if check_session and session != GREEN:
+                reasons.append("session is not connected")
+
+        today = [
+            publish
+            for publish in publishes
+            if publish["platform"] == platform and _in_window(publish, current, 24)
+        ]
+        cap = caps.get(platform)
+        if cap is not None and len(today) >= cap:
+            reasons.append(f"daily cap reached ({len(today)}/{cap})")
+        last_platform = platform_last.get(platform)
+        if last_platform and current - last_platform < timedelta(
+            minutes=settings.sched_min_gap_minutes
+        ):
+            reasons.append("platform minimum gap")
+        if global_last and current - global_last < timedelta(
+            minutes=settings.sched_global_gap_minutes
+        ):
+            reasons.append("global minimum gap")
+        if current < due:
+            reasons.append("repeat not due")
+        link = (content.get("link_url") or "").strip()
+        if link and any(
+            (publish.get("link_url") or "").strip() == link
+            and _in_window(publish, current, settings.sched_link_window_hours)
+            for publish in publishes
+        ):
+            reasons.append("link used within the window")
+
+        rows.append(
+            {
+                "content_id": content["id"],
+                "idea_id": content["idea_id"],
+                "idea_topic": content["idea_topic"],
+                "platform": platform,
+                "spec_id": content["spec_id"],
+                "body": content["body"],
+                "approved_at": content["approved_at"],
+                "content_paused": content["paused_at"] is not None,
+                "idea_paused": content["idea_paused_at"] is not None,
+                "next_due": due.isoformat(),
+                "published_count": int(content["published_count"] or 0),
+                "last_published_at": content["last_published_at"],
+                "last_published_url": content["last_published_url"],
+                "eligible": not reasons,
+                "blocked_reason": reasons[0] if reasons else None,
+                "blocks": reasons,
+            }
+        )
+
+    rows.sort(
+        key=lambda row: (
+            _parse_timestamp(row["next_due"]) or current,
+            _parse_timestamp(row["approved_at"]) or current,
+            row["content_id"],
+        )
+    )
+    return {"now": current.isoformat(), "mode": mode, "halted": halt, "rows": rows}
+
+
+def select_next(view: dict[str, Any]) -> dict[str, Any] | None:
+    """Pick the most overdue eligible row; ``None`` when nothing is due."""
+    return next((row for row in view["rows"] if row["eligible"]), None)
+
+
+async def run_tick(
+    *,
+    mode: str | None = None,
+    now: datetime | None = None,
+    health: dict[str, bool] | None = None,
+    publisher: Publisher | None = None,
+) -> dict[str, Any] | None:
+    """Run one scheduling tick and return the chosen row or ``None``.
+
+    ``dry`` never claims or publishes. ``live`` requires ``PUBLISH_ENABLED``
+    and a handler enabled in ``PUBLISH_PLATFORMS``.
+    """
+    current = now or datetime.now(UTC)
+    active_mode = mode or settings.scheduler_mode
+    stale = mark_stale_attempts() if active_mode == "live" else 0
+    if stale:
+        logger.error(
+            "Halted: %s interrupted publish attempt(s) need review", stale
+        )
+
+    view = schedule_view(
+        current, health=health, check_session=active_mode != "dry"
+    )
+    selected = select_next(view)
+    if selected is None:
+        return None
+    if active_mode == "dry":
+        logger.info(
+            "Dry run: would publish %s on %s (next due %s)",
+            selected["content_id"],
+            selected["platform"],
+            selected["next_due"],
+        )
+        return selected
+    if active_mode != "live":
+        return None
+    if not settings.publish_enabled:
+        logger.info(
+            "Publish disabled; selected %s without acting", selected["content_id"]
+        )
+        return None
+    if selected["platform"] not in settings.publishable_platforms:
+        logger.info(
+            "Platform %s is compose-only; selected content stays queued",
+            selected["platform"],
+        )
+        return None
+
+    if publisher is None:
+        from autonomedia.publish import run_publish
+
+        publisher = run_publish
+    result = await publisher(selected["content_id"], "scheduler")
+    outcome = result.get("outcome")
+    if outcome == FAILED:
+        failures = recent_failed_attempts(
+            selected["content_id"], since=current - timedelta(hours=24)
+        )
+        if failures >= 3:
+            pause_content(selected["content_id"])
+            set_runtime_flag("halt", "content failed three times today")
+            logger.error(
+                "Halted after %s failed attempts on %s",
+                failures,
+                selected["content_id"],
+            )
+    if outcome in (NEEDS_AUTH, NEEDS_REVIEW):
+        # finish_publish_attempt already set the halt; this makes the cause clear.
+        logger.error("Halted after %s on %s", outcome, selected["content_id"])
+    return selected
+
+
+async def run_scheduler(
+    *,
+    mode: str | None = None,
+    publisher: Publisher | None = None,
+    health_probe: HealthProbe | None = None,
+) -> None:
+    """Loop forever: probe health, select one content, sleep one tick."""
+    probe = health_probe or _default_health_probe()
     while True:
+        active_mode = mode or settings.scheduler_mode
+        if runtime_flag("halt"):
+            logger.error("Scheduler halted: %s", runtime_flag("halt"))
+            await asyncio.sleep(settings.sched_tick_seconds)
+            continue
+        if active_mode == "off":
+            logger.info("Scheduler off; nothing selected")
+            await asyncio.sleep(settings.sched_tick_seconds)
+            continue
+        health: dict[str, bool] | None = None
+        if active_mode == "live":
+            try:
+                results = await probe()
+                health = {
+                    item["platform"]: item.get("live") is True for item in results
+                }
+            except Exception:  # noqa: BLE001 - no probe means no live tick
+                logger.exception("Health probe failed; skipping live tick")
+                await asyncio.sleep(settings.sched_tick_seconds)
+                continue
         try:
-            ideas = await get_ready_ideas()
-            logger.info(f"Found {len(ideas)} ready ideas")
-            for idea in ideas:
-                try:
-                    await process_idea(idea)
-                except Exception:
-                    logger.exception(f"Error composing idea {idea['id']}")
-            await asyncio.sleep(60)
-        except Exception as e:
-            logger.exception(f"Error in scheduler loop: {e}")
-            await asyncio.sleep(60)
+            await run_tick(mode=active_mode, health=health, publisher=publisher)
+        except Exception:  # noqa: BLE001 - keep the loop alive
+            logger.exception("Scheduler tick failed")
+        await asyncio.sleep(settings.sched_tick_seconds)
 
 
+def _default_health_probe() -> HealthProbe:
+    from autonomedia.browser.health import check_all
+
+    return check_all
+
+
+def reset_halt() -> None:
+    """Clear the persisted halt; exposed for the CLI and tests."""
+    clear_halt()
+
+
+# --- Explicit compose (no submit path) --------------------------------------
 def _target_platforms(idea: dict[str, Any]) -> list[str]:
     raw = idea["platforms"]
     return json.loads(raw) if isinstance(raw, str) else list(raw or [])
@@ -129,7 +443,7 @@ async def process_idea(
     for platform in platforms or _target_platforms(idea):
         if await compose_platform(idea, platform, require_verified=platforms is None):
             composed += 1
-        await asyncio.sleep(1)  # Small delay between platforms
+        await asyncio.sleep(1)
 
     if composed:
         logger.info(
@@ -138,10 +452,10 @@ async def process_idea(
 
 
 def main() -> None:
-    """Run the compose loop until interrupted."""
+    """Run the scheduler loop until interrupted."""
     load_settings()
     configure_logging()
-    asyncio.run(process_ready_ideas())
+    asyncio.run(run_scheduler())
 
 
 if __name__ == "__main__":

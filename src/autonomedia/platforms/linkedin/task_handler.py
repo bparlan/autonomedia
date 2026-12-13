@@ -153,10 +153,16 @@ class LinkedInHandler(PlatformHandler):
         if summary:
             lines.append(summary)
 
+        # Add the article link before the tag list so unfurls do not swallow it.
+        if link:
+            lines.append(link.strip())
+
         # Add tags if any
         if tags:
             # Format tags as comma-separated, prefixed with '#'
-            formatted_tags = ", ".join([f"#{tag}" for tag in tags])
+            formatted_tags = ", ".join(
+                [tag if tag.startswith("#") else f"#{tag}" for tag in tags]
+            )
             lines.append(formatted_tags)
 
         # Use "\n" for newlines, which LinkedIn typically handles for paragraphs.

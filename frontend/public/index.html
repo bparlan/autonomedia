@@ -215,6 +215,14 @@
             vertical-align: top;
         }
         th { color: var(--muted); font-weight: bold; }
+        .contents-table td:last-child, .contents-table th:last-child {
+            position: sticky;
+            right: 0;
+            background-color: var(--surface);
+            box-shadow: -1px 0 0 var(--border);
+            min-width: 12rem;
+        }
+        .contents-table .draft-body { max-width: 42rem; }
         .draft-body { white-space: pre-wrap; font-size: 0.85rem; }
         .filters {
             display: flex;
@@ -248,7 +256,8 @@
         .chip.ready_to_post, .chip.approved, .chip.published { color: var(--success); border-color: var(--success); }
         .chip.failed { color: var(--error); border-color: var(--error); }
         .chip.paused { color: var(--muted); }
-        .chip.draft { color: var(--muted); }
+        .chip.draft, .chip.blocked { color: var(--muted); }
+        .chip.eligible { color: var(--success); border-color: var(--success); }
         .topic-link {
             background: none;
             border: none;
@@ -315,6 +324,64 @@
         .composer-note.warning { color: var(--warning); }
         .composer-note.error { color: var(--error); }
         .composer-note.healthy { color: var(--success); }
+        .halt-banner {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem 1rem;
+            margin-bottom: 1.5rem;
+            background-color: rgba(239, 68, 68, 0.18);
+            border: 1px solid var(--error);
+            position: sticky;
+            top: 0;
+            z-index: 4;
+        }
+        .halt-banner strong { color: var(--error); }
+        .halt-banner button {
+            background-color: var(--error);
+            border-color: var(--error);
+            color: var(--bg);
+            padding: 0.35rem 0.75rem;
+        }
+        .content-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 0.75rem;
+            margin-top: 0.75rem;
+        }
+        .content-card {
+            background-color: var(--surface);
+            border: 1px solid var(--border);
+            padding: 0.75rem;
+        }
+        .content-card header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 0.35rem;
+        }
+        .content-card h5 { margin: 0; font-size: 0.85rem; color: var(--fg); }
+        .content-card .draft-body {
+            max-height: 8rem;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+            padding: 0.4rem;
+            background-color: var(--bg);
+            margin-bottom: 0.4rem;
+        }
+        .content-card .facts { font-size: 0.8rem; gap: 0.2rem 0.75rem; }
+        .content-card.paused { border-style: dashed; }
+        .section-heading {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .section-heading h4 { margin: 0; }
+        .approval-note { margin: 0.35rem 0 0; font-size: 0.8rem; }
         [hidden] { display: none !important; }
         #nav-toggle { display: none; margin: 0.75rem; }
         @media (max-width: 768px) {
@@ -353,6 +420,11 @@
         </nav>
 
         <main class="main">
+            <div id="halt-banner" class="halt-banner" role="alert" hidden>
+                <strong>Scheduler halted:</strong>
+                <span id="halt-reason">an interrupted publish attempt needs review</span>
+                <button id="clear-halt-btn" type="button" aria-label="Clear halt">Clear halt</button>
+            </div>
             <section id="view-ideas" class="view" role="region" aria-label="Ideas view">
                 <div class="card" role="region" aria-label="Create idea form">
                     <h2 id="create-card-title">Create Idea (/api/ideas)</h2>
@@ -476,7 +548,7 @@
                         <button id="refresh-contents-btn" type="button">Refresh Contents</button>
                     </div>
                     <div class="table-wrap">
-                        <table>
+                        <table class="contents-table">
                             <thead>
                                 <tr>
                                     <th scope="col">Topic</th>
@@ -522,21 +594,46 @@
 
             <section id="view-scheduler" class="view" role="region" aria-label="Scheduler view" hidden>
                 <div class="card">
-                    <h2>Scheduler Runtime</h2>
+                    <div class="section-heading">
+                        <h2>Scheduler Runtime</h2>
+                        <button id="sched-refresh-btn" type="button" aria-label="Refresh scheduler">Refresh</button>
+                    </div>
                     <dl class="facts">
+                        <dt>Mode</dt>
+                        <dd id="sched-mode">-</dd>
+                        <dt>Queue</dt>
+                        <dd><span id="sched-queue-count">0</span> active approved contents</dd>
+                        <dt>Next eligible</dt>
+                        <dd id="sched-next">nothing eligible</dd>
+                        <dt>Halted</dt>
+                        <dd id="sched-halted">no</dd>
                         <dt>Loop interval</dt>
-                        <dd>60 seconds</dd>
-                        <dt>Default cooldown</dt>
-                        <dd>168 hours (7 days) before the same idea is reused on a platform</dd>
+                        <dd>60 seconds; at most one publish per tick</dd>
                         <dt>Selection</dt>
-                        <dd>Ideas with status ready_to_post, at least one verified platform and a green connection</dd>
-                        <dt>Compose</dt>
-                        <dd>The idea's deterministic draft per platform is typed into the composer; nothing is submitted</dd>
+                        <dd>Approved, unpaused content; platform caps and gaps block the rest</dd>
                     </dl>
+                    <p class="muted" id="sched-mode-note"></p>
                 </div>
                 <div class="card">
-                    <h2>Controls</h2>
-                    <p class="muted">Start/stop wiring lands with the scheduler pause increment.</p>
+                    <h2>Schedule</h2>
+                    <p class="muted">Why each approved draft will not post now, and when it becomes eligible.</p>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Idea</th>
+                                <th scope="col">Platform</th>
+                                <th scope="col">Spec</th>
+                                <th scope="col">State</th>
+                                <th scope="col">Next due</th>
+                                <th scope="col">Last published</th>
+                                <th scope="col">Blocked because</th>
+                                <th scope="col">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sched-tbody">
+                            <tr><td colspan="8" class="muted">Loading schedule…</td></tr>
+                        </tbody>
+                    </table>
                 </div>
             </section>
         </main>

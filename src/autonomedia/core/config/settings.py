@@ -5,6 +5,7 @@ once and everything else reads the ``settings`` singleton. Values are resolved
 lazily, so tests can change the environment without re-importing.
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -53,6 +54,72 @@ class Settings:
     @property
     def publish_min_interval_seconds(self) -> float:
         return float(os.getenv("PUBLISH_MIN_INTERVAL_SECONDS", "30"))
+
+    @property
+    def publishable_platforms(self) -> frozenset[str]:
+        """Platforms whose live publish handler is enabled.
+
+        Defaults to Mastodon. Add a platform only after its composer and
+        publish evidence passed one supervised real post.
+        """
+        raw = os.getenv("PUBLISH_PLATFORMS", "mastodon")
+        return frozenset(
+            part.strip().lower() for part in raw.split(",") if part.strip()
+        )
+
+    @property
+    def scheduler_mode(self) -> str:
+        """``off``, ``dry`` or ``live``; off means no scheduler loop acts."""
+        mode = os.getenv("SCHEDULER_MODE", "off").strip().lower()
+        return mode if mode in {"off", "dry", "live"} else "off"
+
+    @property
+    def sched_platform_caps(self) -> dict[str, int]:
+        """Per-platform daily published cap; malformed JSON keeps defaults."""
+        default = {
+            "x": 3,
+            "linkedin": 1,
+            "mastodon": 4,
+            "bluesky": 6,
+            "threads": 3,
+            "facebook_pages": 2,
+        }
+        raw = os.getenv("SCHED_PLATFORM_CAPS")
+        if not raw:
+            return default
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return default
+        return {
+            str(key): int(value)
+            for key, value in parsed.items()
+            if isinstance(value, int | float)
+        }
+
+    @property
+    def sched_min_gap_minutes(self) -> float:
+        return float(os.getenv("SCHED_MIN_GAP_MINUTES", "90"))
+
+    @property
+    def sched_global_gap_minutes(self) -> float:
+        return float(os.getenv("SCHED_GLOBAL_GAP_MINUTES", "15"))
+
+    @property
+    def sched_link_window_hours(self) -> float:
+        return float(os.getenv("SCHED_LINK_WINDOW_HOURS", "72"))
+
+    @property
+    def sched_soft_pool(self) -> int:
+        return max(1, int(os.getenv("SCHED_SOFT_POOL", "10")))
+
+    @property
+    def sched_max_interval_days(self) -> float:
+        return float(os.getenv("SCHED_MAX_INTERVAL_DAYS", "112"))
+
+    @property
+    def sched_tick_seconds(self) -> float:
+        return max(1.0, float(os.getenv("SCHED_TICK_SECONDS", "60")))
 
     @property
     def llm_enabled(self) -> bool:

@@ -9,11 +9,15 @@ from pydantic import BaseModel
 
 from autonomedia.core.database import (
     async_approve_idea,
+    async_approve_latest_contents_for_idea,
     async_get_idea,
     async_get_ideas_by_status,
     async_get_post_history,
     async_init_db,
+    async_latest_contents_for_ideas,
     async_latest_posts_for_ideas,
+    async_pause_idea,
+    async_resume_idea,
     async_store_idea,
 )
 from autonomedia.core.status import PENDING_REWRITE
@@ -93,9 +97,15 @@ async def list_ideas(
         limit=limit,
         offset=offset,
     )
-    latest = await async_latest_posts_for_ideas([idea["id"] for idea in ideas])
+    idea_ids = [idea["id"] for idea in ideas]
+    latest = await async_latest_posts_for_ideas(idea_ids)
+    contents = await async_latest_contents_for_ideas(idea_ids)
     return [
-        {**_serialize_idea(idea), "latest_posts": latest.get(idea["id"], {})}
+        {
+            **_serialize_idea(idea),
+            "latest_posts": latest.get(idea["id"], {}),
+            "contents": contents.get(idea["id"], []),
+        }
         for idea in ideas
     ]
 
@@ -107,6 +117,44 @@ async def list_post_history(idea_id: str) -> dict[str, Any]:
     if await async_get_idea(idea_id) is None:
         raise HTTPException(status_code=404, detail="Idea not found")
     return {"idea_id": idea_id, "posts": await async_get_post_history(idea_id)}
+
+
+@router.post("/{idea_id}/approve-drafts")
+async def approve_latest_drafts(idea_id: str) -> dict[str, Any]:
+    """Approve the latest generated draft on every platform for one idea.
+
+    Operator-edited rows are skipped; the response names them so the caller
+    knows they still need individual review.
+    """
+    await async_init_db()
+    if await async_get_idea(idea_id) is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    result = await async_approve_latest_contents_for_idea(idea_id)
+    logger.info(
+        f"Bulk approval for {idea_id}: {len(result['approved'])} approved, "
+        f"{len(result['skipped'])} skipped"
+    )
+    return result
+
+
+@router.post("/{idea_id}/pause")
+async def pause_idea(idea_id: str) -> dict[str, Any]:
+    """Pause every approved content of one idea without revoking approval."""
+    await async_init_db()
+    idea = await async_pause_idea(idea_id)
+    if idea is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    return _serialize_idea(idea)
+
+
+@router.post("/{idea_id}/resume")
+async def resume_idea(idea_id: str) -> dict[str, Any]:
+    """Clear the idea-level pause; per-content pauses stay untouched."""
+    await async_init_db()
+    idea = await async_resume_idea(idea_id)
+    if idea is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    return _serialize_idea(idea)
 
 
 @router.post("/{idea_id}/approve")

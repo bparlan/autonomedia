@@ -1,8 +1,8 @@
 {
   "active_milestone": null,
   "pipeline_stage": "Closed",
-  "status": "M19 closed 2026-12-12 (v0.12.0) - docs/archive/M19-closure.md",
-  "last_milestone": "M19",
-  "closure_record": "docs/archive/M19-closure.md",
-  "next_action": "Operator direction: finish the operator-facing goal (use the rail for idea -> compose -> publish on one platform) or approve M20 (LLM rewrite + review)"
+  "status": "M23 closed 2026-12-13 (v0.15.0) - plans/autonomedia-mvp-plan-v4.md",
+  "last_milestone": "M23",
+  "closure_record": "plans/autonomedia-mvp-plan-v4.md",
+  "next_action": "Operator direction: review the imported batch and enable another platform only after a supervised test post"
 }

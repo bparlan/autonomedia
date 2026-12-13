@@ -58,7 +58,9 @@ async def edit_content(
         raise HTTPException(status_code=404, detail=f"unknown platform: {platform}")
     if await async_get_idea(idea_id) is None:
         raise HTTPException(status_code=404, detail=f"unknown idea: {idea_id}")
-    return await async_save_content(idea_id, platform, body)
+    return await async_save_content(
+        idea_id, platform, body, provider="operator", model="operator"
+    )
 
 
 @router.post("/{content_id}/approve")

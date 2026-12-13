@@ -1,3 +1,46 @@
+## [0.15.0] - 2026-12-13
+
+Paced publishing and the operator surface (M21-M23): approved drafts now move
+through one queue with repeat intervals, platform caps and gaps, while the rail
+shows when each draft will run and why it is blocked.
+
+### Added
+- `src/autonomedia/scheduler.py`: one content per tick, selected from approved
+  and unpaused rows. Repeat intervals back off 19.6, 39.2, 78.4, 112 and 112
+  days; per-platform daily caps, platform gaps, a global gap and a 72-hour
+  same-link window all read the same snapshot the rail displays.
+- `GET /api/schedule`, `GET /api/schedule/next`, `autonomedia-ideas schedule
+  [--json]`, and a schedule view in the rail with each row's next due time and
+  blocking reason.
+- A global halt with `autonomedia-ideas halt`, `halt --clear`,
+  `POST /api/schedule/clear-halt`, and a global banner. Halt blocks the
+  scheduler but not an explicit operator publish.
+- `autonomedia-ideas run --mode off|dry|live` and `pause`/`resume` by content,
+  idea or platform.
+- Six-platform publish verification: per-platform permalink recognition for
+  Mastodon, X, Bluesky, Threads, LinkedIn and Facebook Pages. The single click
+  site stays in `publish.py`; handlers still never locate a submit control.
+- Rail content cards show status, spec, provider/model, next due time and last
+  URL, with bulk approve per idea. Approval never extends to an edited row.
+
+### Changed
+- Publishing is content-targeted: `POST /api/contents/{content_id}/publish`
+  claims the stored row and records the attempt against it. The old idea-level
+  publish path is gone.
+- `PUBLISH_PLATFORMS` is a real per-platform enablement switch over all six
+  handlers. It defaults to `mastodon`; enable another platform only after one
+  supervised real post proves its composer and permalink. `PUBLISH_ENABLED`
+  remains the global kill switch and defaults to false.
+- Scheduler eligibility and manual publish share the same gates: approved,
+  unpaused draft, green session, enabled platform, repeat interval, caps and
+  link window. Manual publish bypasses only the scheduler halt and repeat gap.
+- Publish history is the single record of an attempt; a successful publish no
+  longer writes the legacy `posted` idea status.
+
+### Removed
+- The scheduler no longer runs a compose loop and no longer writes
+  `scheduled_at`; composition is an explicit preview action.
+
 ## [0.14.0] - 2026-12-13
 
 Backlog import and per-draft approval (M20): an exported idea CSV becomes local

@@ -1,11 +1,11 @@
-"""Contract tests for compose cycle isolation and the read-only history API.
+"""Contract tests for the content scheduler and the read-only history API.
 
-The scheduler makes exactly one compose attempt per platform per cycle. A
-composer exception is recorded as one failed attempt but does not abort the
-cycle, and the idea stays queued for the next pass until it turns terminal.
+A tick reads approved ``contents`` rows, selects the most overdue eligible one,
+and in live mode calls the publisher exactly once. Dry mode only reports the
+choice. Repeated failures pause the content and raise the halt.
 """
 
-import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,29 +14,36 @@ from autonomedia import scheduler
 from autonomedia.browser.session import write_session
 from autonomedia.core.config import settings
 from autonomedia.core.database import (
-    approve_idea,
+    approve_content,
     close_connection,
-    get_idea,
+    get_content,
     get_pool,
-    get_post_history,
-    get_ready_ideas,
     init_db,
+    runtime_flag,
+    save_content,
+    schedule_snapshot,
     store_idea,
 )
-from autonomedia.core.status import FAILED, POSTED, READY_TO_POST
+from autonomedia.core.status import (
+    ATTEMPTING,
+    FAILED,
+    NEEDS_REVIEW,
+    POSTED,
+    PUBLISHED,
+)
 from autonomedia.web.main import app
-
-
-class _StopCycle(Exception):
-    """Sentinel that breaks ``process_ready_ideas`` once a cycle is observed."""
 
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
     """Run every query against a throwaway database and profile root."""
     close_connection()
-    monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(tmp_path / "retry.db"))
+    monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(tmp_path / "scheduler.db"))
     monkeypatch.setenv("BROWSER_DATA_DIR", str(tmp_path / "profiles"))
+    monkeypatch.setenv("MASTODON_BROWSER_DATA_DIR", str(tmp_path / "mastodon"))
+    monkeypatch.setenv("PUBLISH_ENABLED", "true")
+    monkeypatch.setenv("SCHED_MIN_GAP_MINUTES", "0")
+    monkeypatch.setenv("SCHED_GLOBAL_GAP_MINUTES", "0")
     init_db()
     try:
         yield get_pool()
@@ -50,108 +57,365 @@ def client(db) -> TestClient:
     return TestClient(app)
 
 
-def _queued_idea(platforms: list[str]) -> str:
-    """Store an idea with every platform verified; return its id."""
-    idea_id = store_idea("topic", "Base content.", platforms)
-    for platform in platforms:
-        approve_idea(idea_id, platform)
-    return idea_id
+def _due_content(
+    platform: str = "mastodon",
+    *,
+    session: bool = True,
+    link_url: str | None = None,
+) -> tuple[str, str]:
+    """Store an approved content row on ``platform`` that is due now.
+
+    ``session=False`` leaves the profile directory absent, so dry runs have no
+    browser session to discover. ``link_url`` is recorded on the idea, which
+    is what the link-window gate compares across platforms.
+    """
+    idea_id = store_idea("topic", "Base content.", [platform])
+    conn = get_pool()
+    if link_url is not None:
+        conn.execute(
+            "UPDATE ideas SET link_url = ? WHERE id = ?", (link_url, idea_id)
+        )
+        conn.commit()
+    if session:
+        write_session(settings.profile_dir(platform), "@operator")
+    content_id = save_content(idea_id, platform, "Draft body.")["id"]
+    approve_content(content_id)
+    old = (datetime.now(UTC) - timedelta(days=2)).isoformat()
+    conn.execute(
+        "UPDATE contents SET approved_at = ? WHERE id = ?", (old, content_id)
+    )
+    conn.commit()
+    return idea_id, content_id
 
 
-def _queued_row(idea_id: str) -> dict:
-    """Return the schedulable row exactly as ``get_ready_ideas`` exposes it."""
-    rows = {idea["id"]: idea for idea in get_ready_ideas()}
-    return rows[idea_id]
-
-
-def _idea(idea_id: str, **overrides) -> dict:
-    """Build an idea dict shaped like a ``get_ready_ideas`` row."""
-    idea = {
-        "id": idea_id,
-        "platforms": json.dumps(["mastodon"]),
-        "verification_status": json.dumps({"mastodon": {"verified": True}}),
-        "base_content": "Base content.",
-        "link_url": None,
-    }
-    idea.update(overrides)
-    return idea
-
-
-async def _no_sleep(_seconds: float) -> None:
-    return None
-
-
-async def _run_cycle(monkeypatch, ideas: list[dict], process) -> list[str]:
-    """Drive exactly one scheduler cycle and return the processed ids."""
-
-    async def fake_get_ready_ideas():
-        return ideas
-
-    async def stop_loop(_seconds: float) -> None:
-        raise _StopCycle
-
-    monkeypatch.setattr(scheduler, "get_ready_ideas", fake_get_ready_ideas)
-    monkeypatch.setattr(scheduler, "process_idea", process)
-    monkeypatch.setattr(scheduler.asyncio, "sleep", stop_loop)
-    with pytest.raises(_StopCycle):
-        await scheduler.process_ready_ideas()
-    return ideas
-
-
-async def test_one_failing_idea_does_not_abort_the_cycle(monkeypatch):
-    """An exception from one idea is isolated; the next idea still runs."""
+def test_main_configures_logging_then_awaits_the_loop(monkeypatch):
     calls: list[str] = []
 
-    async def process(idea):
-        calls.append(idea["id"])
-        if idea["id"] == "idea-1":
-            raise RuntimeError("first idea blew up")
+    async def fake_loop() -> None:
+        calls.append("loop")
 
-    ideas = [_idea("idea-1"), _idea("idea-2")]
+    monkeypatch.setattr(scheduler, "run_scheduler", fake_loop)
+    monkeypatch.setattr(
+        scheduler, "configure_logging", lambda *a, **k: calls.append("logging")
+    )
 
-    await _run_cycle(monkeypatch, ideas, process)
+    scheduler.main()
 
-    assert calls == ["idea-1", "idea-2"]
+    assert calls == ["logging", "loop"]
 
 
-async def test_compose_failure_is_one_attempt_per_cycle(db, monkeypatch):
-    """A failing compose records exactly one attempt and is retried next cycle."""
-    idea_id = _queued_idea(["mastodon"])
-    write_session(settings.profile_dir("mastodon"), "@operator")
+def test_run_scheduler_is_an_async_loop():
+    assert scheduler.run_scheduler.__doc__ is not None
+    result = scheduler.run_scheduler()
+    result.close()  # never awaited: the loop only ends on cancellation
 
-    class CountingHandler:
-        calls = 0
 
-        def __init__(self, *_args, **_kwargs) -> None:
-            pass
+async def test_dry_tick_selects_without_publishing(db):
+    _idea_id, content_id = _due_content()
 
-        async def compose(self, content: str, options=None):
-            CountingHandler.calls += 1
-            raise RuntimeError("mastodon broke")
+    async def forbidden(*_args):
+        raise AssertionError("dry mode must not publish")
 
-    monkeypatch.setitem(scheduler.HANDLERS, "mastodon", CountingHandler)
-    monkeypatch.setattr(scheduler.asyncio, "sleep", _no_sleep)
+    selected = await scheduler.run_tick(
+        mode="dry", now=datetime.now(UTC), publisher=forbidden
+    )
 
-    await scheduler.process_idea(_queued_row(idea_id))
+    assert selected is not None
+    assert selected["content_id"] == content_id
 
-    assert CountingHandler.calls == 1
-    history = get_post_history(idea_id)
-    assert len(history) == 1
-    assert (history[0]["status"], history[0]["error_log"]) == (FAILED, "mastodon broke")
-    stored = get_idea(idea_id)
-    assert (stored["status"], stored["attempt_count"]) == (READY_TO_POST, 1)
-    assert idea_id in {idea["id"] for idea in get_ready_ideas()}
 
-    await scheduler.process_idea(_queued_row(idea_id))
+async def test_dry_tick_selects_without_any_browser_session(db):
+    """Dry runs work with no profile: they must not demand a live session."""
+    _idea_id, content_id = _due_content(session=False)
 
-    assert CountingHandler.calls == 2
-    assert len(get_post_history(idea_id)) == 2
-    assert get_idea(idea_id)["attempt_count"] == 2
+    async def forbidden(*_args):
+        raise AssertionError("dry mode must not publish")
+
+    selected = await scheduler.run_tick(
+        mode="dry", now=datetime.now(UTC), publisher=forbidden
+    )
+
+    assert selected is not None
+    assert selected["content_id"] == content_id
+
+
+async def test_dry_tick_skips_a_compose_only_platform(db, monkeypatch):
+    """Dry mode previews the live choice, so it must not select compose-only rows."""
+    _idea_id, _linkedin_content = _due_content("linkedin", session=False)
+    _idea_id, mastodon_content = _due_content(session=False)
+    monkeypatch.setenv("PUBLISH_PLATFORMS", "mastodon")
+
+    async def forbidden(*_args):
+        raise AssertionError("dry mode must not publish")
+
+    selected = await scheduler.run_tick(
+        mode="dry", now=datetime.now(UTC), publisher=forbidden
+    )
+
+    assert selected is not None
+    assert selected["content_id"] == mastodon_content
+
+
+def test_schedule_view_blocks_a_compose_only_platform(db, monkeypatch):
+    """The UI must show why an approved row on a compose-only platform waits."""
+    _idea_id, content_id = _due_content("linkedin", session=False)
+    monkeypatch.setenv("PUBLISH_PLATFORMS", "mastodon")
+
+    view = scheduler.schedule_view(datetime.now(UTC), check_session=False)
+    row = next(row for row in view["rows"] if row["content_id"] == content_id)
+
+    expected = "platform linkedin is compose-only (PUBLISH_PLATFORMS)"
+    assert row["blocked_reason"] == expected
+    assert scheduler.select_next(view) is None
+
+
+def test_schedule_view_blocks_everything_when_live_publishing_is_disabled(
+    db, monkeypatch
+):
+    """A live scheduler with PUBLISH_ENABLED=false cannot publish any row."""
+    _idea_id, content_id = _due_content(session=False)
+    monkeypatch.setenv("SCHEDULER_MODE", "live")
+    monkeypatch.setenv("PUBLISH_ENABLED", "false")
+
+    view = scheduler.schedule_view(datetime.now(UTC), check_session=False)
+    row = next(row for row in view["rows"] if row["content_id"] == content_id)
+
+    expected = "publishing is disabled (PUBLISH_ENABLED=false)"
+    assert row["blocked_reason"] == expected
+    assert scheduler.select_next(view) is None
+
+
+async def test_live_tick_publishes_the_due_content_once(db):
+    _idea_id, content_id = _due_content()
+    calls: list[tuple[str, str]] = []
+
+    async def publisher(cid: str, trigger: str) -> dict:
+        calls.append((cid, trigger))
+        return {"outcome": "published"}
+
+    selected = await scheduler.run_tick(
+        mode="live", now=datetime.now(UTC), publisher=publisher
+    )
+
+    assert selected is not None
+    assert selected["content_id"] == content_id
+    assert calls == [(content_id, "scheduler")]
+
+
+async def test_live_tick_does_nothing_when_publishing_is_disabled(
+    db, monkeypatch
+):
+    _idea_id, _content_id = _due_content()
+    monkeypatch.setenv("PUBLISH_ENABLED", "false")
+
+    async def forbidden(*_args):
+        raise AssertionError("disabled publishing must not call the publisher")
+
+    assert (
+        await scheduler.run_tick(
+            mode="live", now=datetime.now(UTC), publisher=forbidden
+        )
+        is None
+    )
+
+
+async def test_live_tick_skips_a_compose_only_platform(db, monkeypatch):
+    _idea_id, _content_id = _due_content()
+    monkeypatch.setenv("PUBLISH_PLATFORMS", "linkedin")
+
+    async def forbidden(*_args):
+        raise AssertionError("compose-only platforms must not publish")
+
+    assert (
+        await scheduler.run_tick(
+            mode="live", now=datetime.now(UTC), publisher=forbidden
+        )
+        is None
+    )
+
+
+async def test_three_failures_today_pause_the_content_and_halt(db):
+    _idea_id, content_id = _due_content()
+    conn = get_pool()
+    for _ in range(3):
+        conn.execute(
+            "INSERT INTO post_history "
+            "(idea_id, platform, status, content_id, last_posted_at) "
+            "SELECT idea_id, platform, ?, id, ? FROM contents WHERE id = ?",
+            (FAILED, datetime.now(UTC).isoformat(), content_id),
+        )
+    conn.commit()
+
+    async def failing(*_args) -> dict:
+        return {"outcome": FAILED}
+
+    await scheduler.run_tick(
+        mode="live", now=datetime.now(UTC), publisher=failing
+    )
+
+    content = get_content(content_id)
+    assert content is not None and content["paused_at"] is not None
+    assert runtime_flag("halt") == "content failed three times today"
+
+
+def test_daily_platform_cap_blocks_a_due_approved_content(db, monkeypatch):
+    """Three publishes in 24 h exhaust mastodon's cap for the rest of the day."""
+    idea_id, content_id = _due_content(session=False)
+    monkeypatch.setenv("SCHED_PLATFORM_CAPS", '{"mastodon": 3}')
+    now = datetime.now(UTC)
+    conn = get_pool()
+    for minutes in (1, 2, 3):
+        conn.execute(
+            "INSERT INTO post_history "
+            "(idea_id, platform, status, last_posted_at) "
+            "VALUES (?, 'mastodon', ?, ?)",
+            (
+                idea_id,
+                PUBLISHED,
+                (now - timedelta(minutes=minutes)).isoformat(),
+            ),
+        )
+    conn.commit()
+
+    view = scheduler.schedule_view(now, check_session=False)
+    row = next(row for row in view["rows"] if row["content_id"] == content_id)
+
+    assert row["blocked_reason"] == "daily cap reached (3/3)"
+    assert scheduler.select_next(view) is None
+
+
+def test_platform_minimum_gap_blocks_a_due_approved_content(db, monkeypatch):
+    """A publish 30 min ago keeps the same platform inside its 90 min gap."""
+    idea_id, content_id = _due_content(session=False)
+    monkeypatch.setenv("SCHED_MIN_GAP_MINUTES", "90")
+    now = datetime.now(UTC)
+    conn = get_pool()
+    conn.execute(
+        "INSERT INTO post_history "
+        "(idea_id, platform, status, last_posted_at) "
+        "VALUES (?, 'mastodon', ?, ?)",
+        (idea_id, PUBLISHED, (now - timedelta(minutes=30)).isoformat()),
+    )
+    conn.commit()
+
+    view = scheduler.schedule_view(now, check_session=False)
+    row = next(row for row in view["rows"] if row["content_id"] == content_id)
+
+    assert row["blocked_reason"] == "platform minimum gap"
+    assert scheduler.select_next(view) is None
+
+
+def test_global_minimum_gap_blocks_across_platforms(db, monkeypatch):
+    """A publish on another platform 5 min ago still holds the global gap."""
+    idea_id, content_id = _due_content(session=False)
+    monkeypatch.setenv("SCHED_GLOBAL_GAP_MINUTES", "15")
+    now = datetime.now(UTC)
+    conn = get_pool()
+    conn.execute(
+        "INSERT INTO post_history "
+        "(idea_id, platform, status, last_posted_at) "
+        "VALUES (?, 'linkedin', ?, ?)",
+        (idea_id, PUBLISHED, (now - timedelta(minutes=5)).isoformat()),
+    )
+    conn.commit()
+
+    view = scheduler.schedule_view(now, check_session=False)
+    row = next(row for row in view["rows"] if row["content_id"] == content_id)
+
+    assert row["blocked_reason"] == "global minimum gap"
+    assert scheduler.select_next(view) is None
+
+
+def test_link_used_within_the_window_blocks_the_other_content(db, monkeypatch):
+    """A fresh publish of a shared idea link blocks the other platform's draft."""
+    monkeypatch.setenv("SCHED_LINK_WINDOW_HOURS", "72")
+    monkeypatch.setenv("PUBLISH_PLATFORMS", "mastodon,linkedin")
+    shared = "https://example.test/shared"
+    source_idea, source_content = _due_content(
+        "mastodon", session=False, link_url=shared
+    )
+    _target_idea, target_content = _due_content(
+        "linkedin", session=False, link_url=shared
+    )
+    now = datetime.now(UTC)
+    conn = get_pool()
+    conn.execute(
+        "INSERT INTO post_history "
+        "(idea_id, platform, status, content_id, last_posted_at) "
+        "VALUES (?, 'mastodon', ?, ?, ?)",
+        (
+            source_idea,
+            PUBLISHED,
+            source_content,
+            (now - timedelta(hours=1)).isoformat(),
+        ),
+    )
+    conn.commit()
+
+    view = scheduler.schedule_view(now, check_session=False)
+    target = next(
+        row for row in view["rows"] if row["content_id"] == target_content
+    )
+
+    assert target["blocked_reason"] == "link used within the window"
+    assert scheduler.select_next(view) is None
+
+
+async def test_interrupted_attempt_halts_the_tick_without_publishing(db):
+    """An 11 min-old claim is stale: it halts and never reaches the publisher."""
+    idea_id, content_id = _due_content()
+    conn = get_pool()
+    conn.execute(
+        "INSERT INTO post_history "
+        "(idea_id, platform, status, content_id, created_at) "
+        "VALUES (?, 'mastodon', ?, ?, datetime('now', '-11 minutes'))",
+        (idea_id, ATTEMPTING, content_id),
+    )
+    conn.commit()
+
+    async def forbidden(*_args):
+        raise AssertionError("an interrupted attempt must not publish")
+
+    selected = await scheduler.run_tick(
+        mode="live", now=datetime.now(UTC), publisher=forbidden
+    )
+
+    assert selected is None
+    assert runtime_flag("halt") == "an interrupted publish attempt needs review"
+    status = db.execute(
+        "SELECT status FROM post_history WHERE content_id = ?", (content_id,)
+    ).fetchone()[0]
+    assert status == NEEDS_REVIEW
+
+
+async def test_run_scheduler_dry_loop_passes_no_health_to_the_tick(
+    db, monkeypatch
+):
+    """A dry loop must not synthesize a health map that blocks every platform."""
+    captured: dict = {}
+
+    class _LoopStopped(Exception):
+        pass
+
+    async def fake_tick(**kwargs):
+        captured.update(kwargs)
+
+    async def stop_sleep(_seconds):
+        raise _LoopStopped
+
+    monkeypatch.setattr(scheduler, "run_tick", fake_tick)
+    monkeypatch.setattr(scheduler.asyncio, "sleep", stop_sleep)
+
+    with pytest.raises(_LoopStopped):
+        await scheduler.run_scheduler(mode="dry")
+
+    assert captured["mode"] == "dry"
+    assert captured["health"] is None
 
 
 def test_posts_endpoint_returns_history_newest_first(client, db):
     """GET /api/ideas/{id}/posts still exposes recorded attempts, newest first."""
-    idea_id = _queued_idea(["mastodon"])
+    idea_id = store_idea("topic", "Base content.", ["mastodon"])
     db.execute(
         "INSERT INTO post_history (idea_id, platform, status, published_url) "
         "VALUES (?, 'mastodon', ?, 'https://example.test/ok')",
@@ -182,3 +446,100 @@ def test_posts_endpoint_returns_404_for_unknown_idea(client, db):
     assert response.status_code == 404
 
 
+# Plan §4.3 sample: the large platforms carry 28 approved contents each and the
+# default idea cooldown is 168 h, so base = 7 days and stretch = 28 / 10 = 2.8.
+SAMPLE_POOL_SIZE = 28
+
+
+def _sample_content(**overrides) -> dict:
+    content = {
+        "id": "content-1",
+        "cooldown_hours": 168.0,
+        "published_count": 0,
+        "last_published_at": None,
+        "pool_size": SAMPLE_POOL_SIZE,
+    }
+    content.update(overrides)
+    return content
+
+
+@pytest.mark.parametrize(
+    ("published_count", "expected_days"),
+    [
+        (0, 19.6),
+        (1, 19.6),
+        (2, 39.2),
+        (3, 78.4),
+        (4, 112.0),
+        (5, 112.0),
+        (9, 112.0),
+    ],
+    ids=[
+        "never-published",
+        "first-repeat",
+        "second-repeat",
+        "third-repeat",
+        "fourth-repeat",
+        "fifth-repeat",
+        "ninth-repeat",
+    ],
+)
+def test_repeat_interval_doubles_until_the_interval_cap(
+    monkeypatch, published_count, expected_days
+):
+    """The first repeat is one backoff step, then doubles and caps at 112 d."""
+    monkeypatch.setenv("SCHED_SOFT_POOL", "10")
+    monkeypatch.setenv("SCHED_MAX_INTERVAL_DAYS", "112")
+
+    interval = scheduler.repeat_interval_days(
+        _sample_content(published_count=published_count), SAMPLE_POOL_SIZE
+    )
+
+    assert interval == pytest.approx(expected_days)
+
+
+def test_never_published_content_is_due_and_first_repeat_waits_19_6_days(
+    monkeypatch,
+):
+    """A fresh content posts now; after one post the next is 19.6 d (± jitter) out."""
+    monkeypatch.setenv("SCHED_SOFT_POOL", "10")
+    monkeypatch.setenv("SCHED_MAX_INTERVAL_DAYS", "112")
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+
+    assert scheduler.next_due(_sample_content(), now) == now
+
+    early = _sample_content(
+        published_count=1,
+        last_published_at=(now - timedelta(days=19.5)).isoformat(),
+    )
+    late = _sample_content(
+        published_count=1,
+        last_published_at=(now - timedelta(days=19.7)).isoformat(),
+    )
+    assert scheduler.next_due(early, now) > now
+    assert scheduler.next_due(late, now) < now
+
+
+def test_schedule_snapshot_keeps_publishes_inside_a_window_wider_than_72h(
+    db, monkeypatch
+):
+    """A 96 h-old publish is visible only when the configured window exceeds 72 h."""
+    idea_id = store_idea("topic", "Base content.", ["mastodon"])
+    content_id = save_content(idea_id, "mastodon", "Draft body.")["id"]
+    approve_content(content_id)
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    db.execute(
+        "INSERT INTO post_history "
+        "(idea_id, platform, status, content_id, last_posted_at) "
+        "VALUES (?, 'mastodon', ?, ?, ?)",
+        (idea_id, PUBLISHED, content_id, (now - timedelta(hours=96)).isoformat()),
+    )
+    db.commit()
+
+    monkeypatch.setenv("SCHED_LINK_WINDOW_HOURS", "120")
+    wide = schedule_snapshot(now)
+    assert [row["content_id"] for row in wide["publishes"]] == [content_id]
+
+    monkeypatch.setenv("SCHED_LINK_WINDOW_HOURS", "72")
+    narrow = schedule_snapshot(now)
+    assert narrow["publishes"] == []

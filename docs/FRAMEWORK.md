@@ -2,7 +2,7 @@
 
 ## System Architecture Overview
 
-Autonomedia is a local-first, modular authoring runtime: it captures ideas, turns each into per-platform drafts with a local model (once, then stored), lets a solo creator review and edit them in a local rail, and publishes one approved draft on Mastodon only when the operator explicitly asks. The scheduler and platform handlers stay compose-only (M19, INV-1); the contract lives in [SPEC.md](./SPEC.md).
+Autonomedia is a local-first, modular authoring runtime: it captures ideas, turns each into per-platform drafts with a local model (once, then stored), lets a solo creator review and edit them in a local rail, and publishes one approved draft when the operator explicitly asks. Publishing is off by default and platform-by-platform; the scheduler never composes on its own. The contract lives in [SPEC.md](./SPEC.md).
 
 ### Core Architectural Principles
 1.  **Local-First Autonomous Runtime:** Operates on the user's machine for direct control and offline capability.
@@ -477,55 +477,66 @@ Main components:
 - structured logging (`src/autonomedia/core/logging.py`)
 - FastAPI app + vanilla dashboard (`src/autonomedia/web/`, `frontend/`)
 
-## Batch Execution
+## Scheduler Execution
 
-The scheduler iterates one idea at a time inside a single asyncio task; there is
-no batch identifier because a compose run writes no durable result. An
-interrupted run leaves the idea in `ready_to_post` and is safe to repeat.
+Each tick asks `select_next()` for at most one approved, unpaused content. The
+selection evaluates the repeat interval, per-platform daily caps, platform and
+global gaps, the 72-hour same-link window, and idea/content/platform pauses.
+`off` does nothing, `dry` logs the selection, and `live` publishes it when
+`PUBLISH_ENABLED=true` and the platform is in `PUBLISH_PLATFORMS`. A global halt
+stops the loop without clearing approvals.
+
+Composition is not part of the tick. It runs only from an explicit preview
+action (`POST /api/ideas/{id}/compose/{platform}` or `compose-one-shot`) and
+types the stored draft without submitting.
 
 ## Error Resolution
 
-There is no retry engine. `process_idea` isolates each platform in its own
-`try/except`:
-
-- `ProfileMissing` → warning, that platform is skipped.
-- Any other exception → `logger.exception`, that platform is skipped.
-- The loop always sleeps 60 s and starts a fresh pass; because compose leaves
-  the idea in `ready_to_post`, the next pass retries it naturally.
+There is no automatic retry after a publish click. A failed or ambiguous publish
+records `needs_review`, writes evidence, and sets the global halt; the operator
+inspects the screenshot and clears the halt before an explicit retry. A missing
+or expired session records `needs_auth`. Both outcomes leave the content
+approved and paused only by the halt, not by a hidden retry budget.
 
 ## High-Level Flow
 
 ```text
-Dashboard (operator writes an idea, per-platform text)
-→ Idea saved to SQLite (status: 'pending_rewrite')
-→ Operator approves it for one or more platforms (status: 'ready_to_post',
-  approved_at set)
-→ Scheduler loop (or `just run-manual`) selects it via get_ready_ideas()
-→ Handler opens the platform profile and calls compose()
-→ Base content is typed into the composer at human speed
-→ Screenshot captured, `post_history` success row written with content_id
-→ Nothing is submitted; the draft stays in the composer for the operator
-→ Idea keeps status 'ready_to_post'
-```
-
-The compose-only ceiling is intentional for the scheduler: the operator is the
-approval gate and the last mile. Publishing is a separate, explicit path.
-
-## Publish Flow (M19)
-
-```text
-Operator presses `publish <platform>` (or POST /api/ideas/{id}/publish)
-→ check_publish_ready: PUBLISH_ENABLED, idea exists, ready_to_post + approved_at,
-  fresh enough, platform is mastodon, stored draft exists, rate window clear
-→ claim_idea_for_publish: one UPDATE moves ready_to_post -> publishing
-→ start_publish_attempt: `attempting` row with the draft's content_id
-→ Handler opens the profile, types the stored draft verbatim
-→ click_publish: exactly one click on one publish control
-→ Wait for a status permalink, else scan the home timeline for the draft text
+Operator captures or imports an idea and generates one stored draft per
+platform
+→ Operator edits, approves or pauses each contents row
+→ Scheduler tick (or explicit operator publish) asks select_next() for one
+  approved content
+→ check_publish_ready validates enablement, approval, session, platform flag,
+  caps, gaps, link window and the rate minimum
+→ claim_content_for_publish wins one atomic claim and appends an `attempting`
+  row
+→ The publish path opens the platform profile and types the stored draft
+→ click_publish clicks exactly one control
+→ Wait for the platform's permalink; on Mastodon, fall back to the timeline
 → Screenshot + observed text
 → finish_publish_attempt: published (proof), needs_review (ambiguous),
   or needs_auth (profile/composer missing)
-→ No retry, no attempt_count increment, no second publish for the idea
+→ No automatic retry; the next due content is computed from history
+```
+
+Composition and publishing are separate. The operator is the approval gate; the
+scheduler only decides *when* an already approved row may run.
+
+## Publish Flow (M21-M23)
+
+```text
+Operator presses Publish now (or POST /api/contents/{content_id}/publish)
+→ check_publish_ready: PUBLISH_ENABLED, content exists, platform implemented and
+  enabled in PUBLISH_PLATFORMS, approved and unpaused, idea unpaused, non-empty
+  draft, green session, caps/gaps/link window (halt and repeat ignored)
+→ claim_content_for_publish: one atomic claim per content
+→ start_publish_attempt: `attempting` row with the draft's content_id
+→ Open the profile, type the stored draft verbatim
+→ click_publish: exactly one click; per-platform permalink recognition
+→ Screenshot + observed text
+→ finish_publish_attempt: published (proof), needs_review (ambiguous),
+  or needs_auth (profile/composer missing)
+→ No retry, no attempt_count increment, no second concurrent publish
 ```
 
 ---

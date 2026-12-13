@@ -1,19 +1,17 @@
-"""Publish one approved, previewed draft onto one platform.
+"""Publish one approved content row onto its platform.
 
 The transaction is deliberately boring:
 
-1. ``check_publish_ready`` validates every gate with no side effects.
-2. ``claim_idea_for_publish`` atomically moves the idea to ``publishing``, so a
-   second caller cannot launch a browser.
-3. an ``attempting`` row is appended *before* the browser launches (an
-   interrupted run is therefore visible instead of silent).
-4. Playwright types the stored draft, clicks Publish exactly once, and looks
-   for a permalink; a missing permalink triggers the timeline fallback.
-5. ``finish_publish_attempt`` records the evidence and parks the idea in
-   ``published``, ``needs_review`` or ``needs_auth``.
-
-Only Mastodon implements ``find_composer`` today; the other editors are compose
-only, and the guard test keeps this module to a single click call site.
+1. ``check_publish_ready`` validates the manual gates with no side effects:
+   approval, all three pause scopes, session, platform cap, platform/global
+   gap, link window and a short per-content rate limit. The repeat interval is
+   the scheduler's gate; a manual publish may run early.
+2. ``claim_content_for_publish`` appends the ``attempting`` row atomically.
+   The partial unique index allows exactly one in-flight attempt per content.
+3. Playwright types the stored body, clicks Publish exactly once, and looks for
+   a permalink; a missing permalink triggers the timeline fallback.
+4. ``finish_publish_attempt`` records evidence and the outcome. Repeats append
+   published rows; the idea and content stay approved.
 """
 
 import asyncio
@@ -31,13 +29,11 @@ from autonomedia.browser.provider import BrowserProvider
 from autonomedia.browser.session import connection_status, read_session
 from autonomedia.core.config import settings
 from autonomedia.core.database import (
-    claim_idea_for_publish,
+    claim_content_for_publish,
     finish_publish_attempt,
+    get_content,
     get_idea,
     get_post_history,
-    latest_content,
-    release_claim,
-    start_publish_attempt,
 )
 from autonomedia.core.platform import get_handler
 from autonomedia.core.status import (
@@ -45,15 +41,43 @@ from autonomedia.core.status import (
     NEEDS_AUTH,
     NEEDS_REVIEW,
     PUBLISHED,
-    READY_TO_POST,
 )
+from autonomedia.scheduler import schedule_view
 
 logger = logging.getLogger("publish")
 
-PUBLISHABLE_PLATFORMS = frozenset({"mastodon"})
+# Every registered handler has a composer and a publish path. The per-platform
+# ``PUBLISH_PLATFORMS`` allowlist still decides which may run; it defaults to
+# ``mastodon`` until the operator verifies a real post on another platform.
+PUBLISHABLE_PLATFORMS = frozenset(
+    {"mastodon", "linkedin", "x", "bluesky", "threads", "facebook_pages"}
+)
 PUBLISH_BUTTON = re.compile(r"^(Publish|Post|Toot)$", re.IGNORECASE)
-# Matches /@user/123, /@user@host/123 (Mastodon 4.6 UI) and /web/@user/123.
-PERMALINK = re.compile(r"/(?:web/)?@[^/]+/(\d+)(?:$|[?#])")
+# Each platform exposes its permalink in a different URL shape.
+PERMALINKS = {
+    # /@user/123, /@user@host/123 (Mastodon 4.6 UI) and /web/@user/123.
+    "mastodon": re.compile(r"/(?:web/)?@[^/]+/(\d+)(?:$|[?#])"),
+    # /user/status/123 (x.com and twitter.com).
+    "x": re.compile(r"/[^/]+/status/(\d+)(?:$|[?#])"),
+    # /profile/<handle>/post/<rkey>.
+    "bluesky": re.compile(r"/profile/[^/]+/post/[A-Za-z0-9]+(?:$|[?#])"),
+    # /@user/post/<shortcode>.
+    "threads": re.compile(r"/@[^/]+/post/[A-Za-z0-9_-]+(?:$|[?#])"),
+    # /feed/update/urn:li:share:<id> or /feed/update/urn:li:ugcPost:<id>.
+    "linkedin": re.compile(
+        r"/feed/update/urn:li:(?:share|ugcPost):\d+(?:$|[?#])"
+    ),
+    # /<page>/posts/<id> or /permalink.php?story_fbid=<id>.
+    "facebook_pages": re.compile(
+        r"/(?:posts/\d+|permalink\.php\?story_fbid=\d+)(?:$|[?#&])"
+    ),
+}
+
+
+def is_permalink(platform: str, url: str) -> bool:
+    """Return True when ``url`` is a published-post URL for ``platform``."""
+    pattern = PERMALINKS.get(platform)
+    return bool(pattern and pattern.search(url))
 CONFIRM_TIMEOUT_SECONDS = 20.0
 SCREENSHOT_DIR = Path("storage/screenshots")
 
@@ -94,37 +118,66 @@ def _age_seconds(stamp: Any) -> float | None:
     return (datetime.now(UTC) - moment).total_seconds()
 
 
+def _ignore_manual_blocks(block: str) -> bool:
+    """The global halt and the repeat interval are operator/scheduler calls."""
+    return block.startswith("halted:") or block == "repeat not due"
+
+
 def check_publish_ready(
-    idea_id: str, platform: str
+    content_id: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Validate every gate with no side effects; return the idea and draft."""
+    """Validate every manual gate with no side effects.
+
+    Returns the approved content and its idea. The scheduler's halt does not
+    stop an explicit operator publish; it only stops the loop.
+    """
     if not settings.publish_enabled:
         raise PublishDisabled("publishing is disabled (PUBLISH_ENABLED=false)")
-    idea = get_idea(idea_id)
-    if idea is None:
-        raise PublishNotFound(f"idea {idea_id} not found")
+    content = get_content(content_id)
+    if content is None:
+        raise PublishNotFound(f"content {content_id} not found")
+    platform = content["platform"]
     if platform not in PUBLISHABLE_PLATFORMS:
         raise PublishConflict(f"publishing is not implemented for {platform}")
-    if platform not in (idea.get("platforms") or []):
-        raise PublishConflict(f"{platform} is not targeted by this idea")
-    if not idea.get("approved_at"):
-        raise PublishConflict("idea is not approved; approve it on the rail first")
-    if idea.get("status") != READY_TO_POST:
+    if platform not in settings.publishable_platforms:
         raise PublishConflict(
-            f"idea status is {idea.get('status')!r}; only {READY_TO_POST} can publish"
+            f"{platform} is disabled in PUBLISH_PLATFORMS; "
+            "verify one real post before enabling it"
         )
+    idea = get_idea(content["idea_id"])
+    if idea is None:
+        raise PublishNotFound(f"idea {content['idea_id']} not found")
+    if not content.get("approved_at"):
+        raise PublishConflict("content is not approved; approve it on the rail first")
+    if content.get("paused_at"):
+        raise PublishConflict("content is paused; resume it first")
+    if idea.get("paused_at"):
+        raise PublishConflict("idea is paused; resume it first")
+    if not (content.get("body") or "").strip():
+        raise PublishConflict("stored draft is empty")
+    if connection_status(settings.profile_dir(platform)) != GREEN:
+        raise PublishConflict("session is not connected; connect the platform first")
 
-    draft = latest_content(idea_id, platform)
-    if draft is None or not (draft.get("body") or "").strip():
-        raise PublishConflict("no stored draft; preview this platform first")
+    view = schedule_view()
+    row = next(
+        (item for item in view["rows"] if item["content_id"] == content_id), None
+    )
+    if row is not None:
+        blocks = [b for b in row["blocks"] if not _ignore_manual_blocks(b)]
+        if blocks:
+            reason = blocks[0]
+            if "cap" in reason or "gap" in reason:
+                raise PublishRateLimited(reason)
+            raise PublishConflict(reason)
 
     history = [
-        row for row in get_post_history(idea_id) if row["platform"] == platform
+        entry
+        for entry in get_post_history(content["idea_id"])
+        if entry.get("content_id") == content_id
     ]
-    if any(row["status"] == PUBLISHED for row in history):
-        raise PublishConflict("this draft is already published on this platform")
-    if history:
-        elapsed = _age_seconds(history[0]["created_at"])
+    published = [entry for entry in history if entry["status"] == PUBLISHED]
+    if published:
+        elapsed = _age_seconds(published[0].get("last_posted_at"))
         interval = settings.publish_min_interval_seconds
         if elapsed is not None and elapsed < interval:
             remaining = int(interval - elapsed) + 1
@@ -132,7 +185,7 @@ def check_publish_ready(
                 f"rate limited; retry in {remaining}s "
                 f"(PUBLISH_MIN_INTERVAL_SECONDS={interval:g})"
             )
-    return idea, draft
+    return content, idea
 
 
 def _screenshot_path(platform: str, kind: str) -> Path:
@@ -172,7 +225,7 @@ async def _click_publish(page: Page, composer: Any) -> None:
 
 
 async def _status_from_profile(
-    page: Page, base_url: str, handle: str, body: str
+    page: Page, base_url: str, handle: str, body: str, platform: str
 ) -> str | None:
     """Read the account timeline for a status whose text starts with the draft."""
     username = handle.split("@")[1] if handle.count("@") >= 2 else handle.lstrip("@")
@@ -194,7 +247,7 @@ async def _status_from_profile(
             anchors = article.locator("a[href]")
             for anchor_index in range(await anchors.count()):
                 href = await anchors.nth(anchor_index).get_attribute("href")
-                if href and PERMALINK.search(href):
+                if href and is_permalink(platform, href):
                     if href.startswith("http"):
                         return href
                     return f"{base_url.rstrip('/')}/{href.lstrip('/')}"
@@ -207,7 +260,7 @@ async def _confirm_publish(
     """Read the permalink (or the profile timeline) and capture evidence."""
     deadline = time.monotonic() + CONFIRM_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
-        if PERMALINK.search(page.url):
+        if is_permalink(platform, page.url):
             await page.wait_for_timeout(800)
             article = page.locator("article").first
             observed = (
@@ -230,9 +283,12 @@ async def _confirm_publish(
 
     session = read_session(profile_dir) or {}
     handle = session.get("handle")
-    if handle:
+    # Only Mastodon has a stable public account timeline we can scan without a
+    # second platform-specific URL scheme. The other platforms rely on the
+    # post-click permalink and park on ambiguity instead of guessing.
+    if handle and platform == "mastodon":
         url = await _status_from_profile(
-            page, settings.platform_url(platform), handle, body
+            page, settings.platform_url(platform), handle, body, platform
         )
         if url:
             observed = None
@@ -256,17 +312,16 @@ async def _confirm_publish(
     }
 
 
-async def _publish_mastodon(
-    handler: Any, profile_dir: str, idea_id: str, body: str
+async def _publish_one(
+    handler: Any, profile_dir: str, content_id: str, body: str, platform: str
 ) -> dict[str, Any]:
-    platform = "mastodon"
     if connection_status(profile_dir) != GREEN:
         return {
             "status": NEEDS_AUTH,
             "error": "profile session is not green; reconnect the platform",
         }
     async with BrowserProvider(
-        profile_dir, task_id=f"publish-{idea_id[:8]}", headless=True
+        profile_dir, task_id=f"publish-{content_id[:8]}", headless=True
     ) as context:
         page = context.pages[0] if context.pages else await context.new_page()
         await page.goto(settings.platform_url(platform))
@@ -294,47 +349,42 @@ async def _publish_mastodon(
         return await _confirm_publish(page, handler, body, profile_dir, platform)
 
 
-async def run_publish(
-    idea_id: str, platform: str, trigger: str = "manual"
-) -> dict[str, Any]:
-    """Run one publish attempt and return its structured outcome."""
+async def run_publish(content_id: str, trigger: str = "manual") -> dict[str, Any]:
+    """Run one publish attempt for one content row and return its outcome."""
     try:
-        _, draft = check_publish_ready(idea_id, platform)
+        content, _idea = check_publish_ready(content_id)
     except PublishError as exc:
-        logger.warning(f"Publish rejected for {idea_id}/{platform}: {exc}")
+        logger.warning(f"Publish rejected for {content_id}: {exc}")
         return {
             "outcome": "rejected",
-            "idea_id": idea_id,
-            "platform": platform,
+            "content_id": content_id,
             "error": str(exc),
         }
 
-    if not claim_idea_for_publish(idea_id):
-        logger.warning(f"Publish skipped for {idea_id}: claim lost")
+    platform = content["platform"]
+    attempt_id = claim_content_for_publish(content_id)
+    if attempt_id is None:
+        logger.warning(f"Publish skipped for {content_id}: claim lost")
         return {
             "outcome": "skipped",
-            "idea_id": idea_id,
+            "content_id": content_id,
             "platform": platform,
-            "error": "idea is not ready_to_post or another publish is in flight",
+            "error": "content is not approved, is paused, or is already in flight",
         }
 
     profile_dir = str(settings.profile_dir(platform))
-    try:
-        attempt_id = start_publish_attempt(idea_id, platform, draft["id"])
-    except Exception:
-        release_claim(idea_id)
-        raise
-
     logger.info(
-        f"Publishing idea {idea_id} on {platform} (attempt {attempt_id}, "
-        f"trigger={trigger}, content={draft['id']})"
+        f"Publishing content {content_id} on {platform} (attempt {attempt_id}, "
+        f"trigger={trigger})"
     )
     started = time.monotonic()
     try:
         handler = get_handler(
-            platform, profile_dir, task_id=f"publish-{idea_id[:8]}"
+            platform, profile_dir, task_id=f"publish-{content_id[:8]}"
         )
-        result = await _publish_mastodon(handler, profile_dir, idea_id, draft["body"])
+        result = await _publish_one(
+            handler, profile_dir, content_id, content["body"], platform
+        )
     except Exception as exc:  # noqa: BLE001 - recorded, not hidden
         logger.exception(f"Publish attempt {attempt_id} crashed")
         result = {
@@ -345,7 +395,7 @@ async def run_publish(
     duration = time.monotonic() - started
     finish_publish_attempt(
         attempt_id,
-        idea_id,
+        content_id,
         result["status"],
         url=result.get("url"),
         observed_text=result.get("observed_text"),
@@ -353,12 +403,12 @@ async def run_publish(
         error=result.get("error"),
     )
     logger.info(
-        f"Idea {idea_id} on {platform}: {result['status']} "
+        f"Content {content_id} on {platform}: {result['status']} "
         f"in {duration:.1f}s (evidence={result.get('evidence_path')})"
     )
     return {
         "outcome": result["status"],
-        "idea_id": idea_id,
+        "content_id": content_id,
         "platform": platform,
         "attempt_id": attempt_id,
         "duration_seconds": round(duration, 1),

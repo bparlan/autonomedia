@@ -7,6 +7,7 @@ from .publish import (
     PublishNotFound,
     PublishRateLimited,
     check_publish_ready,
+    is_permalink,
     run_publish,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "PublishNotFound",
     "PublishRateLimited",
     "check_publish_ready",
+    "is_permalink",
     "run_publish",
 ]

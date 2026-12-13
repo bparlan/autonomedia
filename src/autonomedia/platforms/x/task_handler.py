@@ -38,19 +38,13 @@ class XHandler(PlatformHandler):
     def truncate_tweet(self, content: str, article_link: str | None = None) -> str:
         """Truncate content to 280 characters with ellipsis, preserving the
         article link."""
-        if article_link:
-            # Calculate available space for content, excluding link and ellipsis
-            # Subtract 4 for ellipsis "..." and space " " before the link
-            available_space = self.CHARACTER_LIMIT - len(article_link) - 4
-        else:
-            # If no link, allow full 280 characters minus ellipsis
-            available_space = self.CHARACTER_LIMIT - 3  # 3 for "..."
+        suffix = f"\n\n{article_link}" if article_link else ""
+        available_space = self.CHARACTER_LIMIT - len(suffix) - 3
 
-        if len(content) > available_space:
+        if len(content) + len(suffix) > self.CHARACTER_LIMIT:
             truncated_content = content[:available_space]
-            return truncated_content.rstrip() + "..."
-        else:
-            return content
+            return truncated_content.rstrip() + "..." + suffix
+        return content + suffix
 
     def extract_hashtags(self, content: str) -> list[str]:
         """Extract hashtags from content.
@@ -118,15 +112,9 @@ class XHandler(PlatformHandler):
             # The character limit will be checked after all components are added.
             processed_content += " " + " ".join(tags)
 
-        # 3. Append article link if provided.
-        # preserve_article_link adds necessary newlines and handles trailing content.
-        if link:
-            processed_content = self.preserve_article_link(processed_content, link)
-
-        # 4. Truncate the entire combined string to fit the character limit.
-        # truncate_tweet handles adding ellipsis and ensuring the final string is
-        # within the limit.
-        return self.truncate_tweet(processed_content)
+        # 3. Truncate the body while reserving room for the link. The link is
+        # a suffix outside the truncated body, so it is never cut in half.
+        return self.truncate_tweet(processed_content, link)
 
     async def get_rate_limit_status(self) -> dict:
         """Get rate limit status for X (Twitter).

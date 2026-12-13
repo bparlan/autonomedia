@@ -18,11 +18,10 @@ import pytest
 
 from autonomedia.browser.session import write_session
 from autonomedia.core.database import (
-    approve_idea,
+    approve_content,
     close_connection,
     get_idea,
     get_post_history,
-    get_ready_ideas,
     init_db,
     latest_content,
     save_content,
@@ -145,35 +144,35 @@ def spike(tmp_path, monkeypatch):
         thread.join(timeout=5)
 
 
-def seed_publishable_idea(draft: str) -> str:
+def seed_publishable_idea(draft: str) -> tuple[str, str]:
     idea_id = store_idea("Publish spike", "Base content.", ["mastodon"])
-    approve_idea(idea_id, "mastodon")
-    save_content(idea_id, "mastodon", draft)
-    return idea_id
+    content_id = save_content(idea_id, "mastodon", draft)["id"]
+    approve_content(content_id)
+    return idea_id, content_id
 
 
 def seed_green_session(profile: Path) -> None:
     write_session(profile, "@operator@localhost")
 
 
-async def test_permalink_confirms_publish_and_closes_the_idea(
+async def test_permalink_confirms_publish_for_the_content(
     spike: SpikeServer, tmp_path: Path
 ) -> None:
-    idea_id = seed_publishable_idea(DRAFT)
+    idea_id, content_id = seed_publishable_idea(DRAFT)
     spike.draft = DRAFT
     seed_green_session(tmp_path / "profile")
 
-    result = await publish_mod.run_publish(idea_id, "mastodon")
+    result = await publish_mod.run_publish(content_id, "mastodon")
 
     assert result["outcome"] == PUBLISHED
     assert result["url"].endswith("/@operator/42")
     history = get_post_history(idea_id)
     assert len(history) == 1
     assert history[0]["status"] == PUBLISHED
+    assert history[0]["content_id"] == content_id
     assert history[0]["published_url"] == result["url"]
-    idea = get_idea(idea_id)
-    assert idea["status"] == PUBLISHED
-    assert get_ready_ideas() == []
+    # Publishing one content row no longer closes the idea itself.
+    assert get_idea(idea_id)["status"] == "pending_rewrite"
     evidence = Path(result["evidence_path"])
     assert evidence.is_file()  # noqa: ASYNC240
     assert evidence.stat().st_size > 0  # noqa: ASYNC240
@@ -185,12 +184,12 @@ async def test_permalink_confirms_publish_and_closes_the_idea(
 async def test_timeline_fallback_finds_the_status_when_redirect_is_useless(
     spike: SpikeServer, tmp_path: Path
 ) -> None:
-    idea_id = seed_publishable_idea(DRAFT)
+    idea_id, content_id = seed_publishable_idea(DRAFT)
     spike.draft = DRAFT
     spike.redirect_to = "/home"
     seed_green_session(tmp_path / "profile")
 
-    result = await publish_mod.run_publish(idea_id, "mastodon")
+    result = await publish_mod.run_publish(content_id, "mastodon")
 
     assert result["outcome"] == PUBLISHED
     assert result["url"].endswith("/@operator/43")
@@ -198,8 +197,9 @@ async def test_timeline_fallback_finds_the_status_when_redirect_is_useless(
     history = get_post_history(idea_id)
     assert len(history) == 1
     assert history[0]["status"] == PUBLISHED
+    assert history[0]["content_id"] == content_id
     assert history[0]["published_url"] == result["url"]
-    assert get_idea(idea_id)["status"] == PUBLISHED
+    assert get_idea(idea_id)["status"] == "pending_rewrite"
     assert spike.submit_count == 1
     assert spike.compose_views == 1
     assert spike.submitted_texts == [DRAFT]
@@ -208,7 +208,7 @@ async def test_timeline_fallback_finds_the_status_when_redirect_is_useless(
 async def test_unprovable_publish_parks_the_idea_for_review(
     spike: SpikeServer, tmp_path: Path, monkeypatch
 ) -> None:
-    idea_id = seed_publishable_idea(DRAFT)
+    idea_id, content_id = seed_publishable_idea(DRAFT)
     draft_before = latest_content(idea_id, "mastodon")
     spike.draft = DRAFT
     spike.redirect_to = "/home"
@@ -220,14 +220,15 @@ async def test_unprovable_publish_parks_the_idea_for_review(
     monkeypatch.setattr(publish_mod, "_status_from_profile", no_status)
     monkeypatch.setattr(publish_mod, "CONFIRM_TIMEOUT_SECONDS", 0.2)
 
-    result = await publish_mod.run_publish(idea_id, "mastodon")
+    result = await publish_mod.run_publish(content_id, "mastodon")
 
     assert result["outcome"] == NEEDS_REVIEW
     assert "neither a status permalink" in result["error"]
-    assert get_idea(idea_id)["status"] == NEEDS_REVIEW
+    assert get_idea(idea_id)["status"] == "pending_rewrite"
     history = get_post_history(idea_id)
     assert len(history) == 1
     assert history[0]["status"] == NEEDS_REVIEW
+    assert history[0]["content_id"] == content_id
     assert history[0]["published_url"] is None
     assert [row for row in history if row["status"] == PUBLISHED] == []
     # The click happened, so the attempt is recorded even without confirmation.

@@ -110,6 +110,7 @@ def test_upsert_updates_one_row_per_platform(client, tmp_path):
         "profile_path": str(second),
         "status": EXPIRED,
         "last_check": "t2",
+        "paused_at": None,
     }
 
 
@@ -250,6 +251,7 @@ def test_delete_without_confirm_leaves_the_profile_alone(client, tmp_path, query
         "profile_path": str(profile),
         "status": GREEN,
         "last_check": session["verified_at"],
+        "paused_at": None,
     }
 
 
@@ -277,4 +279,5 @@ def test_delete_wipes_the_recorded_profile_not_the_default(
         "profile_path": str(profile),
         "status": UNINITIALIZED,
         "last_check": None,
+        "paused_at": None,
     }

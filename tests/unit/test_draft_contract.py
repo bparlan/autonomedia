@@ -20,12 +20,13 @@ import pytest
 
 from autonomedia.browser.provider import BrowserProvider
 from autonomedia.browser.session import SESSION_FILENAME, fingerprint
-from autonomedia.content.render import render_draft
+from autonomedia.content.render import draft_limit, render_draft
 from autonomedia.core import database
 
 PLATFORMS = ("mastodon", "linkedin", "x")
 LINK = "https://example.com/draft"
-LONG_CONTENT = "Lead line for the draft\n" + "Detailed body sentence. " * 40
+LONG_CONTENT = "Lead line for the draft\n" + "Detailed body sentence. " * 8
+OVERSIZE_CONTENT = "Lead line for the draft\n" + "Detailed body sentence. " * 40
 
 
 @pytest.fixture
@@ -79,22 +80,54 @@ def test_render_is_stable_with_and_without_the_tag_and_link_envelope(platform):
     assert "Alpha" in enveloped[0]
 
 
-@pytest.mark.parametrize("platform", ("mastodon", "x"))
+@pytest.mark.parametrize("platform", PLATFORMS)
 def test_render_keeps_the_article_link(platform):
-    """Only mastodon/x append the link; ``LinkedInHandler.format_post`` ignores it."""
     body = render_draft(platform, "Short draft line.", link=LINK)
 
     assert LINK in body
 
 
-def test_x_truncates_where_mastodon_keeps_the_body():
-    tweet = render_draft("x", LONG_CONTENT)
-    toot = render_draft("mastodon", LONG_CONTENT)
+def test_x_truncates_and_mastodon_rejects_an_oversize_body():
+    tweet = render_draft("x", OVERSIZE_CONTENT)
 
     assert len(tweet) <= 280
     assert tweet.endswith("...")
-    assert len(toot) > 280
-    assert tweet != toot
+    with pytest.raises(ValueError, match="mastodon draft"):
+        render_draft("mastodon", OVERSIZE_CONTENT)
+
+
+def test_disclosure_is_first_tag_and_duplicates_are_not_appended():
+    body = render_draft(
+        "mastodon",
+        "A launch note with #launch already in the body. " * 3,
+        hashtags=["#Launch", "Alpha", "#ad"],
+        disclose=True,
+    )
+
+    assert body.count("#launch") == 3
+    assert body.count("#ad") == 1
+    assert body.count("#Alpha") == 1
+
+
+@pytest.mark.parametrize(
+    "platform",
+    ("mastodon", "linkedin", "x", "bluesky", "threads", "facebook_pages"),
+)
+def test_every_platform_renders_a_fitting_post(platform):
+    body = render_draft(
+        platform,
+        "A short launch note.",
+        hashtags=["Launch"],
+        mentions=["@operator"],
+        link=LINK,
+        disclose=True,
+    )
+
+    assert body.strip()
+    assert len(body) <= draft_limit(platform)
+    assert "@operator" in body
+    assert LINK in body
+    assert "#ad" in body
 
 
 @pytest.mark.parametrize("platform", PLATFORMS)

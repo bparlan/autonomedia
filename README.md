@@ -2,35 +2,36 @@
 
 _Independent Open-Source Project · 2026 – present_
 
-An agent-assisted runtime that prepares platform-specific drafts, opens the
-platform composer in a persistent local browser profile, types the draft at
-human speed, and either stops or sends it when the operator explicitly asks.
-Publishing is off by default, targets one platform (Mastodon), and requires a
-verified session plus an approved stored draft.
+An agent-assisted runtime that prepares platform-specific drafts, keeps them in
+a local library, and publishes an approved draft only when the operator asks.
+The scheduler selects one approved content at a time under local pacing rules;
+publishing stays off unless `PUBLISH_ENABLED=true`.
 
 ---
 
 ### Proven Capabilities
 
-- Composes drafts in persistent local Chromium profiles (`mastodon`, `linkedin`,
-  `x`) using accessibility-first selectors and human-paced typing.
-- Writes each platform draft once through the local FreeLLMAPI gateway, then
-  stores it: the preview, the composer and the publish path all read the same
-  row. `AUTONOMEDIA_LLM=off` renders the idea verbatim instead.
-- Imports an exported idea CSV and generates every missing platform draft up
-  front (`autonomedia-ideas import` / `generate`); each stored draft is approved,
-  paused or resumed on its own before the scheduler sees it.
-- Keeps the operator in the loop: ideas are created, approved per platform, and
-  only then picked up by the scheduler. `Composer check` on the Contents page
-  types a stored draft into the live post box and shows the read-back beside the
-  draft plus a screenshot — a dry run that never clicks publish.
-- Publishes only on an explicit operator action: `Publish now` on an approved,
-  previewed draft, with `PUBLISH_ENABLED=true`, one platform at a time. Exactly
-  one control is clicked; the result is proven by a permalink or timeline entry
-  and stored with a screenshot. Anything ambiguous parks the idea as
-  `needs_review` and is never retried automatically.
-- Keeps the scheduler and every platform handler compose-only: nothing posts on
-  a timer.
+- Imports an exported idea CSV (`autonomedia-ideas import`) and generates every
+  missing platform draft up front (`autonomedia-ideas generate`). Rows keep their
+  exported identity, platform sets are derived, and reruns change nothing.
+- Stores one draft per (idea, platform, spec). The preview, the composer and the
+  publish path all read the same `contents` row; `AUTONOMEDIA_LLM=off` renders
+  the idea verbatim with the `template` provider.
+- Approves, pauses or resumes a draft on its own (`POST
+  /api/contents/{content_id}/approve|pause|resume`). Editing a draft appends a
+  new spec row and revokes every earlier approval for that idea/platform.
+- Schedules approved content, not ideas: per-content backoff, daily platform
+  caps, platform and global gaps, and a 72-hour link window. `schedule_view()`
+  explains every blocked row; one tick selects at most one due row.
+- Publishes only on an explicit operator action or a live scheduler tick with
+  `PUBLISH_ENABLED=true`. Exactly one control is clicked; the result is proven
+  by a permalink or timeline entry and stored with a screenshot. Anything
+  ambiguous parks the content, sets a halt flag, and is never retried
+  automatically.
+- Keeps the operator in the loop: the rail shows the queue, blocking reasons,
+  the halt banner, and per-platform connections. `Composer check` types a stored
+  draft into the live post box and shows the read-back beside the draft plus a
+  screenshot — a dry run that never clicks publish.
 - Runs entirely on a local SQLite file, with no queue service, broker, or SaaS
   dependency.
 - Uses **AEF/SDD** (Agent Execution Framework / Spec-Driven Development) as the
@@ -55,107 +56,111 @@ FastAPI server that serves one operator dashboard plus a small JSON API.
 ```text
 +----------------------------+        +-----------------------------+
 |  Dashboard (FastAPI + JS)  | ---->  |  SQLite store (façade)      |
-|  left rail: version, roster|        |  ideas, contents,           |
-|  health, contents matrix   |        |  connections, post_history  |
+|  rail: version, roster,    |        |  ideas, contents,           |
+|  halt banner, queue        |        |  connections, post_history  |
 +----------------------------+        +--------------+--------------+
                                                      |
                                       +--------------v--------------+
                                       |  Scheduler (asyncio loop)   |
-                                      |  verified + green only      |
+                                      |  approved + paced + green   |
+                                      |  one selected content/tick  |
+                                      +--------------+--------------+
+                                                     |
+                                      +--------------v--------------+
+                                      |  publish/ (operator or      |
+                                      |  live scheduler tick)       |
+                                      |  one click, then verify     |
                                       +--------------+--------------+
                                                      |
                                       +--------------v--------------+
                                       |  Platform handlers          |
                                       |  Playwright, per-platform   |
                                       |  persistent browser profile |
-                                      |  compose() only             |
-                                      +--------------+--------------+
-                                                     |
-                                      +--------------v--------------+
-                                      |  Platform composer          |
-                                      |  draft typed by scheduler   |
-                                      |  or by Publish now          |
-                                      +--------------+--------------+
-                                                     |
-                                      +--------------v--------------+
-                                      |  publish/ (operator only)   |
-                                      |  one click, then verify     |
+                                      |  compose + publish variants |
                                       +-----------------------------+
 ```
 
-### Idea Lifecycle
+### Idea and Content Lifecycle
 
-Statuses come from `src/autonomedia/core/status.py` and are the only allowed
-literals:
+Drafts are the schedulable unit. An idea can hold six drafts, each with its own
+approval, pause and repeat history.
 
-1. **`pending_rewrite`** — the default for a newly created idea.
-2. **`ready_to_post`** — set as soon as at least one platform is verified by an
-   operator (`POST /api/ideas/{id}/approve` or `just approve`); clearing every
-   verification returns the idea to `pending_rewrite`. Approval also sets
-   `approved_at`, the publish gate. Editing an already-stored draft returns the
-   idea to `pending_rewrite` and clears `approved_at`: the operator approved
-   different text.
-3. **`publishing`** — an atomic claim held only while one publish attempt runs.
-   A second request cannot claim the same idea.
-4. **`published`** — the click was observed on the platform and a permalink or
-   timeline entry proved it. The attempt stores the URL, observed text and a
-   screenshot.
-5. **`needs_review`** — the click happened but the result could not be proven,
-   or the composer read-back did not match. Never retried automatically.
-6. **`needs_auth`** — the profile is not green, or the composer was missing.
-   Run `just connect mastodon`.
-7. **`failed`** — reserved for terminal compose-store errors. Compose attempts
-   alone set it through `record_post`; publishing never touches that counter.
+1. **Idea captured** — `pending_rewrite` by default; `platforms` lists the
+   target set. Import creates ideas in the same shape.
+2. **Draft generated** — one `contents` row per idea/platform. Generation is
+   idempotent: an existing row is never replaced. The renderer enforces each
+   platform's limits and appends disclosure, link, hashtags and mentions.
+3. **Draft approved** — `POST /api/contents/{content_id}/approve`. Exactly one
+   spec is approved per idea/platform. Editing appends a new spec and clears the
+   earlier approval; the operator always approves the text that will be typed.
+4. **Scheduled** — the scheduler builds a view from approved contents. A row is
+   eligible only when its session is green, its repeat interval has elapsed, no
+   platform cap or gap is hit, the same link is outside the 72-hour window, and
+   no idea/content/platform pause applies. Selection is most-overdue first.
+5. **Attempting** — a live tick or an explicit publish claims the content row
+   atomically and writes an `attempting` history row before launching a browser.
+6. **Published** — the click was observed and a permalink or timeline entry
+   proved it. The attempt stores the URL, observed text and a screenshot.
+7. **Needs review / auth** — the click happened but the result could not be
+   proven, or the profile was not green. The run sets a global halt; nothing is
+   retried automatically. Clear the cause, then `just clear-halt`.
+
+Idea statuses remain in `src/autonomedia/core/status.py` for compatibility, but
+publish no longer writes `publishing`/`published` on the idea. The rail derives
+approval, next-due and last-URL state from `contents` and `post_history`.
 
 ### Core Layers
 
 - **Store (`src/autonomedia/core/database.py`)** — synchronous SQLite façade:
-  `store_idea`, `get_idea(s)`, `approve_idea`, `save_content` / `latest_content`,
-  `upsert_connection` / `list_connections`, `record_post`, `get_post_history`,
-  plus the publish helpers `claim_idea_for_publish`, `start_publish_attempt`,
-  `finish_publish_attempt`, `release_claim`. `AUTONOMEDIA_DB_PATH` selects the
-  file. Drafts live in `contents` (one row per idea, platform and spec id);
-  connection state in `connections` plus each profile's `session.json`.
-- **Scheduler (`src/autonomedia/scheduler.py`)** — `process_ready_ideas` loops
-  every 60 seconds and calls `process_idea`: for each verified platform with a
-  green connection it resolves the newest draft (rewriting and storing one on
-  first use), calls `handler.compose()`, then records the attempt in
-  `post_history`. It never changes idea status and never submits.
-- **Publish path (`src/autonomedia/publish/`)** — one operator-triggered run:
-  `check_publish_ready` gates, `claim_idea_for_publish` takes the idea atomically,
-  `start_publish_attempt` writes the attempt, the platform handler types the
-  stored draft, `click_publish()` clicks exactly one control, then the run reads
-  a permalink or the timeline entry, screenshots, and closes the attempt as
-  `published`, `needs_review` or `needs_auth`. There is no retry loop.
+  `store_idea`, `get_idea(s)`, `save_content` / `latest_content`,
+  `approve_content` / `pause_content` / `resume_content`, `schedule_snapshot`,
+  `claim_content_for_publish`, `finish_publish_attempt`,
+  `upsert_connection` / `list_connections`, `get_post_history`.
+  `AUTONOMEDIA_DB_PATH` selects the file. Drafts live in `contents` (one row per
+  idea, platform and spec id); connection state in `connections` plus each
+  profile's `session.json`.
+- **Draft generation (`src/autonomedia/content/`)** — `generate.py` fills missing
+  rows; `render.py` is the only formatter; `drafts.py` resolves stored rows.
+  `ai/freellmapi` writes model drafts once, and the template provider is the
+  deterministic fallback.
+- **Scheduler (`src/autonomedia/scheduler.py`)** — builds `schedule_view()`,
+  selects the most overdue eligible row, and runs one tick at a time.
+  `SCHEDULER_MODE=off|dry|live`; `dry` only logs the selection, `live` requires
+  `PUBLISH_ENABLED=true` and a publish-enabled platform. Repeat interval is
+  `cooldown_hours * stretch * 2^(cycles-1)`, capped at
+  `SCHED_MAX_INTERVAL_DAYS`. One tick never selects more than one row.
+- **Publish path (`src/autonomedia/publish/`)** — content-targeted:
+  `run_publish` calls `check_publish_ready`, reserves one row with
+  `claim_content_for_publish`, launches the handler, types the stored draft,
+  clicks exactly one control, reads a permalink or timeline entry, screenshots,
+  and closes with `finish_publish_attempt` as `published`, `needs_review` or
+  `needs_auth`. There is no retry loop.
+- **Compose check (`scheduler.compose_platform` / `POST
+  /api/ideas/{id}/compose/{platform}`)** — explicit typing only. It never
+  locates or clicks a submit control.
 - **Session plane (`src/autonomedia/browser/`)** — `connect` opens the platform
   in the operator's own profile and waits for the human; `revoke` wipes the
-  recorded profile. Six platforms are connectable (`mastodon`, `linkedin`, `x`,
-  `threads`, `bluesky`, `facebook_pages`); only the first three also have a
-  handler, so only they can be composed into. Mastodon proves the login on the
-  server's authenticated entry point, Bluesky by the signed-in shell it renders,
-  and the rest by the cookie each site sets for a signed-in account. `connection_status()` derives `green` / `expired` /
+  profile. Six platforms are connectable and all six have handlers. `connection_status()` derives `green` / `expired` /
   `uninitialized` / `unknown` from `session.json` and the profile dir, with no
   browser launch and no request. A real liveness check is explicit:
   `just health` (or `GET /api/connections/health`) launches each connected
   profile headless, four at a time, and reads one authenticated-only endpoint
   with that profile's own cookies — `live`, `needs refresh` or `unknown`, with
-  no typing, no clicking and no state change. The dashboard's Platforms page
-  drives all three actions against the same functions.
+  no typing, no clicking and no state change.
 - **Platforms (`src/autonomedia/platforms/`)** — per-platform handlers behind
   `src/autonomedia/core/platform/`: `compose(content, options)` opens the
-  platform composer, types the draft (45–140 ms per key, 150–600 ms between
-  words), and returns `{"status": "composed"}`. `validate_auth()` is offline and
-  reports only local profile evidence.
+  platform composer, types the draft at human speed, and returns
+  `{"status": "composed"}`. `validate_auth()` is offline and reports only local
+  profile evidence.
 - **Manual CLI (`src/autonomedia/run_manual.py`)** — the `create` / `approve` /
-  `compose` subcommands used by the `just` recipes; it delegates to the same
-  `scheduler.compose_platform` for explicitly named platforms.
-- **Operator CLI (`src/autonomedia/cli/main.py`)** — `init-db`, `scheduler`,
-  `connect <platform>`, `revoke <platform>`, `health [platform ...]` (packaged
-  as `autonomedia-ideas`).
+  `compose` subcommands used by the `just` recipes.
+- **Operator CLI (`src/autonomedia/cli/main.py`)** — `init-db`, `run`,
+  `schedule`, `pause` / `resume`, `halt` / `clear-halt`, `publish`, `connect`,
+  `revoke`, `health`, `import`, `generate` (packaged as `autonomedia-ideas`).
+  `scheduler` remains as an alias for `run`.
 - **Web (`src/autonomedia/web/`)** — FastAPI app serving the dashboard at `/`
-  and JSON under `/api`: `health`, `ideas` (including `publish`), `preview`,
-  `compose` (dry-run typing plus its evidence screenshot), `connections` (list,
-  connect, refresh, remove), `contents`.
+  and JSON under `/api`: `health`, `ideas`, `contents`, `preview`, `compose`,
+  `connections`, `schedule`, `publish`.
 - **Logging (`src/autonomedia/core/logging.py`)** — stdlib logging configuration
   used by the runtime.
 
@@ -187,8 +192,18 @@ cp .env.example .env   # optional; every setting has a local default
 | Profile root | `runtime/browser_profiles` | `BROWSER_DATA_DIR` |
 | Platform profile | `<root>/<platform>` | `<PLATFORM>_BROWSER_DATA_DIR` |
 | Platform URL | platform default | `MASTODON_URL`, `LINKEDIN_URL`, `X_URL` |
+| Draft renderer | `on` (LLM) | `AUTONOMEDIA_LLM=off` for verbatim templates |
 | Publish kill switch | `false` (off) | `PUBLISH_ENABLED=true` |
+| Publish-enabled platforms | `mastodon` | `PUBLISH_PLATFORMS=mastodon,x` |
 | Minimum publish spacing | `30` seconds | `PUBLISH_MIN_INTERVAL_SECONDS` |
+| Scheduler mode | `off` | `SCHEDULER_MODE=dry` or `live` |
+| Scheduler tick | `60` seconds | `SCHED_TICK_SECONDS` |
+| Daily platform caps | x 3, linkedin 1, mastodon 4, bluesky 6, threads 3, facebook 2 | `SCHED_PLATFORM_CAPS='{"x": 2}'` |
+| Platform gap | `90` minutes | `SCHED_MIN_GAP_MINUTES` |
+| Global gap | `15` minutes | `SCHED_GLOBAL_GAP_MINUTES` |
+| Link reuse window | `72` hours | `SCHED_LINK_WINDOW_HOURS` |
+| Soft pool size | `10` | `SCHED_SOFT_POOL` |
+| Repeat cap | `112` days | `SCHED_MAX_INTERVAL_DAYS` |
 
 There are no tokens to configure. Login state lives in the persistent browser
 profile created by a connect — the dashboard's Platforms page or
@@ -203,15 +218,14 @@ All recipes live in `justfile`; every command runs through `uv`.
 
 ```bash
 just init-db                    # create the SQLite schema
-just create-idea "Topic" "Base content" "mastodon"
-just approve <idea-id> mastodon # verify one platform for this idea
 just connect mastodon           # headed browser, operator logs in; writes session.json
-just revoke mastodon            # delete the profile, back to uninitialized
 just health                     # read-only: are the connected sessions still accepted?
-uv run autonomedia-ideas import export.csv --batch 2026-12-13   # load the backlog
+uv run autonomedia-ideas import export.csv --batch example-2026-12-13
 uv run autonomedia-ideas generate                              # fill missing drafts
-just compose-one-shot <idea-id> mastodon # type the draft into the composer, once
-just run-scheduler              # poll every 60s and compose ready ideas
+uv run autonomedia-ideas schedule --json                       # queue + blocking reasons
+just compose-one-shot <idea-id> mastodon # type the draft into the composer, never click
+uv run autonomedia-ideas publish <content-id>                  # explicit, one click
+just run-scheduler              # loop; SCHEDULER_MODE=off by default
 just serve                      # http://localhost:8000
 ```
 
@@ -220,36 +234,48 @@ Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`
 
 ### Dashboard and API
 
-- `GET /` — the operator dashboard: a fixed 240 px rail (version, connection
-  roster, `db`/`runtime`/`tests`/`src` indicators) next to Ideas, Contents,
-  Platforms and Scheduler views.
+- `GET /` — the operator dashboard: a fixed rail (version, halt banner,
+  connection roster, `db`/`runtime`/`tests`/`src` indicators) next to Ideas,
+  Contents, Platforms and Scheduler views.
 - `POST /api/ideas` — create an idea; returns `201` with the idea id.
-- `GET /api/ideas?status=<status>` — filter the backlog.
-- `POST /api/ideas/{id}/approve` — approve a platform and set `approved_at`
-  (body: `{"platform": "...", "verified": true}`). Editing an already-stored
-  draft afterwards clears approval; approve again before publishing.
+- `GET /api/ideas?q=&status=&platform=&batch_id=&limit=&offset=` — filtered
+  backlog with draft coverage (`draft_platforms`, `draft_count`,
+  `latest_draft_at`) and the latest attempt per platform.
+- `POST /api/ideas/{id}/approve-drafts` — approve the latest draft on every
+  platform for one idea; rows edited after this are not approved.
+- `POST /api/ideas/{id}/pause|resume` — pause or resume every draft of an idea.
+- `POST /api/ideas/{id}/approve` — legacy per-platform verification; content
+  approval is separate.
 - `POST /api/ideas/{id}/preview` — dry-run draft preview; it does not compose.
-- `POST /api/ideas/{id}/publish` — publish one approved draft (body:
-  `{"platform": "mastodon"}`) -> `202 {"status": "publishing"}`. `409` when
-  publishing is disabled, the idea is unapproved, not ready, already claimed, or
-  has no draft; `404` for an unknown idea; `429` inside the minimum interval.
 - `GET /api/ideas/{id}/posts` — recorded compose and publish attempts.
+- `GET /api/contents?latest_only=&q=&platform=&status=&limit=&offset=` — the
+  draft matrix (search, platform, draft/approved/paused status).
+- `PUT /api/contents/{idea}/{platform}` — store an edit as a new spec row and
+  revoke earlier approvals for that pair.
+- `POST /api/contents/{content_id}/approve|pause|resume` — approve exactly this
+  draft, pause it, or clear the pause; `409` when pausing an unapproved row.
+- `POST /api/contents/{content_id}/publish` — validate the gates and enqueue one
+  publish attempt -> `202 {"status": "publishing"}`. `409` when publishing is
+  disabled or the content is not approved/ready; `429` inside the minimum
+  interval.
+- `POST /api/contents/{content_id}/retry` — explicit retry, body
+  `{"confirm": true}`; a stray click is inert.
+- `GET /api/schedule?probe=` — approved queue, next due instant, blocking
+  reasons, selected row, and halt flag. `probe=true` runs the live health check
+  first; the default is offline.
+- `GET /api/schedule/next` — the next eligible content without probing.
+- `POST /api/schedule/clear-halt` — clear the halt after inspecting the cause.
 - `GET /api/connections` — per-platform session status derived from `session.json`.
 - `GET /api/connections/health` — read-only liveness probe: launches each
   connected profile headless and reads an authenticated-only endpoint with its
   cookies; `live`, `needs refresh` or `unknown` per platform.
-- `GET /api/contents[?idea_id=]` — the draft matrix; `PUT /api/contents/{idea}/{platform}`
-  stores an edit as a new spec row and revokes earlier approvals for that pair.
-- `POST /api/contents/{content_id}/approve|pause|resume` — approve one stored
-  draft, pause it, or clear the pause; `409` when pausing an unapproved row.
 - `GET /api/health` — `{version, increment, db, runtime, tests, src}`; a failing
   section degrades to `unknown` and never returns 500.
 
 ### Tests
 
 ```bash
-uv run python -m pytest -q                      # unit + AI suites
-uv run python -m pytest tests/integration -q
+uv run python -m pytest tests/unit tests/integration -q
 uv run python -m pytest tests/e2e/use_cases -q  # needs Chromium
 just check                                      # ruff + mypy
 ```
@@ -258,36 +284,41 @@ just check                                      # ruff + mypy
 
 ## Design Decisions
 
-### Scheduler and Handlers Stay Compose-Only
+### Compose Check Never Submits
 
-The scheduler and every `PlatformHandler` only compose. Handlers do not
-implement `post()`; `PlatformHandler.ensure_profile()` refuses to launch a
-browser when the persistent profile directory is missing or empty. A timer can
-type a draft, never send it.
+The scheduler's compose path and every platform handler's `compose()` only open
+the composer and type. `PlatformHandler` has no submit method; the compose
+endpoint and `Composer check` cannot click a publish control. Only
+`src/autonomedia/publish/` contains submit selectors.
 
-### Publish Is Explicit and Bounded
+### Publish Is Explicit, Content-Scoped and Bounded
 
-Publishing exists as one separate module and one endpoint. `publish.py` is the
-only file in `src/autonomedia/` containing `.click(`, and it clicks exactly once
-per attempt. The contract:
+Publishing exists as one separate module and one endpoint. The contract:
 
 - **Off by default.** `PUBLISH_ENABLED=false` refuses with `409` and launches no
   browser.
-- **One platform.** Only `mastodon` is publishable in 0.12.0; LinkedIn and X
-  remain compose-only. Unknown platforms are refused before any browser starts.
-- **Approved draft only.** `approved_at` and `ready_to_post` are both required;
-  the typed body is the newest stored `contents` row, verbatim.
-- **Single flight.** An atomic `UPDATE ... WHERE status='ready_to_post' AND
-  approved_at IS NOT NULL` moves the idea to `publishing`; a second request
-  gets `409` instead of a second post.
+- **Explicit platform allowlist.** `PUBLISH_PLATFORMS` defaults to `mastodon`.
+  Other handlers can publish only after the operator adds them.
+- **Approved draft only.** One `contents` row must be approved and unpaused; the
+  typed body is that row, verbatim.
+- **Single flight.** The claim updates one content row and starts one attempt; a
+  second request gets `409` instead of a second post.
 - **Attempt before the click.** The `post_history` row is written before the
   browser launches, and the partial unique index rejects a second `published`
-  row for the same idea/platform.
+  row for the same idea/platform while one is in flight.
 - **Prove it or park it.** A permalink on the page, or a matching timeline
   entry, closes the attempt as `published`; anything ambiguous becomes
-  `needs_review` with a screenshot and is never retried automatically.
+  `needs_review` with a screenshot, sets the halt flag, and is never retried
+  automatically.
 - **No retry budget.** Publish never increments `attempt_count` or
   `MAX_ATTEMPTS`; the database lock covers the claim only.
+
+### Scheduler Selects, Operator Decides
+
+`SCHEDULER_MODE` defaults to `off`. In `dry` the tick logs what it would pick;
+in `live` it can publish only when `PUBLISH_ENABLED=true`. The scheduler chooses
+one approved content at a time using the same `schedule_view()` the rail shows,
+so the operator can answer "what is next, and why not now" without reading logs.
 
 ### Local-First Runtime
 
@@ -303,9 +334,9 @@ drives persistent Chromium profiles with accessibility-first selectors
 
 ### One Status Vocabulary
 
-`src/autonomedia/core/status.py` is the single source of truth. Neither modules
-nor SQL string literals may diverge from it; the store binds statuses as
-parameters.
+`src/autonomedia/core/status.py` is the single source of truth for idea
+statuses. Draft lifecycle lives on `contents` (`approved_at`, `paused_at`,
+`spec_id`) and is derived where needed.
 
 ### One Version Number
 
@@ -338,63 +369,69 @@ jobs.
 
 ## Examples
 
-### 1. Creating and Approving an Idea
+### 1. Import a Batch and Generate Drafts
 
 ```bash
-just create-idea "Boring automation" "Boring automation wins because it is inspectable." "mastodon,linkedin"
-just approve 6f2c1d9e-... mastodon
+uv run autonomedia-ideas import export.csv --batch example-2026-12-13
+uv run autonomedia-ideas generate
 ```
+
+Import keeps exported ids where present, derives target platforms, extracts
+links/hashtags/mentions, and skips rows without a body. Generate creates one
+`contents` row per idea/platform and does nothing on a rerun.
+
+### 2. Review and Approve
+
+Open the Contents view, filter by platform or status, edit a draft if needed,
+then approve it. Editing appends spec `N+1` and revokes the earlier approval, so
+only the text on screen can be published.
 
 Equivalent API call:
 
 ```bash
-curl -s -X POST http://localhost:8000/api/ideas \
-  -H 'content-type: application/json' \
-  -d '{"topic":"Boring automation","content":"Boring automation wins because it is inspectable.","platforms":["mastodon"]}'
+curl -s -X POST http://localhost:8000/api/contents/<content-id>/approve
 ```
 
-### 2. Composing the Draft
+### 3. Compose Check
 
 ```bash
-just compose-one-shot 6f2c1d9e-... mastodon
+just compose-one-shot <idea-id> mastodon
 ```
 
-A headed Chromium window opens with the operator's saved profile, the Mastodon
-composer receives the draft word by word, and the process exits. The window
-stays open for the operator to review and submit. A `composed` row is recorded in
-`post_history` with the draft id and screenshots; the idea status is unchanged.
+A headed Chromium window opens with the operator's saved profile, the composer
+receives the draft word by word, and the process exits without clicking submit.
+A `composed` row is recorded in `post_history` with a screenshot.
 
-### 3. Publishing One Approved Draft
+### 4. Publish One Approved Draft
 
 ```bash
 # .env: PUBLISH_ENABLED=true
-curl -s -X POST http://localhost:8000/api/ideas/6f2c1d9e-.../publish \
-  -H 'content-type: application/json' \
-  -d '{"platform":"mastodon"}'
-# -> 202 {"status":"publishing","idea_id":"...","platform":"mastodon"}
+uv run autonomedia-ideas publish <content-id>
+# or
+curl -s -X POST http://localhost:8000/api/contents/<content-id>/publish
+# -> 202 {"content_id":"...","status":"publishing","attempt":"scheduled"}
 ```
 
-Or press `publish mastodon` on the idea in the dashboard. The response is
-immediate; the run happens in the background. Poll `GET /api/ideas/{id}` or the
-attempt row via `GET /api/ideas/{id}/posts`:
+Or press `Publish now` on the approved row in Contents. The response is
+immediate; the run happens in the background. `GET /api/ideas/{id}/posts`
+shows the attempt:
 
 - `published` — permalink stored in `published_url`, observed text and
   screenshot in `post_history`.
 - `needs_review` — the click was made but the result could not be proven.
-  Inspect the screenshot, then decide manually.
+  Inspect the screenshot, fix the cause, clear the halt, then retry explicitly.
 - `needs_auth` — the profile is not green; run `just connect mastodon`.
 
-### 4. Repeated Composition Is Safe
+### 5. Run the Scheduler in Dry Mode
 
-Re-running the compose command on the same idea opens the composer again and
-types the draft again. Because nothing is submitted, repeating is harmless; the
-operator decides when the draft has been sent.
+```bash
+SCHEDULER_MODE=dry just run-scheduler
+curl -s http://localhost:8000/api/schedule | jq '.selected, .halted'
+```
 
-### 5. Repeated Publishing Is Refused
-
-Once an idea is `published`, it no longer satisfies the claim predicate, so a
-second publish request returns `409`. The partial unique index is the second
-line of defence if a bug ever bypasses the status gate.
+A dry tick logs the selected content and changes nothing. Set
+`SCHEDULER_MODE=live` and `PUBLISH_ENABLED=true` only when the queue has been
+reviewed.
 
 ---
 
@@ -407,11 +444,11 @@ line of defence if a bug ever bypasses the status gate.
 | `docs/SPEC.md` | the current functional contract |
 | `docs/WORKFLOW.md` | increments, gates, closure, archival policy |
 | `docs/PLAYBOOK.md` | operator procedures, verification, failure modes |
-| `docs/archive/M18-closure.md` | what M18 changed, with evidence per invariant |
-| `src/autonomedia/publish/` | the one operator-triggered publish path |
-| `plans/autonomedia-mvp-plan-v3.md` | M19/M20/M21 plan of record |
+| `docs/archive/M19-closure.md` | what M19 changed, with evidence per invariant |
+| `src/autonomedia/publish/` | the one publish path |
+| `plans/autonomedia-mvp-plan-v4.md` | M20–M23 plan of record |
 | `_archive/` | frozen history (pre-M18 code, docs, tests); never imported |
 
-Version `0.12.0`. Everything outside `_archive/` describes the shipped runtime;
+Version `0.15.0`. Everything outside `_archive/` describes the shipped runtime;
 `_archive/` describes the retired publishing system and must not be read as
 current behaviour.

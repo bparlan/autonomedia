@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +21,11 @@ from autonomedia.core.status import (
     ATTEMPTING,
     COMPOSED,
     FAILED,
+    NEEDS_AUTH,
     NEEDS_REVIEW,
     PENDING_REWRITE,
     POSTED,
     PUBLISHED,
-    PUBLISHING,
     READY_TO_POST,
     UNINITIALIZED,
 )
@@ -35,8 +35,10 @@ __all__ = [
     "close_connection",
     "approve_content",
     "approve_idea",
+    "approve_latest_contents_for_idea",
     "async_approve_content",
     "async_approve_idea",
+    "async_approve_latest_contents_for_idea",
     "async_get_content",
     "async_get_contents",
     "async_get_idea",
@@ -44,9 +46,19 @@ __all__ = [
     "async_get_post_history",
     "async_get_ready_ideas",
     "async_init_db",
+    "async_latest_contents_for_ideas",
     "async_list_connections",
-    "async_claim_idea_for_publish",
+    "async_claim_content_for_publish",
+    "async_clear_halt",
     "async_finish_publish_attempt",
+    "async_schedule_snapshot",
+    "async_mark_stale_attempts",
+    "async_pause_idea",
+    "async_pause_platform",
+    "async_resume_idea",
+    "async_resume_platform",
+    "async_runtime_flag",
+    "async_set_runtime_flag",
     "async_list_contents",
     "async_mark_posted",
     "async_pause_content",
@@ -56,7 +68,6 @@ __all__ = [
     "async_latest_compose_attempt",
     "async_record_compose",
     "async_release_claim",
-    "async_start_publish_attempt",
     "async_record_post",
     "async_save_content",
     "async_set_verification",
@@ -72,12 +83,21 @@ __all__ = [
     "latest_compose_attempt",
     "latest_posts_for_ideas",
     "record_compose",
-    "claim_idea_for_publish",
+    "claim_content_for_publish",
+    "clear_halt",
     "finish_publish_attempt",
     "get_pool",
     "list_connections",
     "list_contents",
     "latest_content",
+    "mark_stale_attempts",
+    "pause_idea",
+    "pause_platform",
+    "resume_idea",
+    "resume_platform",
+    "runtime_flag",
+    "schedule_snapshot",
+    "set_runtime_flag",
     "save_content",
     "upsert_connection",
     "get_ready_ideas",
@@ -85,7 +105,6 @@ __all__ = [
     "mark_posted",
     "record_post",
     "release_claim",
-    "start_publish_attempt",
     "set_verification",
     "store_idea",
     "update_idea_status",
@@ -99,7 +118,7 @@ COLUMNS_STR = (
     "id, topic, base_content, status, platforms, verification_status, "
     "created_at, cooldown_hours, type, source_idea, link_url, batch_id, "
     "hashtags, mentions, ai_rewrites, prepared_content, scheduled_at, "
-    "error_log, metadata, attempt_count, last_attempt_at, approved_at"
+    "error_log, metadata, attempt_count, last_attempt_at, approved_at, paused_at"
 )
 
 # Retry policy shared by the scheduler loop and manual one-shot posting.
@@ -151,6 +170,7 @@ CREATE TABLE IF NOT EXISTS ideas (
     metadata TEXT DEFAULT '{}',
     verification_status TEXT DEFAULT '{}',
     approved_at TIMESTAMP,
+    paused_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     cooldown_hours REAL DEFAULT 168
 );
@@ -161,7 +181,14 @@ CREATE TABLE IF NOT EXISTS connections (
     platform TEXT PRIMARY KEY,
     profile_path TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'uninitialized',
-    last_check TEXT
+    last_check TEXT,
+    paused_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS runtime_flags (
+    name TEXT PRIMARY KEY,
+    value TEXT,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS contents (
@@ -721,41 +748,54 @@ def mark_posted(idea_id: str, platform: str, url: str | None) -> None:
 
 
 # --- Publish transaction ----------------------------------------------------
-# Unlike ``record_post`` these never touch ``attempt_count``: a publish that is
-# ambiguous must not consume the compose retry budget or auto-retry.
-def claim_idea_for_publish(idea_id: str) -> bool:
-    """Atomically move an approved idea to ``publishing``.
+# The content row is the unit of approval and the claim. A unique partial index
+# on ``post_history(content_id) WHERE status='attempting'`` makes concurrent
+# claims on one content resolve to exactly one winner. Repeats append new
+# published rows later; only this in-flight row is unique.
+def claim_content_for_publish(content_id: str) -> int | None:
+    """Reserve one approved, running content row for a publish attempt.
 
-    Returns ``True`` only for the caller whose ``UPDATE`` matched one row; a
-    second concurrent caller gets ``False`` and must not launch a browser.
+    Returns the new ``attempting`` history id, or ``None`` when the content is
+    not approved, is paused at any scope, or another attempt already holds it.
     """
     with _db_lock:
         conn = get_pool()
-        cursor = conn.execute(
-            "UPDATE ideas SET status = ? "
-            "WHERE id = ? AND status = ? AND approved_at IS NOT NULL",
-            (PUBLISHING, idea_id, READY_TO_POST),
-        )
-        conn.commit()
-        return cursor.rowcount == 1
-
-
-def start_publish_attempt(idea_id: str, platform: str, content_id: str) -> int:
-    """Insert the ``attempting`` row before the browser launches."""
-    with _db_lock:
-        conn = get_pool()
-        cursor = conn.execute(
-            "INSERT INTO post_history (idea_id, platform, status, content_id) "
-            "VALUES (?, ?, ?, ?)",
-            (idea_id, platform, ATTEMPTING, content_id),
-        )
+        row = conn.execute(
+            """
+            SELECT c.id, c.approved_at, c.paused_at,
+                   i.paused_at AS idea_paused_at,
+                   conn.paused_at AS platform_paused_at
+            FROM contents c
+            JOIN ideas i ON i.id = c.idea_id
+            LEFT JOIN connections conn ON conn.platform = c.platform
+            WHERE c.id = ?
+            """,
+            (content_id,),
+        ).fetchone()
+        if (
+            row is None
+            or row["approved_at"] is None
+            or row["paused_at"] is not None
+            or row["idea_paused_at"] is not None
+            or row["platform_paused_at"] is not None
+        ):
+            return None
+        try:
+            cursor = conn.execute(
+                "INSERT INTO post_history (idea_id, platform, status, content_id) "
+                "SELECT idea_id, platform, ?, id FROM contents WHERE id = ?",
+                (ATTEMPTING, content_id),
+            )
+        except sqlite3.IntegrityError:
+            conn.rollback()
+            return None
         conn.commit()
         return int(cursor.lastrowid or 0)
 
 
 def finish_publish_attempt(
     attempt_id: int,
-    idea_id: str,
+    content_id: str,
     status: str,
     *,
     url: str | None = None,
@@ -763,11 +803,12 @@ def finish_publish_attempt(
     evidence_path: str | None = None,
     error: str | None = None,
 ) -> None:
-    """Close one attempt and park the idea in its outcome status.
+    """Close one history row without changing the idea or content state.
 
-    ``status`` is an idea status: ``published``, ``needs_review`` or
-    ``needs_auth``. Only ``published`` closes the idea; the others leave it
-    parked for the operator.
+    ``published`` records the permalink and the pacing timestamp. A missing
+    credential or an ambiguous outcome raises the global halt, because the next
+    automated click would guess. A transient ``failed`` row leaves the halt
+    alone and may be retried.
     """
     with _db_lock:
         conn = get_pool()
@@ -786,28 +827,129 @@ def finish_publish_attempt(
                 attempt_id,
             ),
         )
-        if status == PUBLISHED:
-            conn.execute(
-                "UPDATE ideas SET status = ?, attempt_count = 0 WHERE id = ?",
-                (PUBLISHED, idea_id),
-            )
-        else:
-            conn.execute(
-                "UPDATE ideas SET status = ? WHERE id = ? AND status = ?",
-                (status, idea_id, PUBLISHING),
-            )
+        if status in (NEEDS_AUTH, NEEDS_REVIEW):
+            _set_runtime_flag(conn, "halt", error or status)
         conn.commit()
 
 
-def release_claim(idea_id: str, status: str = NEEDS_REVIEW) -> None:
-    """Release a claim that never reached a closed attempt."""
+def mark_stale_attempts(stale_minutes: int = 10) -> int:
+    """Park in-flight attempts older than the crash window and halt.
+
+    A process that died between the claim and the final write leaves an
+    ``attempting`` row. It may have clicked Publish, so the queue must stop
+    rather than retry and risk a duplicate.
+    """
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute(
+            """
+            UPDATE post_history
+            SET status = ?, error_log = ?
+            WHERE status = ?
+              AND created_at <= datetime('now', ?)
+            """,
+            (
+                NEEDS_REVIEW,
+                "attempt was interrupted before its outcome was recorded",
+                ATTEMPTING,
+                f"-{max(1, stale_minutes)} minutes",
+            ),
+        )
+        if cursor.rowcount:
+            _set_runtime_flag(
+                conn, "halt", "an interrupted publish attempt needs review"
+            )
+        conn.commit()
+        return int(cursor.rowcount or 0)
+
+
+# --- Pause and halt controls ------------------------------------------------
+def pause_idea(idea_id: str) -> dict[str, Any] | None:
+    """Pause every content of an idea without deleting it."""
     with _db_lock:
         conn = get_pool()
         conn.execute(
-            "UPDATE ideas SET status = ? WHERE id = ? AND status = ?",
-            (status, idea_id, PUBLISHING),
+            "UPDATE ideas SET paused_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (idea_id,),
         )
         conn.commit()
+        return get_idea(idea_id)
+
+
+def resume_idea(idea_id: str) -> dict[str, Any] | None:
+    """Resume an idea paused at the idea scope."""
+    with _db_lock:
+        conn = get_pool()
+        conn.execute("UPDATE ideas SET paused_at = NULL WHERE id = ?", (idea_id,))
+        conn.commit()
+        return get_idea(idea_id)
+
+
+def pause_platform(platform: str) -> dict[str, Any] | None:
+    """Pause one platform on the rail; its contents stay approved."""
+    with _db_lock:
+        conn = get_pool()
+        conn.execute(
+            "UPDATE connections SET paused_at = CURRENT_TIMESTAMP "
+            "WHERE platform = ?",
+            (platform,),
+        )
+        conn.commit()
+        return get_connection(platform)
+
+
+def resume_platform(platform: str) -> dict[str, Any] | None:
+    """Resume a paused platform."""
+    with _db_lock:
+        conn = get_pool()
+        conn.execute(
+            "UPDATE connections SET paused_at = NULL WHERE platform = ?",
+            (platform,),
+        )
+        conn.commit()
+        return get_connection(platform)
+
+
+def runtime_flag(name: str) -> str | None:
+    """Return one persisted runtime flag value, or ``None``."""
+    with _db_lock:
+        row = get_pool().execute(
+            "SELECT value FROM runtime_flags WHERE name = ?", (name,)
+        ).fetchone()
+        return row["value"] if row else None
+
+
+def set_runtime_flag(name: str, value: str) -> None:
+    """Persist one runtime flag without a settings reload."""
+    with _db_lock:
+        conn = get_pool()
+        _set_runtime_flag(conn, name, value)
+        conn.commit()
+
+
+def clear_halt() -> None:
+    """Clear the global publish halt after the operator reviewed the cause."""
+    with _db_lock:
+        conn = get_pool()
+        conn.execute("DELETE FROM runtime_flags WHERE name = 'halt'")
+        conn.commit()
+
+
+def _set_runtime_flag(conn: sqlite3.Connection, name: str, value: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO runtime_flags (name, value, updated_at)
+        VALUES (?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(name) DO UPDATE SET
+            value = excluded.value, updated_at = excluded.updated_at
+        """,
+        (name, value),
+    )
+
+
+def release_claim(idea_id: str, status: str = NEEDS_REVIEW) -> None:
+    """Legacy no-op kept for callers that never inserted a history row."""
+    return None
 
 
 def get_post_history(idea_id: str) -> list[dict[str, Any]]:
@@ -838,7 +980,9 @@ def latest_posts_for_ideas(
     with _db_lock:
         rows = get_pool().execute(
             f"""
-            SELECT p.idea_id, p.platform, p.status, p.error_log, p.created_at
+            SELECT p.idea_id, p.platform, p.status, p.error_log, p.created_at,
+                   p.content_id, p.published_url, p.evidence_path,
+                   p.last_posted_at
             FROM post_history p
             JOIN (
                 SELECT MAX(id) AS id FROM post_history
@@ -854,6 +998,10 @@ def latest_posts_for_ideas(
             "status": row["status"],
             "error_log": row["error_log"],
             "created_at": row["created_at"],
+            "content_id": row["content_id"],
+            "published_url": row["published_url"],
+            "evidence_path": row["evidence_path"],
+            "last_posted_at": row["last_posted_at"],
         }
     return result
 
@@ -888,7 +1036,7 @@ def get_connection(platform: str) -> dict[str, Any] | None:
     """Return one platform's connection record, or ``None``."""
     with _db_lock:
         row = get_pool().execute(
-            "SELECT platform, profile_path, status, last_check "
+            "SELECT platform, profile_path, status, last_check, paused_at "
             "FROM connections WHERE platform = ?",
             (platform,),
         ).fetchone()
@@ -899,7 +1047,7 @@ def list_connections() -> list[dict[str, Any]]:
     """Return every connection record ordered by platform."""
     with _db_lock:
         rows = get_pool().execute(
-            "SELECT platform, profile_path, status, last_check "
+            "SELECT platform, profile_path, status, last_check, paused_at "
             "FROM connections ORDER BY platform"
         ).fetchall()
         return [dict(row) for row in rows]
@@ -1083,6 +1231,43 @@ def list_contents(
         ]
 
 
+def latest_contents_for_ideas(
+    idea_ids: list[str],
+) -> dict[str, list[dict[str, Any]]]:
+    """Return the newest draft per idea and platform for a batch of ideas."""
+    if not idea_ids:
+        return {}
+    placeholders = ",".join("?" for _ in idea_ids)
+    with _db_lock:
+        rows = get_pool().execute(
+            f"""
+            WITH ranked AS (
+                SELECT id, idea_id, platform, spec_id, provider, model, body,
+                       approved_at, paused_at, created_at,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY idea_id, platform
+                           ORDER BY CAST(SUBSTR(spec_id, 2) AS INTEGER) DESC
+                       ) AS rank
+                FROM contents
+                WHERE idea_id IN ({placeholders})
+            )
+            SELECT id, idea_id, platform, spec_id, provider, model, body,
+                   approved_at, paused_at, created_at,
+                   CASE WHEN paused_at IS NOT NULL THEN 'paused'
+                        WHEN approved_at IS NOT NULL THEN 'approved'
+                        ELSE 'draft' END AS draft_status
+            FROM ranked
+            WHERE rank = 1
+            ORDER BY idea_id, platform
+            """,
+            idea_ids,
+        ).fetchall()
+    result: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        result.setdefault(row["idea_id"], []).append(dict(row))
+    return result
+
+
 def latest_content(idea_id: str, platform: str) -> dict[str, Any] | None:
     """Return the newest draft for one idea and platform."""
     with _db_lock:
@@ -1143,6 +1328,52 @@ def approve_content(content_id: str) -> dict[str, Any] | None:
         return dict(row) if row else None
 
 
+def approve_latest_contents_for_idea(idea_id: str) -> dict[str, Any]:
+    """Approve the newest draft per platform for one idea.
+
+    Operator-edited rows are skipped: a bulk click must never approve text the
+    operator changed after generation. Those rows stay drafts until approved
+    one by one.
+    """
+    with _db_lock:
+        conn = get_pool()
+        rows = conn.execute(
+            """
+            WITH ranked AS (
+                SELECT id, platform, spec_id, provider, model, body, approved_at,
+                       paused_at, created_at,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY platform
+                           ORDER BY CAST(SUBSTR(spec_id, 2) AS INTEGER) DESC
+                       ) AS rank
+                FROM contents
+                WHERE idea_id = ?
+            )
+            SELECT id, platform, spec_id, provider, model, body, approved_at,
+                   paused_at, created_at
+            FROM ranked
+            WHERE rank = 1
+            ORDER BY platform
+            """,
+            (idea_id,),
+        ).fetchall()
+        approved: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            if item["provider"] == "operator":
+                skipped.append(item)
+                continue
+            conn.execute(
+                "UPDATE contents SET approved_at = CURRENT_TIMESTAMP, "
+                "paused_at = NULL WHERE id = ?",
+                (item["id"],),
+            )
+            approved.append(item)
+        conn.commit()
+    return {"approved": approved, "skipped": skipped}
+
+
 def pause_content(content_id: str) -> dict[str, Any] | None:
     """Pause an approved draft; ``ValueError`` when it is not approved."""
     with _db_lock:
@@ -1180,6 +1411,77 @@ def resume_content(content_id: str) -> dict[str, Any] | None:
         return get_content(content_id)
 
 
+def recent_failed_attempts(content_id: str, *, since: datetime) -> int:
+    """Count failed publish attempts for one content since an injected time."""
+    with _db_lock:
+        row = get_pool().execute(
+            """
+            SELECT COUNT(*) FROM post_history
+            WHERE content_id = ? AND status = ?
+              AND julianday(created_at) >= julianday(?)
+            """,
+            (content_id, FAILED, since.isoformat()),
+        ).fetchone()
+        return int(row[0]) if row else 0
+
+
+def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
+    """Return one consistent read of the pacing inputs.
+
+    Approved contents carry their two pause scopes and their all-time
+    published count; recent publishes (72h) carry the idea link for the link
+    window and the timestamps for the platform/global gaps. The clock is
+    injected so schedule decisions are testable.
+    """
+    current = now or datetime.now(UTC)
+    horizon_hours = max(72.0, settings.sched_link_window_hours)
+    cutoff = (current - timedelta(hours=horizon_hours)).isoformat()
+    with _db_lock:
+        conn = get_pool()
+        contents = [
+            dict(row)
+            for row in conn.execute(
+                """
+                SELECT c.id, c.idea_id, c.platform, c.spec_id, c.body,
+                       c.approved_at, c.paused_at, i.topic AS idea_topic,
+                       i.link_url, i.paused_at AS idea_paused_at,
+                       conn.paused_at AS platform_paused_at,
+                       (SELECT COUNT(*) FROM post_history p
+                        WHERE p.content_id = c.id AND p.status = 'published')
+                           AS published_count,
+                       (SELECT MAX(p.last_posted_at) FROM post_history p
+                        WHERE p.content_id = c.id AND p.status = 'published')
+                           AS last_published_at,
+                       (SELECT p.published_url FROM post_history p
+                        WHERE p.content_id = c.id AND p.status = 'published'
+                        ORDER BY p.id DESC LIMIT 1) AS last_published_url
+                FROM contents c
+                JOIN ideas i ON i.id = c.idea_id
+                LEFT JOIN connections conn ON conn.platform = c.platform
+                WHERE c.approved_at IS NOT NULL
+                ORDER BY c.platform, c.idea_id, c.spec_id
+                """
+            ).fetchall()
+        ]
+        publishes = [
+            dict(row)
+            for row in conn.execute(
+                """
+                SELECT p.id, p.content_id, p.idea_id, p.platform,
+                       p.last_posted_at, p.published_url, i.link_url
+                FROM post_history p
+                LEFT JOIN ideas i ON i.id = p.idea_id
+                WHERE p.status = 'published'
+                  AND p.last_posted_at IS NOT NULL
+                  AND julianday(p.last_posted_at) >= julianday(?)
+                ORDER BY p.last_posted_at DESC
+                """,
+                (cutoff,),
+            ).fetchall()
+        ]
+    return {"now": current.isoformat(), "contents": contents, "publishes": publishes}
+
+
 # --- Async façade wrapper ---------------------------------------------------
 # Callers that `await` these (scheduler.py, tests) get a coroutine; callers
 # that do not (run_manual.py) can call the sync originals above directly.
@@ -1203,8 +1505,16 @@ async_record_compose = _to_async(record_compose)
 async_has_compose_attempt = _to_async(has_compose_attempt)
 async_latest_compose_attempt = _to_async(latest_compose_attempt)
 async_mark_posted = _to_async(mark_posted)
-async_claim_idea_for_publish = _to_async(claim_idea_for_publish)
-async_start_publish_attempt = _to_async(start_publish_attempt)
+async_claim_content_for_publish = _to_async(claim_content_for_publish)
+async_clear_halt = _to_async(clear_halt)
+async_mark_stale_attempts = _to_async(mark_stale_attempts)
+async_pause_idea = _to_async(pause_idea)
+async_pause_platform = _to_async(pause_platform)
+async_resume_idea = _to_async(resume_idea)
+async_resume_platform = _to_async(resume_platform)
+async_runtime_flag = _to_async(runtime_flag)
+async_schedule_snapshot = _to_async(schedule_snapshot)
+async_set_runtime_flag = _to_async(set_runtime_flag)
 async_finish_publish_attempt = _to_async(finish_publish_attempt)
 async_release_claim = _to_async(release_claim)
 async_get_ideas_by_status = _to_async(get_ideas_by_status)
@@ -1217,8 +1527,12 @@ async_get_contents = _to_async(get_contents)
 async_get_content = _to_async(get_content)
 async_save_content = _to_async(save_content)
 async_approve_content = _to_async(approve_content)
+async_approve_latest_contents_for_idea = _to_async(
+    approve_latest_contents_for_idea
+)
 async_pause_content = _to_async(pause_content)
 async_resume_content = _to_async(resume_content)
+async_latest_contents_for_ideas = _to_async(latest_contents_for_ideas)
 async_upsert_imported_idea = _to_async(upsert_imported_idea)
 
 
@@ -1273,9 +1587,13 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             "duration_days INTEGER DEFAULT NULL",
             "post_count INTEGER DEFAULT 0",
             "approved_at TIMESTAMP",
+            "paused_at TIMESTAMP",
         ],
         "contents": [
             "approved_at TIMESTAMP",
+            "paused_at TIMESTAMP",
+        ],
+        "connections": [
             "paused_at TIMESTAMP",
         ],
         "post_history": [
@@ -1294,11 +1612,22 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_def}")
     # Columns must exist before the legacy rebuild: it copies them.
     _rebuild_post_history_without_unique(conn)
-    # Created after the legacy rebuild so the partial index is never mistaken
-    # for the old table-level UNIQUE and dropped.
+    # The old unique index made a content repeat physically impossible. The
+    # claim now lives on an approved content row, and only one in-flight
+    # attempt per content is unique; published rows append for repeats.
+    conn.execute("DROP INDEX IF EXISTS ux_post_history_published")
     conn.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS ux_post_history_published "
-        "ON post_history(idea_id, platform) WHERE status = 'published'"
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_post_history_attempting "
+        "ON post_history(content_id) "
+        "WHERE status = 'attempting' AND content_id IS NOT NULL"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS ix_post_history_pacing "
+        "ON post_history(status, last_posted_at)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS ix_contents_approved_platform "
+        "ON contents(approved_at, platform)"
     )
     conn.execute(
         "CREATE INDEX IF NOT EXISTS ix_ideas_due ON ideas(status, scheduled_at)"

@@ -1,9 +1,8 @@
-"""Unit tests for the publish preflight gates and the publish transaction.
+"""Publish preflight and transaction tests for the content-based model.
 
 Publishing is the one irreversible action. ``check_publish_ready`` must reject
-every unsafe state with the right 4xx before anything launches, and the
-claim/attempt helpers must make a second publish impossible while recording
-exactly one attempt row.
+every unsafe content row with the right 4xx before a browser opens, and the
+claim/attempt helpers must allow exactly one in-flight attempt per content.
 """
 
 import sqlite3
@@ -11,47 +10,44 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from autonomedia.browser.session import write_session
+from autonomedia.core.config import settings
 from autonomedia.core.database import (
-    approve_idea,
-    claim_idea_for_publish,
+    approve_content,
+    claim_content_for_publish,
     close_connection,
     finish_publish_attempt,
+    get_content,
     get_idea,
     get_pool,
     get_post_history,
-    get_ready_ideas,
     init_db,
-    latest_content,
-    release_claim,
+    pause_content,
+    pause_idea,
     save_content,
-    start_publish_attempt,
     store_idea,
-    update_idea_status,
 )
-from autonomedia.core.status import (
-    ATTEMPTING,
-    NEEDS_REVIEW,
-    PENDING_REWRITE,
-    PUBLISHED,
-    PUBLISHING,
-    READY_TO_POST,
-)
+from autonomedia.core.status import ATTEMPTING, NEEDS_REVIEW, PUBLISHED
 from autonomedia.publish import (
     PublishConflict,
     PublishDisabled,
     PublishNotFound,
     PublishRateLimited,
     check_publish_ready,
+    is_permalink,
 )
 
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
-    """Run every query against a throwaway database file."""
+    """Run every query against a throwaway database and profile directory."""
     close_connection()
     monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(tmp_path / "publish.db"))
+    monkeypatch.setenv("MASTODON_BROWSER_DATA_DIR", str(tmp_path / "mastodon"))
     monkeypatch.setenv("PUBLISH_ENABLED", "true")
     monkeypatch.setenv("PUBLISH_MIN_INTERVAL_SECONDS", "0")
+    monkeypatch.setenv("SCHED_MIN_GAP_MINUTES", "0")
+    monkeypatch.setenv("SCHED_GLOBAL_GAP_MINUTES", "0")
     init_db()
     try:
         yield
@@ -59,307 +55,282 @@ def db(tmp_path, monkeypatch):
         close_connection()
 
 
-def make_ready_idea(
+def make_ready_content(
     *,
-    platforms: tuple[str, ...] = ("mastodon",),
-    approved_platform: str = "mastodon",
+    idea_platforms: tuple[str, ...] = ("mastodon",),
+    platform: str = "mastodon",
     draft: str | None = "Draft body.",
-) -> str:
-    """Store an approved idea with one stored draft on ``approved_platform``."""
-    idea_id = store_idea("topic", "Base content.", list(platforms))
+    green: bool = True,
+) -> tuple[str, str]:
+    """Store one idea with an approved latest draft; return idea and content ids."""
+    idea_id = store_idea("topic", "Base content.", list(idea_platforms))
+    if green:
+        write_session(
+            settings.profile_dir("mastodon"), "@operator"
+        )
+    content_id = ""
     if draft is not None:
-        save_content(idea_id, approved_platform, draft)
-    approve_idea(idea_id, approved_platform)
-    return idea_id
+        content_id = save_content(idea_id, platform, draft)["id"]
+        approve_content(content_id)
+    return idea_id, content_id
 
 
 # --- Preflight gates --------------------------------------------------------
 
 
 @pytest.mark.parametrize("value", [None, "false", "0"])
-def test_disabled_kill_switch_rejects_even_a_publishable_idea(
+def test_disabled_kill_switch_rejects_an_approved_content(
     db, monkeypatch, value: str | None
 ) -> None:
-    idea_id = make_ready_idea()
+    _idea_id, content_id = make_ready_content()
     if value is None:
         monkeypatch.delenv("PUBLISH_ENABLED", raising=False)
     else:
         monkeypatch.setenv("PUBLISH_ENABLED", value)
 
     with pytest.raises(PublishDisabled) as exc:
-        check_publish_ready(idea_id, "mastodon")
+        check_publish_ready(content_id)
 
     assert exc.value.status_code == 409
 
 
-def test_missing_idea_is_not_found(db) -> None:
+def test_missing_content_is_not_found(db) -> None:
     with pytest.raises(PublishNotFound) as exc:
-        check_publish_ready("does-not-exist", "mastodon")
+        check_publish_ready("does-not-exist")
 
     assert exc.value.status_code == 404
 
 
-def test_idea_not_in_ready_to_post_is_a_conflict(db) -> None:
-    idea_id = make_ready_idea()
-    update_idea_status(idea_id, PENDING_REWRITE)
-
-    with pytest.raises(PublishConflict) as exc:
-        check_publish_ready(idea_id, "mastodon")
-
-    assert exc.value.status_code == 409
-
-
-def test_ready_idea_without_approval_is_a_conflict(db) -> None:
+def test_unapproved_content_is_a_conflict(db) -> None:
     idea_id = store_idea("topic", "Base content.", ["mastodon"])
-    update_idea_status(idea_id, READY_TO_POST)
-    save_content(idea_id, "mastodon", "Draft body.")
+    write_session(settings.profile_dir("mastodon"), "@operator")
+    content_id = save_content(idea_id, "mastodon", "Draft body.")["id"]
 
-    with pytest.raises(PublishConflict) as exc:
-        check_publish_ready(idea_id, "mastodon")
-
-    assert exc.value.status_code == 409
+    with pytest.raises(PublishConflict, match="not approved"):
+        check_publish_ready(content_id)
 
 
-def test_platform_not_targeted_by_idea_is_a_conflict(db) -> None:
-    idea_id = make_ready_idea(platforms=("linkedin",), approved_platform="linkedin")
+def test_paused_content_is_a_conflict(db) -> None:
+    _idea_id, content_id = make_ready_content()
+    pause_content(content_id)
 
-    with pytest.raises(PublishConflict) as exc:
-        check_publish_ready(idea_id, "mastodon")
-
-    assert exc.value.status_code == 409
-
-
-def test_platform_without_a_stored_draft_is_a_conflict(db) -> None:
-    idea_id = make_ready_idea(draft=None)
-
-    with pytest.raises(PublishConflict) as exc:
-        check_publish_ready(idea_id, "mastodon")
-
-    assert exc.value.status_code == 409
+    with pytest.raises(PublishConflict, match="content is paused"):
+        check_publish_ready(content_id)
 
 
-def test_whitespace_only_draft_is_a_conflict(db) -> None:
-    idea_id = make_ready_idea(draft="   \n\t  ")
+def test_paused_idea_is_a_conflict(db) -> None:
+    idea_id, content_id = make_ready_content()
+    pause_idea(idea_id)
 
-    with pytest.raises(PublishConflict) as exc:
-        check_publish_ready(idea_id, "mastodon")
-
-    assert exc.value.status_code == 409
+    with pytest.raises(PublishConflict, match="idea is paused"):
+        check_publish_ready(content_id)
 
 
-def test_already_published_draft_is_a_conflict(db) -> None:
-    idea_id = make_ready_idea()
-    draft = latest_content(idea_id, "mastodon")
-    claim_idea_for_publish(idea_id)
-    attempt_id = start_publish_attempt(idea_id, "mastodon", draft["id"])
-    finish_publish_attempt(
-        attempt_id, idea_id, PUBLISHED, url="http://localhost/@operator/42"
+def test_empty_draft_is_a_conflict(db) -> None:
+    _idea_id, content_id = make_ready_content(draft="   \n\t  ")
+
+    with pytest.raises(PublishConflict, match="empty"):
+        check_publish_ready(content_id)
+
+
+def test_platform_without_a_publish_handler_is_a_conflict(db) -> None:
+    _idea_id, content_id = make_ready_content(
+        idea_platforms=("tiktok",), platform="tiktok", draft="Draft body."
     )
-    # Bypass the status gate so the duplicate-row gate is what rejects.
-    update_idea_status(idea_id, READY_TO_POST)
 
-    with pytest.raises(PublishConflict) as exc:
-        check_publish_ready(idea_id, "mastodon")
-
-    assert exc.value.status_code == 409
-    assert "already published" in str(exc.value)
+    with pytest.raises(PublishConflict, match="not implemented"):
+        check_publish_ready(content_id)
 
 
-def test_recent_attempt_inside_rate_window_is_rate_limited(db, monkeypatch) -> None:
-    idea_id = make_ready_idea()
-    draft = latest_content(idea_id, "mastodon")
-    assert claim_idea_for_publish(idea_id)
-    attempt_id = start_publish_attempt(idea_id, "mastodon", draft["id"])
-    finish_publish_attempt(attempt_id, idea_id, NEEDS_REVIEW)
-    update_idea_status(idea_id, READY_TO_POST)
-    monkeypatch.setenv("PUBLISH_MIN_INTERVAL_SECONDS", "3600")
+def test_platform_excluded_by_configuration_is_a_conflict(db, monkeypatch) -> None:
+    _idea_id, content_id = make_ready_content()
+    monkeypatch.setenv("PUBLISH_PLATFORMS", "linkedin")
 
-    with pytest.raises(PublishRateLimited) as exc:
-        check_publish_ready(idea_id, "mastodon")
-
-    assert exc.value.status_code == 429
+    with pytest.raises(PublishConflict, match="PUBLISH_PLATFORMS"):
+        check_publish_ready(content_id)
 
 
-def test_attempt_older_than_rate_window_passes(db, monkeypatch) -> None:
-    idea_id = make_ready_idea()
-    draft = latest_content(idea_id, "mastodon")
-    assert claim_idea_for_publish(idea_id)
-    attempt_id = start_publish_attempt(idea_id, "mastodon", draft["id"])
-    finish_publish_attempt(attempt_id, idea_id, NEEDS_REVIEW)
-    update_idea_status(idea_id, READY_TO_POST)
+@pytest.mark.parametrize(
+    ("platform", "url"),
+    [
+        ("mastodon", "https://m.example/@operator/123"),
+        ("mastodon", "https://m.example/web/@operator/123"),
+        ("x", "https://x.com/operator/status/1234567890"),
+        ("bluesky", "https://bsky.app/profile/operator.bsky.social/post/3kabc"),
+        ("threads", "https://www.threads.net/@operator/post/C1abc_-2"),
+        (
+            "linkedin",
+            "https://www.linkedin.com/feed/update/urn:li:share:7000000000000000000",
+        ),
+        ("facebook_pages", "https://www.facebook.com/example/posts/123"),
+        (
+            "facebook_pages",
+            "https://www.facebook.com/permalink.php?story_fbid=123&id=456",
+        ),
+    ],
+)
+def test_each_platform_recognizes_its_permalink(platform, url) -> None:
+    assert is_permalink(platform, url)
+
+
+@pytest.mark.parametrize(
+    ("platform", "url"),
+    [
+        ("mastodon", "https://m.example/explore"),
+        ("x", "https://x.com/operator"),
+        ("bluesky", "https://bsky.app/profile/operator.bsky.social"),
+        ("threads", "https://www.threads.net/@operator"),
+        ("linkedin", "https://www.linkedin.com/feed/"),
+        ("facebook_pages", "https://www.facebook.com/example"),
+        ("tiktok", "https://www.tiktok.com/@operator/video/123"),
+    ],
+)
+def test_a_profile_url_is_not_a_permalink(platform, url) -> None:
+    assert not is_permalink(platform, url)
+
+
+def test_disconnected_session_is_a_conflict(db) -> None:
+    _idea_id, content_id = make_ready_content(green=False)
+
+    with pytest.raises(PublishConflict, match="not connected"):
+        check_publish_ready(content_id)
+
+
+def test_recent_publish_inside_the_rate_window_is_rate_limited(db, monkeypatch) -> None:
+    monkeypatch.setenv("PUBLISH_MIN_INTERVAL_SECONDS", "60")
+    idea_id, content_id = make_ready_content()
+    attempt_id = claim_content_for_publish(content_id)
+    assert attempt_id is not None
+    finish_publish_attempt(attempt_id, content_id, PUBLISHED, url="https://m/@o/1")
+
+    with pytest.raises(PublishRateLimited, match="minimum gap|rate limited"):
+        check_publish_ready(content_id)
+
+
+def test_publish_older_than_the_rate_window_passes(db, monkeypatch) -> None:
+    idea_id, content_id = make_ready_content()
+    attempt_id = claim_content_for_publish(content_id)
+    assert attempt_id is not None
+    finish_publish_attempt(attempt_id, content_id, PUBLISHED, url="https://m/@o/1")
     old = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
     conn = get_pool()
     conn.execute(
-        "UPDATE post_history SET created_at = ? WHERE id = ?", (old, attempt_id)
+        "UPDATE post_history SET last_posted_at = ? WHERE id = ?", (old, attempt_id)
     )
     conn.commit()
     monkeypatch.setenv("PUBLISH_MIN_INTERVAL_SECONDS", "60")
 
-    idea, ready_draft = check_publish_ready(idea_id, "mastodon")
+    content, idea = check_publish_ready(content_id)
 
+    assert content["id"] == content_id
     assert idea["id"] == idea_id
-    assert ready_draft["body"] == draft["body"]
 
 
-def test_editing_a_stored_draft_revokes_approval_until_reapproved(db) -> None:
-    idea_id = make_ready_idea()
-    save_content(idea_id, "mastodon", "Operator-edited final body.")
+def test_editing_a_stored_draft_revokes_its_approval(db) -> None:
+    idea_id, _content_id = make_ready_content()
+    edited = save_content(idea_id, "mastodon", "Operator-edited final body.")
 
     with pytest.raises(PublishConflict, match="not approved"):
-        check_publish_ready(idea_id, "mastodon")
-    assert get_idea(idea_id)["status"] == PENDING_REWRITE
+        check_publish_ready(edited["id"])
 
-    approve_idea(idea_id, "mastodon")
-
-    idea, draft = check_publish_ready(idea_id, "mastodon")
-
-    assert idea["id"] == idea_id
-    assert draft["body"] == "Operator-edited final body."
-
-
-def test_creating_the_first_draft_keeps_approval(db) -> None:
-    idea_id = store_idea("topic", "Base content.", ["mastodon"])
-    approve_idea(idea_id, "mastodon")
-    save_content(idea_id, "mastodon", "First rendered draft.")
-
-    idea, draft = check_publish_ready(idea_id, "mastodon")
-
-    assert idea["status"] == READY_TO_POST
-    assert draft["body"] == "First rendered draft."
+    approve_content(edited["id"])
+    content, _idea = check_publish_ready(edited["id"])
+    assert content["body"] == "Operator-edited final body."
 
 
 # --- Publish transaction helpers -------------------------------------------
 
 
-def test_claim_moves_idea_to_publishing_exactly_once(db) -> None:
-    idea_id = make_ready_idea()
+def test_claim_appends_one_attempting_row_and_blocks_a_second(db) -> None:
+    idea_id, content_id = make_ready_content()
 
-    assert claim_idea_for_publish(idea_id) is True
-    assert get_idea(idea_id)["status"] == PUBLISHING
-    assert claim_idea_for_publish(idea_id) is False
+    attempt_id = claim_content_for_publish(content_id)
+
+    assert attempt_id is not None
+    history = get_post_history(idea_id)
+    assert len(history) == 1
+    assert history[0]["status"] == ATTEMPTING
+    assert history[0]["content_id"] == content_id
+    assert claim_content_for_publish(content_id) is None
 
 
 def test_claim_requires_approval(db) -> None:
     idea_id = store_idea("topic", "Base content.", ["mastodon"])
-    update_idea_status(idea_id, READY_TO_POST)
-    save_content(idea_id, "mastodon", "Draft body.")
+    content_id = save_content(idea_id, "mastodon", "Draft body.")["id"]
 
-    assert claim_idea_for_publish(idea_id) is False
-    assert get_idea(idea_id)["status"] == READY_TO_POST
-
-
-def test_claim_rejects_an_idea_that_is_not_ready(db) -> None:
-    idea_id = make_ready_idea()
-    update_idea_status(idea_id, PENDING_REWRITE)
-
-    assert claim_idea_for_publish(idea_id) is False
-    assert get_idea(idea_id)["status"] == PENDING_REWRITE
+    assert claim_content_for_publish(content_id) is None
+    assert get_post_history(idea_id) == []
 
 
-def test_start_attempt_records_attempting_before_finishing_as_needs_review(
-    db,
-) -> None:
-    idea_id = make_ready_idea()
-    draft = latest_content(idea_id, "mastodon")
-    assert claim_idea_for_publish(idea_id)
+def test_claim_rejects_paused_content(db) -> None:
+    idea_id, content_id = make_ready_content()
+    pause_content(content_id)
 
-    attempt_id = start_publish_attempt(idea_id, "mastodon", draft["id"])
-
-    row = get_post_history(idea_id)[0]
-    assert row["id"] == attempt_id
-    assert row["status"] == ATTEMPTING
-    assert row["content_id"] == draft["id"]
-
-    finish_publish_attempt(attempt_id, idea_id, NEEDS_REVIEW, error="ambiguous")
-
-    row = get_post_history(idea_id)[0]
-    assert row["status"] == NEEDS_REVIEW
-    assert row["error_log"] == "ambiguous"
-    idea = get_idea(idea_id)
-    assert idea["status"] == NEEDS_REVIEW
-    # A publish attempt must never consume the compose retry budget.
-    assert idea["attempt_count"] == 0
+    assert claim_content_for_publish(content_id) is None
+    assert get_post_history(idea_id) == []
 
 
-def test_finish_as_published_closes_the_idea_and_resets_attempt_count(db) -> None:
-    idea_id = make_ready_idea()
-    draft = latest_content(idea_id, "mastodon")
-    conn = get_pool()
-    conn.execute("UPDATE ideas SET attempt_count = 2 WHERE id = ?", (idea_id,))
-    conn.commit()
-    assert claim_idea_for_publish(idea_id)
-    attempt_id = start_publish_attempt(idea_id, "mastodon", draft["id"])
+def test_finish_as_needs_review_records_the_error_and_halts(db) -> None:
+    idea_id, content_id = make_ready_content()
+    attempt_id = claim_content_for_publish(content_id)
+    assert attempt_id is not None
+
+    finish_publish_attempt(attempt_id, content_id, NEEDS_REVIEW, error="ambiguous")
+
+    rows = get_post_history(idea_id)
+    assert rows
+    assert rows[0]["status"] == NEEDS_REVIEW
+    assert rows[0]["error_log"] == "ambiguous"
+    content = get_content(content_id)
+    assert content is not None and content["approved_at"] is not None
+
+
+def test_finish_as_published_records_the_url_without_closing_the_idea(db) -> None:
+    idea_id, content_id = make_ready_content()
+    attempt_id = claim_content_for_publish(content_id)
+    assert attempt_id is not None
 
     finish_publish_attempt(
         attempt_id,
-        idea_id,
+        content_id,
         PUBLISHED,
         url="http://localhost/@operator/42",
-        observed_text=draft["body"],
+        observed_text="Draft body.",
         evidence_path="/tmp/evidence.png",
     )
 
-    row = get_post_history(idea_id)[0]
-    assert row["status"] == PUBLISHED
-    assert row["published_url"] == "http://localhost/@operator/42"
+    rows = get_post_history(idea_id)
+    assert rows
+    assert rows[0]["status"] == PUBLISHED
+    assert rows[0]["published_url"] == "http://localhost/@operator/42"
+    assert rows[0]["last_posted_at"] is not None
     idea = get_idea(idea_id)
-    assert idea["status"] == PUBLISHED
-    assert idea["attempt_count"] == 0
-    assert get_ready_ideas() == []
+    assert idea is not None and idea["status"] == "pending_rewrite"
 
 
-def test_release_claim_returns_only_a_publishing_idea_to_ready(db) -> None:
-    idea_id = make_ready_idea()
-    assert claim_idea_for_publish(idea_id)
-
-    release_claim(idea_id, READY_TO_POST)
-
-    assert get_idea(idea_id)["status"] == READY_TO_POST
-
-
-def test_release_claim_never_reopens_a_closed_idea(db) -> None:
-    idea_id = make_ready_idea()
-    draft = latest_content(idea_id, "mastodon")
-    assert claim_idea_for_publish(idea_id)
-    attempt_id = start_publish_attempt(idea_id, "mastodon", draft["id"])
-    finish_publish_attempt(attempt_id, idea_id, PUBLISHED)
-
-    release_claim(idea_id, READY_TO_POST)
-
-    assert get_idea(idea_id)["status"] == PUBLISHED
-
-
-def test_partial_index_rejects_a_second_published_row(db) -> None:
-    idea_id = make_ready_idea()
-    draft = latest_content(idea_id, "mastodon")
-    assert claim_idea_for_publish(idea_id)
-    attempt_id = start_publish_attempt(idea_id, "mastodon", draft["id"])
-    finish_publish_attempt(attempt_id, idea_id, PUBLISHED)
+def test_partial_index_rejects_a_second_in_flight_attempt(db) -> None:
+    _idea_id, content_id = make_ready_content()
+    assert claim_content_for_publish(content_id) is not None
 
     conn = get_pool()
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
-            "INSERT INTO post_history (idea_id, platform, status) VALUES (?, ?, ?)",
-            (idea_id, "mastodon", PUBLISHED),
+            "INSERT INTO post_history (idea_id, platform, status, content_id) "
+            "SELECT idea_id, platform, ?, id FROM contents WHERE id = ?",
+            (ATTEMPTING, content_id),
         )
 
 
 def test_init_db_is_idempotent_with_existing_published_rows(db) -> None:
-    idea_id = make_ready_idea()
-    conn = get_pool()
-    conn.execute(
-        "UPDATE ideas SET status = ? WHERE id = ?", (PUBLISHED, idea_id)
+    idea_id, content_id = make_ready_content()
+    attempt_id = claim_content_for_publish(content_id)
+    assert attempt_id is not None
+    finish_publish_attempt(
+        attempt_id, content_id, PUBLISHED, url="http://localhost/@operator/42"
     )
-    conn.execute(
-        "INSERT INTO post_history (idea_id, platform, status, published_url) "
-        "VALUES (?, ?, ?, ?)",
-        (idea_id, "mastodon", PUBLISHED, "http://localhost/@operator/42"),
-    )
-    conn.commit()
 
     init_db()
 
-    assert get_idea(idea_id)["status"] == PUBLISHED
     history = get_post_history(idea_id)
     assert len(history) == 1
     assert history[0]["status"] == PUBLISHED

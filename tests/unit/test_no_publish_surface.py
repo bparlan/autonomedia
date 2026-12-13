@@ -46,6 +46,9 @@ HANDLER_MODULES = (
     ("autonomedia.platforms.mastodon.task_handler", "MastodonHandler"),
     ("autonomedia.platforms.linkedin.task_handler", "LinkedInHandler"),
     ("autonomedia.platforms.x.task_handler", "XHandler"),
+    ("autonomedia.platforms.bluesky.task_handler", "BlueskyHandler"),
+    ("autonomedia.platforms.threads.task_handler", "ThreadsHandler"),
+    ("autonomedia.platforms.facebook_pages.task_handler", "FacebookPagesHandler"),
 )
 HANDLER_IDS = [
     module_name.rsplit(".", 1)[0].rsplit(".", 1)[-1]

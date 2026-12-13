@@ -78,3 +78,41 @@ def test_unknown_content_is_404(client):
     assert client.post("/api/contents/999/approve").status_code == 404
     assert client.post("/api/contents/999/pause").status_code == 404
     assert client.post("/api/contents/999/resume").status_code == 404
+
+
+def test_bulk_approval_takes_the_latest_row_per_platform(client):
+    idea_id = database.store_idea("Topic", "Base.", ["mastodon", "linkedin"])
+    database.save_content(idea_id, "mastodon", "First mastodon.")
+    latest = database.save_content(idea_id, "mastodon", "Latest mastodon.")
+    linkedin = database.save_content(idea_id, "linkedin", "Linkedin body.")
+
+    response = client.post(f"/api/ideas/{idea_id}/approve-drafts")
+
+    assert response.status_code == 200
+    assert {row["id"] for row in response.json()["approved"]} == {
+        latest["id"],
+        linkedin["id"],
+    }
+    assert database.get_content(latest["id"])["approved_at"] is not None
+    assert database.get_content(linkedin["id"])["approved_at"] is not None
+
+
+def test_bulk_approval_never_approves_an_operator_edited_row(client):
+    idea_id = database.store_idea("Topic", "Base.", ["mastodon", "linkedin"])
+    database.save_content(idea_id, "mastodon", "Generated mastodon.")
+    edited = database.save_content(
+        idea_id,
+        "mastodon",
+        "Operator edited mastodon.",
+        provider="operator",
+        model="manual",
+    )
+    linkedin = database.save_content(idea_id, "linkedin", "Generated linkedin.")
+
+    response = client.post(f"/api/ideas/{idea_id}/approve-drafts")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [row["id"] for row in body["skipped"]] == [edited["id"]]
+    assert [row["id"] for row in body["approved"]] == [linkedin["id"]]
+    assert database.get_content(edited["id"])["approved_at"] is None

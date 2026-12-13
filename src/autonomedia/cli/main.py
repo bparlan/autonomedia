@@ -17,9 +17,24 @@ from collections.abc import Sequence
 from autonomedia.browser.connect import connect, revoke
 from autonomedia.browser.health import check_all
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, load_settings
-from autonomedia.core.database import init_db
+from autonomedia.core.database import (
+    init_db,
+    pause_content,
+    pause_idea,
+    pause_platform,
+    resume_content,
+    resume_idea,
+    resume_platform,
+    set_runtime_flag,
+)
 from autonomedia.core.logging import configure_logging
-from autonomedia.scheduler import process_ready_ideas
+from autonomedia.publish import run_publish
+from autonomedia.scheduler import (
+    reset_halt,
+    run_scheduler,
+    schedule_view,
+    select_next,
+)
 
 
 def cmd_init_db(args: argparse.Namespace) -> None:
@@ -31,9 +46,9 @@ def cmd_init_db(args: argparse.Namespace) -> None:
 
 
 def cmd_scheduler(args: argparse.Namespace) -> None:
-    """Run the posting scheduler."""
+    """Run the content scheduler; off unless ``SCHEDULER_MODE`` says otherwise."""
     print("Starting Autonomedia scheduler...")
-    asyncio.run(process_ready_ideas())
+    asyncio.run(run_scheduler(mode=args.mode))
 
 
 def cmd_connect(args: argparse.Namespace) -> None:
@@ -90,6 +105,75 @@ def cmd_generate_drafts(args: argparse.Namespace) -> None:
     print(json.dumps(report, indent=2))
 
 
+
+def _pause_target(args: argparse.Namespace, resume: bool) -> str:
+    """Pause or resume exactly one content, idea or platform scope."""
+    if args.platform:
+        if resume:
+            resume_platform(args.platform)
+        else:
+            pause_platform(args.platform)
+        return f"platform {args.platform}"
+    if args.idea:
+        if resume:
+            resume_idea(args.idea)
+        else:
+            pause_idea(args.idea)
+        return f"idea {args.idea}"
+    if resume:
+        resume_content(args.target)
+    else:
+        pause_content(args.target)
+    return f"content {args.target}"
+
+
+def cmd_pause(args: argparse.Namespace) -> None:
+    """Pause one content, idea or platform scope."""
+    print(f"paused {_pause_target(args, resume=False)}")
+
+
+def cmd_resume(args: argparse.Namespace) -> None:
+    """Resume one content, idea or platform scope."""
+    print(f"resumed {_pause_target(args, resume=True)}")
+
+
+def cmd_halt(args: argparse.Namespace) -> None:
+    """Set the persisted halt flag with a reason."""
+    set_runtime_flag("halt", args.reason)
+    print(f"halted: {args.reason}")
+
+
+def cmd_clear_halt(args: argparse.Namespace) -> None:
+    """Clear the persisted halt flag."""
+    reset_halt()
+    print("halt cleared")
+
+
+def cmd_schedule(args: argparse.Namespace) -> None:
+    """Print the queue and the next due content without publishing."""
+    view = schedule_view()
+    payload = {**view, "selected": select_next(view)}
+    if args.json:
+        print(json.dumps(payload, indent=2))
+        return
+    print(f"mode={view['mode']} halted={view['halted']!r} rows={len(view['rows'])}")
+    for row in view["rows"]:
+        state = "eligible" if row["eligible"] else row["blocked_reason"]
+        print(
+            f"{row['platform']:<14} {row['content_id'][:12]:<12} "
+            f"due {row['next_due']}  {state}"
+        )
+
+
+def cmd_publish(args: argparse.Namespace) -> None:
+    """Publish one approved content explicitly; this clicks Publish."""
+    if not args.yes:
+        answer = input(f"Publish content {args.content_id} now? [y/N] ")
+        if answer.strip().lower() not in {"y", "yes"}:
+            print("cancelled")
+            return
+    print(json.dumps(asyncio.run(run_publish(args.content_id, "cli")), indent=2))
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="autonomedia", description="Autonomedia CLI"
@@ -101,8 +185,51 @@ def build_parser() -> argparse.ArgumentParser:
     )
     init_parser.set_defaults(func=cmd_init_db)
 
-    sched_parser = subparsers.add_parser("scheduler", help="Run the posting scheduler")
-    sched_parser.set_defaults(func=cmd_scheduler)
+    run_parser = subparsers.add_parser(
+        "run",
+        aliases=("scheduler",),
+        help="Run the content scheduler",
+    )
+    run_parser.add_argument(
+        "--mode",
+        choices=("off", "dry", "live"),
+        default=None,
+        help="Override SCHEDULER_MODE for this run",
+    )
+    run_parser.set_defaults(func=cmd_scheduler)
+
+    schedule_parser = subparsers.add_parser(
+        "schedule", help="Print the queue and the next due content"
+    )
+    schedule_parser.add_argument(
+        "--json", action="store_true", help="Print the full view as JSON"
+    )
+    schedule_parser.set_defaults(func=cmd_schedule)
+
+    for name, handler in (("pause", cmd_pause), ("resume", cmd_resume)):
+        action = subparsers.add_parser(name, help=f"{name.title()} one scope")
+        action.add_argument("target", nargs="?", default="")
+        action.add_argument("--idea", default=None, help="Idea id instead of content")
+        action.add_argument(
+            "--platform", default=None, help="Platform instead of content"
+        )
+        action.set_defaults(func=handler)
+
+    halt_parser = subparsers.add_parser("halt", help="Stop the scheduler explicitly")
+    halt_parser.add_argument("reason", help="Why the scheduler must stop")
+    halt_parser.set_defaults(func=cmd_halt)
+
+    clear_parser = subparsers.add_parser("clear-halt", help="Clear the halt flag")
+    clear_parser.set_defaults(func=cmd_clear_halt)
+
+    publish_parser = subparsers.add_parser(
+        "publish", help="Publish one approved content (explicit, clicks Publish)"
+    )
+    publish_parser.add_argument("content_id")
+    publish_parser.add_argument(
+        "--yes", action="store_true", help="Skip the confirmation prompt"
+    )
+    publish_parser.set_defaults(func=cmd_publish)
 
     connect_parser = subparsers.add_parser(
         "connect", help="Log in to a platform once and record its session"

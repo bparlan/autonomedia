@@ -32,6 +32,15 @@ _LINKEDIN_RULE = (
     "Then a blank line, then the post body."
 )
 
+_PLATFORM_STYLE = {
+    "mastodon": "Conversational and community-oriented. One clear idea.",
+    "x": "Short, high-signal, and hook-first. One idea, no filler.",
+    "bluesky": "Casual, conversational, and concise.",
+    "threads": "Lightweight, conversational, and easy to reply to.",
+    "linkedin": "Professional and insight-led. Short paragraphs, no hype.",
+    "facebook_pages": "Clear, friendly page voice written for a broad audience.",
+}
+
 
 class RewriteError(RuntimeError):
     """The gateway answered, but not with a usable draft."""
@@ -55,59 +64,151 @@ def enabled() -> bool:
     )
 
 
-def _prompt(platform: str, topic: str, content: str) -> str:
+def _prompt(
+    platform: str,
+    topic: str,
+    content: str,
+    *,
+    hashtags: list[str] | None = None,
+    mentions: list[str] | None = None,
+    link: str | None = None,
+    disclose: bool = False,
+) -> str:
     limit = draft_limit(platform)
     rule = (
         _LINKEDIN_RULE
         if platform == "linkedin"
         else f"One post of at most {limit} characters."
     )
+    tags = " ".join(hashtags or []) or "(none)"
+    handles = " ".join(mentions or []) or "(none)"
+    target = link or "(none)"
+    disclosure = (
+        "The renderer appends the #ad disclosure; do not write it yourself."
+        if disclose
+        else "No disclosure is required for this idea."
+    )
     return (
         f"Platform: {platform}\n"
-        f"Hard limit: {limit} characters.\n"
+        f"Style: {_PLATFORM_STYLE.get(platform, 'Clear and concise.')}\n"
+        f"Hard limit: {limit} characters for the finished post.\n"
         f"{rule}\n"
-        "Keep the idea's claims and add no facts. No hashtags or mentions "
-        "unless the idea has them.\n\n"
+        f"Hashtags available: {tags}\n"
+        f"Mentions available: {handles}\n"
+        f"Link target: {target}\n"
+        "Use only these hashtags and mentions; do not invent extras. Do not "
+        "append the link yourself: the renderer places it.\n"
+        f"{disclosure}\n"
+        "Keep the idea's claims and add no facts.\n\n"
         f"Idea topic: {topic}\n"
         f"Idea notes: {content}\n\n"
         "Write the post."
     )
 
 
+async def _complete(
+    client: AsyncOpenAI,
+    *,
+    model: str,
+    messages: list[dict[str, str]],
+    limit: int,
+) -> tuple[str, str]:
+    response = await client.chat.completions.create(
+        model=model,
+        messages=messages,
+        max_tokens=max(400, limit // 2),
+        temperature=0.4,
+        extra_body={"reasoning_effort": settings.freellmapi_reasoning_effort},
+    )
+    text = (response.choices[0].message.content or "").strip()
+    return text, getattr(response, "model", None) or model
+
+
 async def rewrite_for_platform(
-    platform: str, content: str, *, topic: str = ""
+    platform: str,
+    content: str,
+    *,
+    topic: str = "",
+    hashtags: list[str] | None = None,
+    mentions: list[str] | None = None,
+    link: str | None = None,
+    disclose: bool = False,
 ) -> Rewrite:
-    """Return the model's draft, or the idea verbatim when the model is off."""
+    """Return the model's draft, or the idea verbatim when the model is off.
+
+    A reply over the platform limit gets one corrective retry. If the retry is
+    still over, the deterministic template body is returned instead; stored
+    drafts therefore never exceed the limit because the model ignored it.
+    """
     if not enabled() or not content.strip():
         return Rewrite(content, TEMPLATE_PROVIDER, TEMPLATE_MODEL)
     model = settings.freellmapi_model
+    limit = draft_limit(platform)
+    prompt = _prompt(
+        platform,
+        topic,
+        content,
+        hashtags=hashtags,
+        mentions=mentions,
+        link=link,
+        disclose=disclose,
+    )
+    messages = [
+        {"role": "system", "content": _SYSTEM},
+        {"role": "user", "content": prompt},
+    ]
     client = AsyncOpenAI(
         base_url=settings.freellmapi_base_url,
         api_key=settings.freellmapi_api_key,
         timeout=60.0,
         max_retries=1,
     )
+    resolved = model
     try:
-        response = await client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": _SYSTEM},
-                {"role": "user", "content": _prompt(platform, topic, content)},
-            ],
-            max_tokens=max(400, draft_limit(platform) // 2),
-            temperature=0.4,
-            extra_body={"reasoning_effort": settings.freellmapi_reasoning_effort},
-        )
-    except Exception as exc:
-        raise RewriteError(
-            f"FreeLLMAPI rewrite failed for {platform}: {exc}"
-        ) from exc
+        try:
+            text, resolved = await _complete(
+                client, model=model, messages=messages, limit=limit
+            )
+            if not text:
+                raise RewriteError(
+                    f"FreeLLMAPI returned an empty draft for {platform}"
+                )
+            if len(text) > limit:
+                logger.warning(
+                    f"FreeLLMAPI draft for {platform} exceeded {limit} characters; "
+                    "retrying once"
+                )
+                messages.append({"role": "assistant", "content": text})
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            f"That draft is {len(text)} characters, over the "
+                            f"{limit}-character limit. Rewrite it shorter and "
+                            "return only the post body."
+                        ),
+                    }
+                )
+                text, resolved = await _complete(
+                    client, model=model, messages=messages, limit=limit
+                )
+        except RewriteError:
+            raise
+        except Exception as exc:
+            raise RewriteError(
+                f"FreeLLMAPI rewrite failed for {platform}: {exc}"
+            ) from exc
     finally:
         await client.close()
-    text = (response.choices[0].message.content or "").strip()
+
     if not text:
         raise RewriteError(f"FreeLLMAPI returned an empty draft for {platform}")
-    resolved = getattr(response, "model", None) or model
+    if len(text) > limit:
+        logger.warning(
+            f"FreeLLMAPI draft for {platform} still exceeded {limit} characters; "
+            "using the deterministic template"
+        )
+        return Rewrite(content, TEMPLATE_PROVIDER, TEMPLATE_MODEL)
     logger.info(f"Rewrote idea for {platform} with {resolved}")
     return Rewrite(text, GATEWAY_PROVIDER, resolved)
 

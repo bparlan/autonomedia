@@ -1,8 +1,8 @@
 """Unified platform abstraction layer.
 
-Provides one API — ``compose`` — that normalizes content, routes to the
-platform handler, and types the draft into the site composer. There is no
-publish call: the runtime has no code path that submits content.
+Provides the compose API that normalizes content, routes to the platform
+handler, and types the draft into the site composer. Submitting is separate:
+only ``autonomedia.publish`` locates and clicks a publish control.
 """
 
 import logging
@@ -14,14 +14,22 @@ from autonomedia.core.platform.base import PlatformHandler
 
 # Lazy imports to avoid circular dependencies
 def _get_handlers():
+    from autonomedia.platforms.bluesky.task_handler import BlueskyHandler
+    from autonomedia.platforms.facebook_pages.task_handler import (
+        FacebookPagesHandler,
+    )
     from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
     from autonomedia.platforms.mastodon.task_handler import MastodonHandler
+    from autonomedia.platforms.threads.task_handler import ThreadsHandler
     from autonomedia.platforms.x.task_handler import XHandler
 
     return {
-        "x": XHandler,
+        "bluesky": BlueskyHandler,
+        "facebook_pages": FacebookPagesHandler,
         "linkedin": LinkedInHandler,
         "mastodon": MastodonHandler,
+        "threads": ThreadsHandler,
+        "x": XHandler,
     }
 
 

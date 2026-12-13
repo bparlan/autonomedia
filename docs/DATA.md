@@ -68,14 +68,14 @@ Status values are the canonical constants in `src/autonomedia/core/status.py`
 (`pending_rewrite` → `ready_to_post` → `publishing` → `published` /
 `needs_review` / `needs_auth` / `failed`; `rewriting`, `prepared` and `posted`
 remain in the vocabulary but no runtime path writes them). `verifications` are a
-JSON column here, not a table.
+JSON column here, not a table. `paused_at` pauses every draft of an idea;
+`connections.paused_at` pauses one platform globally.
 
-`approved_at` is the publish gate: the approve endpoint sets it, and
-`claim_idea_for_publish` requires `status='ready_to_post' AND approved_at IS NOT
-NULL` in one `UPDATE`. Replacing an already-stored draft clears `approved_at`
-and returns the idea to `pending_rewrite`, so approval always refers to the text
-that was approved. `attempt_count` belongs to the compose path only; no
-publish path increments it, and a successful publish resets it to 0.
+Draft approval is authoritative in `contents.approved_at`; the legacy
+`ideas.approved_at` remains readable for older rows. `claim_content_for_publish`
+atomically requires an approved, unpaused content row and an unpaused idea and
+platform. `attempt_count` belongs to the compose path only; no publish path
+increments it, and a successful publish resets it to 0.
 
 ---
 
@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS connections (
     platform TEXT PRIMARY KEY,
     profile_path TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'uninitialized',
-    last_check TEXT
+    last_check TEXT,
+    paused_at TIMESTAMP
 );
 ```
 
@@ -110,6 +111,11 @@ traceable. `provider='freellmapi'` plus the gateway's resolved model for a
 model-written draft, or `provider='template'`, `model='v1'` when
 `AUTONOMEDIA_LLM=off`; the stored row is never rewritten.
 
+`approved_at` and `paused_at` are per draft. Approving one row clears approval on
+the other specs for the same (idea, platform); an edit appends a fresh unapproved
+row, so approval always names the exact text to publish. Pausing preserves
+`approved_at`; resume only makes an approved row eligible again.
+
 ```sql
 CREATE TABLE IF NOT EXISTS contents (
     id TEXT PRIMARY KEY,
@@ -119,6 +125,8 @@ CREATE TABLE IF NOT EXISTS contents (
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
     body TEXT NOT NULL,
+    approved_at TIMESTAMP,
+    paused_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(idea_id, platform, spec_id)
 );
@@ -197,19 +205,26 @@ from it, with no browser launch.
 
 `platform_health` (health/token model), `browser_sessions`, the Postgres
 `content` table and the `platforms.is_paused` flag are gone. Connection state now
-lives in `connections` + `session.json`; pause/resume is not implemented.
+lives in `connections` + `session.json`; pause/resume lives in `contents`,
+`ideas.paused_at` and `connections.paused_at`.
 
 ---
 
 # CONTENT INGESTION STRATEGY
 
-Initial source:
+Initial sources:
 * `POST /api/ideas` from the dashboard's Ideas view (topic, base content, platforms)
 * `just create-idea "Topic" "Base content" "mastodon"` for scripted capture
+* `uv run autonomedia-ideas import export.csv --batch <id>` for an exported
+  backlog. Stable ids come from the CSV id or a topic hash; links, hashtags and
+  mentions are extracted into their columns. Re-import leaves existing rows and
+  drafts untouched.
 
-Refinement source:
+Refinement sources:
 * `PUT /api/contents/{idea_id}/{platform}` appends an operator-edited draft row;
   the earlier row is never mutated.
+* `uv run autonomedia-ideas generate` fills only missing (idea, platform) rows
+  with the model or the verbatim template; a second run creates nothing.
 * `latest_content(idea_id, platform)` is what the scheduler types, and what the
   publish path sends verbatim, so editing a draft is the way to change both.
 

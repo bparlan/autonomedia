@@ -11,29 +11,51 @@ from autonomedia.publish import PublishError, check_publish_ready, run_publish
 
 logger = logging.getLogger("api_publish")
 
-router = APIRouter(prefix="/ideas", tags=["publish"])
+router = APIRouter(prefix="/contents", tags=["publish"])
 
 
 class PublishRequest(BaseModel):
-    platform: str
+    """A retry names the content and nothing else."""
+
+    confirm: bool = False
 
 
-@router.post("/{idea_id}/publish", status_code=status.HTTP_202_ACCEPTED)
-async def publish_idea(
-    idea_id: str, payload: PublishRequest, background: BackgroundTasks
+@router.post("/{content_id}/publish", status_code=status.HTTP_202_ACCEPTED)
+async def publish_content(
+    content_id: str, background: BackgroundTasks
 ) -> dict[str, Any]:
-    """Validate the gates and schedule one publish attempt for one platform."""
+    """Validate the gates and schedule one publish attempt for one content."""
     await async_init_db()
     try:
-        check_publish_ready(idea_id, payload.platform)
+        check_publish_ready(content_id)
     except PublishError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
-    background.add_task(run_publish, idea_id, payload.platform, "manual")
-    logger.info(f"Publish scheduled for {idea_id} on {payload.platform}")
+    background.add_task(run_publish, content_id, "manual")
+    logger.info(f"Publish scheduled for content {content_id}")
     return {
-        "idea_id": idea_id,
-        "platform": payload.platform,
+        "content_id": content_id,
         "status": "publishing",
         "attempt": "scheduled",
     }
+
+
+@router.post("/{content_id}/retry", status_code=status.HTTP_202_ACCEPTED)
+async def retry_content(
+    content_id: str, payload: PublishRequest, background: BackgroundTasks
+) -> dict[str, Any]:
+    """Retry explicitly; the confirmation flag keeps a stray click inert."""
+    if not payload.confirm:
+        raise HTTPException(
+            status_code=422,
+            detail="retry requires confirm=true",
+        )
+    await async_init_db()
+    try:
+        check_publish_ready(content_id)
+    except PublishError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    background.add_task(run_publish, content_id, "manual-retry")
+    logger.info(f"Retry scheduled for content {content_id}")
+    return {"content_id": content_id, "status": "publishing", "attempt": "retry"}

@@ -40,6 +40,8 @@ brainstorm → milestone → spec → verification → approve → implement →
 | M18 / M18S1 (INC-18) | Publish path removed; drafts become the contents plane | Complete | `0.10.0` |
 | M18 / M18S2 (INC-19) | Session plane, contents matrix, rail UI; INV-1..INV-5 | **Closed** 2026-12-12 | `0.11.0` |
 | M19 (INC-20) | Bounded operator-triggered Mastodon publish; `approved_at`; publish attempts; compose status correction | **Closed** 2026-12-12 | `0.12.0` |
+| M20 | CSV backlog import; generated per-platform drafts; per-content approval, pause and resume | **Closed** 2026-12-13 | `0.14.0` |
+| M21–M23 | Paced content scheduler; six-platform publish verification; operator schedule rail and halt | **Closed** 2026-12-13 | `0.15.0` |
 
 Historical detail: `plans/autonomedia-mvp-plan-v2.md` (INC-01..INC-17 commit table and
 plan-vs-reality deltas). Retired milestone and system-map documents are in

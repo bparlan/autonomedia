@@ -180,7 +180,7 @@ async def test_unusable_gateway_answers_raise_rewrite_error(
 async def test_first_draft_stores_the_model_body_and_identity(db, monkeypatch):
     replays = []
 
-    async def fake_rewrite(platform, content, *, topic=""):
+    async def fake_rewrite(platform, content, *, topic="", **envelope):
         replays.append((platform, content, topic))
         return Rewrite("model body", "freellmapi", "resolved-x")
 
@@ -198,7 +198,7 @@ async def test_first_draft_stores_the_model_body_and_identity(db, monkeypatch):
 async def test_a_stored_draft_is_reused_without_calling_the_model(db, monkeypatch):
     calls = 0
 
-    async def fake_rewrite(platform, content, *, topic=""):
+    async def fake_rewrite(platform, content, *, topic="", **envelope):
         nonlocal calls
         calls += 1
         return Rewrite("model body", "freellmapi", "resolved-x")
@@ -232,7 +232,7 @@ async def test_preview_reports_a_rewrite_failure_and_stores_no_row(
 ):
     idea_id = store_idea("Topic", "Base content", ["mastodon"])
 
-    async def boom(platform, content, *, topic=""):
+    async def boom(platform, content, *, topic="", **envelope):
         raise RewriteError("boom")
 
     monkeypatch.setattr(drafts, "rewrite_for_platform", boom)
@@ -254,7 +254,7 @@ async def test_preview_returns_the_rewrite_identity_and_stores_one_row(
 ):
     idea_id = store_idea("Topic", "Base content", ["mastodon"])
 
-    async def fake_rewrite(platform, content, *, topic=""):
+    async def fake_rewrite(platform, content, *, topic="", **envelope):
         return Rewrite("model body", "freellmapi", "resolved-x")
 
     monkeypatch.setattr(drafts, "rewrite_for_platform", fake_rewrite)

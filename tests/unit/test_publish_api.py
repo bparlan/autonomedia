@@ -1,23 +1,25 @@
-"""Unit tests for the publish API: validate the gates, schedule one attempt.
+"""Unit tests for the content publish API.
 
 The endpoint is the operator's only trigger. It must answer 202 without waiting
 on a browser, refuse every unsafe state with its mapped 4xx, and hand the
-background task the idea/platform/trigger the preflight just approved.
+background task the content id the preflight just approved.
 """
 
 import pytest
 from fastapi.testclient import TestClient
 
+from autonomedia.browser.session import write_session
+from autonomedia.core.config import settings
 from autonomedia.core.database import (
-    approve_idea,
-    claim_idea_for_publish,
+    approve_content,
+    claim_content_for_publish,
     close_connection,
-    get_idea,
+    get_post_history,
     init_db,
+    pause_content,
     save_content,
     store_idea,
 )
-from autonomedia.core.status import PUBLISHING
 from autonomedia.web.main import app
 from autonomedia.web.routers import publish as publish_router
 
@@ -27,8 +29,11 @@ def db(tmp_path, monkeypatch):
     """Run every query against a throwaway database file."""
     close_connection()
     monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(tmp_path / "publish-api.db"))
+    monkeypatch.setenv("MASTODON_BROWSER_DATA_DIR", str(tmp_path / "mastodon"))
     monkeypatch.setenv("PUBLISH_ENABLED", "true")
     monkeypatch.setenv("PUBLISH_MIN_INTERVAL_SECONDS", "0")
+    monkeypatch.setenv("SCHED_MIN_GAP_MINUTES", "0")
+    monkeypatch.setenv("SCHED_GLOBAL_GAP_MINUTES", "0")
     init_db()
     try:
         yield
@@ -42,134 +47,155 @@ def client(db) -> TestClient:
 
 
 @pytest.fixture
-def scheduled(monkeypatch) -> list[tuple[str, str, str]]:
+def scheduled(monkeypatch) -> list[tuple[str, str]]:
     """Replace the browser-bound task with a recorder; return its calls."""
-    calls: list[tuple[str, str, str]] = []
+    calls: list[tuple[str, str]] = []
 
-    async def fake_run_publish(
-        idea_id: str, platform: str, trigger: str = "manual"
-    ) -> dict:
-        calls.append((idea_id, platform, trigger))
+    def fake_run_publish(content_id: str, trigger: str = "manual") -> dict:
+        calls.append((content_id, trigger))
+        # Mirror the real task: winning the claim is what marks it in flight.
+        assert claim_content_for_publish(content_id) is not None
         return {"outcome": "published"}
 
     monkeypatch.setattr(publish_router, "run_publish", fake_run_publish)
     return calls
 
 
-def make_ready_idea(
+def make_ready_content(
     *,
-    platforms: tuple[str, ...] = ("mastodon",),
-    approved_platform: str = "mastodon",
-) -> str:
-    idea_id = store_idea("topic", "Base content.", list(platforms))
-    approve_idea(idea_id, approved_platform)
-    save_content(idea_id, approved_platform, "Draft body.")
-    return idea_id
+    idea_platforms: tuple[str, ...] = ("mastodon",),
+    platform: str = "mastodon",
+    approved: bool = True,
+    green: bool = True,
+) -> tuple[str, str]:
+    idea_id = store_idea("topic", "Base content.", list(idea_platforms))
+    if green:
+        write_session(settings.profile_dir("mastodon"), "@operator")
+    content_id = save_content(idea_id, platform, "First rendered draft.")["id"]
+    if approved:
+        approve_content(content_id)
+    return idea_id, content_id
 
 
 def test_publish_accepts_and_schedules_exactly_one_attempt(
-    client: TestClient, scheduled: list[tuple[str, str, str]]
+    client: TestClient, scheduled: list[tuple[str, str]]
 ) -> None:
-    idea_id = make_ready_idea()
+    _idea_id, content_id = make_ready_content()
 
-    response = client.post(
-        f"/api/ideas/{idea_id}/publish", json={"platform": "mastodon"}
-    )
+    response = client.post(f"/api/contents/{content_id}/publish")
 
     assert response.status_code == 202
     assert response.json() == {
-        "idea_id": idea_id,
-        "platform": "mastodon",
+        "content_id": content_id,
         "status": "publishing",
         "attempt": "scheduled",
     }
-    assert scheduled == [(idea_id, "mastodon", "manual")]
+    assert scheduled == [(content_id, "manual")]
 
 
 @pytest.mark.parametrize("value", [None, "false", "0"])
 def test_publish_rejects_when_kill_switch_is_off(
     client: TestClient,
-    scheduled: list[tuple[str, str, str]],
+    scheduled: list[tuple[str, str]],
     monkeypatch,
     value: str | None,
 ) -> None:
-    idea_id = make_ready_idea()
+    _idea_id, content_id = make_ready_content()
     if value is None:
         monkeypatch.delenv("PUBLISH_ENABLED", raising=False)
     else:
         monkeypatch.setenv("PUBLISH_ENABLED", value)
 
-    response = client.post(
-        f"/api/ideas/{idea_id}/publish", json={"platform": "mastodon"}
-    )
+    response = client.post(f"/api/contents/{content_id}/publish")
 
     assert response.status_code == 409
+    assert "disabled" in response.json()["detail"]
     assert scheduled == []
 
 
-def test_publish_rejects_a_platform_the_idea_does_not_target(
-    client: TestClient, scheduled: list[tuple[str, str, str]]
+def test_publish_rejects_unapproved_content(
+    client: TestClient, scheduled: list[tuple[str, str]]
 ) -> None:
-    idea_id = make_ready_idea(platforms=("linkedin",), approved_platform="linkedin")
+    _idea_id, content_id = make_ready_content(approved=False)
 
-    response = client.post(
-        f"/api/ideas/{idea_id}/publish", json={"platform": "mastodon"}
-    )
+    response = client.post(f"/api/contents/{content_id}/publish")
 
     assert response.status_code == 409
-    assert "not targeted" in response.json()["detail"]
+    assert "not approved" in response.json()["detail"]
     assert scheduled == []
 
 
-def test_publish_rejects_a_platform_without_an_implementation(
-    client: TestClient, scheduled: list[tuple[str, str, str]]
+def test_publish_rejects_paused_content(
+    client: TestClient, scheduled: list[tuple[str, str]]
 ) -> None:
-    idea_id = make_ready_idea()
+    _idea_id, content_id = make_ready_content()
+    pause_content(content_id)
 
-    response = client.post(
-        f"/api/ideas/{idea_id}/publish", json={"platform": "myspace"}
-    )
+    response = client.post(f"/api/contents/{content_id}/publish")
 
     assert response.status_code == 409
-    assert "not implemented" in response.json()["detail"]
+    assert "paused" in response.json()["detail"]
     assert scheduled == []
 
 
-def test_publish_missing_idea_is_not_found(
-    client: TestClient, scheduled: list[tuple[str, str, str]]
+def test_publish_rejects_a_platform_not_enabled_in_settings(
+    client: TestClient, scheduled: list[tuple[str, str]]
 ) -> None:
-    response = client.post(
-        "/api/ideas/does-not-exist/publish", json={"platform": "mastodon"}
+    _idea_id, content_id = make_ready_content(
+        idea_platforms=("x",), platform="x"
     )
+
+    response = client.post(f"/api/contents/{content_id}/publish")
+
+    assert response.status_code == 409
+    assert "disabled in PUBLISH_PLATFORMS" in response.json()["detail"]
+    assert scheduled == []
+
+
+def test_publish_missing_content_is_not_found(
+    client: TestClient, scheduled: list[tuple[str, str]]
+) -> None:
+    response = client.post("/api/contents/does-not-exist/publish")
 
     assert response.status_code == 404
     assert scheduled == []
 
 
-def test_second_request_cannot_schedule_a_second_attempt(
-    client: TestClient, monkeypatch
+def test_retry_requires_explicit_confirmation(
+    client: TestClient, scheduled: list[tuple[str, str]]
 ) -> None:
-    calls: list[tuple[str, str, str]] = []
+    _idea_id, content_id = make_ready_content()
 
-    async def claiming_run_publish(
-        idea_id: str, platform: str, trigger: str = "manual"
+    refused = client.post(f"/api/contents/{content_id}/retry", json={})
+    accepted = client.post(
+        f"/api/contents/{content_id}/retry", json={"confirm": True}
+    )
+
+    assert refused.status_code == 422
+    assert accepted.status_code == 202
+    assert scheduled == [(content_id, "manual-retry")]
+
+
+def test_second_request_still_answers_accepted_but_cannot_claim_again(
+    client: TestClient, scheduled: list[tuple[str, str]], monkeypatch
+) -> None:
+    idea_id, content_id = make_ready_content()
+
+    def claiming_run_publish(
+        content_id: str, trigger: str = "manual"
     ) -> dict:
-        calls.append((idea_id, platform, trigger))
-        # Mirror the real task: winning the claim is what excludes a second run.
-        assert claim_idea_for_publish(idea_id) is True
+        scheduled.append((content_id, trigger))
+        claim_content_for_publish(content_id)
         return {"outcome": "published"}
 
     monkeypatch.setattr(publish_router, "run_publish", claiming_run_publish)
-    idea_id = make_ready_idea()
-
-    first = client.post(
-        f"/api/ideas/{idea_id}/publish", json={"platform": "mastodon"}
-    )
-    second = client.post(
-        f"/api/ideas/{idea_id}/publish", json={"platform": "mastodon"}
-    )
+    first = client.post(f"/api/contents/{content_id}/publish")
+    second = client.post(f"/api/contents/{content_id}/publish")
 
     assert first.status_code == 202
-    assert get_idea(idea_id)["status"] == PUBLISHING
-    assert second.status_code == 409
-    assert calls == [(idea_id, "mastodon", "manual")]
+    assert second.status_code == 202
+    assert scheduled == [(content_id, "manual"), (content_id, "manual")]
+    attempts = [
+        row for row in get_post_history(idea_id) if row["status"] == "attempting"
+    ]
+    assert len(attempts) == 1

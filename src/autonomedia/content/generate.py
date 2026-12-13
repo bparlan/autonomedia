@@ -14,7 +14,7 @@ import json
 from typing import Any
 
 from autonomedia.ai.freellmapi import RewriteError, rewrite_for_platform
-from autonomedia.content.render import render_draft
+from autonomedia.content.render import idea_envelope, render_draft
 from autonomedia.core.database import (
     get_ideas_by_status,
     init_db,
@@ -80,6 +80,7 @@ async def generate_drafts(
             continue
         report["ideas"] += 1
         topic, content = _seed(idea)
+        envelope = idea_envelope(idea)
 
         for platform in platforms:
             if latest_content(idea["id"], platform) is not None:
@@ -95,7 +96,15 @@ async def generate_drafts(
                 continue
 
             try:
-                rewrite = await rewrite_for_platform(platform, content, topic=topic)
+                rewrite = await rewrite_for_platform(
+                    platform,
+                    content,
+                    topic=topic,
+                    hashtags=envelope["hashtags"],
+                    mentions=envelope["mentions"],
+                    link=envelope["link"],
+                    disclose=envelope["disclose"],
+                )
             except RewriteError:
                 update_idea_status(idea["id"], NEEDS_REVIEW)
                 report["failed"] += 1
@@ -108,11 +117,21 @@ async def generate_drafts(
                 continue
 
             try:
-                body = render_draft(platform, body)
+                body = render_draft(
+                    platform,
+                    body,
+                    hashtags=envelope["hashtags"],
+                    mentions=envelope["mentions"],
+                    link=envelope["link"],
+                    disclose=envelope["disclose"],
+                )
             except ValueError:
-                # No formatter yet (bluesky, threads, facebook_pages): keep the
-                # rewritten body verbatim until M22 supplies per-platform rules.
-                pass
+                # An oversize body is rejected before compose; leave the idea
+                # for editorial review instead of storing text the platform
+                # would cut.
+                update_idea_status(idea["id"], NEEDS_REVIEW)
+                report["needs_review"] += 1
+                continue
 
             save_content(
                 idea["id"],
