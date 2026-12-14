@@ -1,8 +1,8 @@
 {
-  "active_milestone": null,
-  "pipeline_stage": "Closed",
-  "status": "M23 closed 2026-12-13 (v0.15.0) - plans/autonomedia-mvp-plan-v4.md",
+  "active_milestone": "M24",
+  "pipeline_stage": "Implementation",
+  "status": "M24S1 verified 2026-12-14 (v0.16.0) - docs/verifications/V-24S1-01.md",
   "last_milestone": "M23",
   "closure_record": "plans/autonomedia-mvp-plan-v4.md",
-  "next_action": "Operator direction: review the imported batch and enable another platform only after a supervised test post"
+  "next_action": "Operator review of the M24S1 verification; then close M24 or open M25"
 }

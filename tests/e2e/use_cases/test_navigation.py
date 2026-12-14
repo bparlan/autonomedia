@@ -1,6 +1,7 @@
-"""Use-case: left menubar switches between Ideas, Contents, Platforms, Scheduler.
+"""Use-case: left menubar switches between Ideas, Contents, Brands, Platforms,
+and Scheduler.
 
-Guards the navigation contract: four sidebar sections, Ideas active by
+Guards the navigation contract: five sidebar sections, Ideas active by
 default, view swapping without a page reload, and the mobile collapse toggle.
 """
 
@@ -20,14 +21,14 @@ def _view(page: Page, name: str):
     return page.get_by_role("region", name=name)
 
 
-def test_sidebar_exposes_four_sections_with_ideas_active(
+def test_sidebar_exposes_five_sections_with_ideas_active(
     page: Page, dashboard_base_url: str
 ) -> None:
     page.goto(f"{dashboard_base_url}/")
 
     nav = _nav(page)
     expect(nav).to_be_visible()
-    for name in ("Ideas", "Contents", "Platforms", "Scheduler"):
+    for name in ("Ideas", "Contents", "Brands", "Platforms", "Scheduler"):
         expect(nav.get_by_role("button", name=name, exact=True)).to_be_visible()
 
     expect(nav.get_by_role("button", name="Ideas", exact=True)).to_have_attribute(
@@ -35,6 +36,7 @@ def test_sidebar_exposes_four_sections_with_ideas_active(
     )
     expect(_view(page, "Ideas view")).to_be_visible()
     expect(_view(page, "Contents view")).to_be_hidden()
+    expect(_view(page, "Brands view")).to_be_hidden()
     expect(_view(page, "Platforms view")).to_be_hidden()
     expect(_view(page, "Scheduler view")).to_be_hidden()
 
@@ -59,6 +61,57 @@ def test_contents_section_lists_append_only_drafts(
         contents_view.get_by_role("button", name="Apply filters", exact=True)
     ).to_be_visible()
     expect(contents_view.get_by_label("Latest only")).to_be_checked()
+
+
+def test_brands_section_exposes_the_add_form(
+    page: Page, dashboard_base_url: str
+) -> None:
+    page.goto(f"{dashboard_base_url}/")
+
+    nav = _nav(page)
+    expect(nav.get_by_role("button", name="Brands", exact=True)).to_be_visible()
+    nav.get_by_role("button", name="Brands", exact=True).click()
+
+    brands_view = _view(page, "Brands view")
+    expect(brands_view).to_be_visible()
+    expect(_view(page, "Ideas view")).to_be_hidden()
+    expect(
+        nav.get_by_role("button", name="Brands", exact=True)
+    ).to_have_attribute("aria-current", "page")
+
+    add_form = brands_view.get_by_role("group", name="Add brand")
+    expect(add_form.get_by_label("Key")).to_be_visible()
+    expect(add_form.get_by_label("Display name")).to_be_visible()
+    expect(add_form.get_by_label("Include archived")).to_be_visible()
+    expect(add_form.get_by_role("button", name="Add brand", exact=True)).to_be_visible()
+    expect(
+        add_form.get_by_role("button", name="Refresh Brands", exact=True)
+    ).to_be_visible()
+
+    for column in ("Brand", "mastodon", "x", "Checked", "Actions"):
+        expect(
+            brands_view.get_by_role("columnheader", name=column, exact=True)
+        ).to_be_visible()
+
+    add_form.get_by_label("Key").fill("navbrand")
+    add_form.get_by_label("Display name").fill("Nav Brand")
+    add_form.get_by_role("button", name="Add brand", exact=True).click()
+
+    row = brands_view.get_by_role("row").filter(has_text="{{brand:navbrand}}")
+    expect(row).to_be_visible()
+    rename = row.get_by_role("button", name="Rename navbrand")
+    mark_checked = row.get_by_role(
+        "button", name="Mark navbrand handles checked now"
+    )
+    expect(rename).to_be_visible()
+    expect(mark_checked).to_be_visible()
+
+    mark_checked.click()
+    expect(row.locator(".chip")).to_have_text("checked")
+
+    page.once("dialog", lambda dialog: dialog.accept("Nav Brand Renamed"))
+    rename.click()
+    expect(row).to_contain_text("Nav Brand Renamed")
 
 
 def test_platforms_section_lists_supported_platforms(

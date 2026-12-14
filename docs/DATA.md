@@ -136,6 +136,39 @@ CREATE TABLE IF NOT EXISTS contents (
 
 ---
 
+## brands
+
+One row per brand and one handle per brand/platform. `key` is the token suffix
+written as `{{brand:<key>}}` in an idea body and is case-insensitive. Archived
+brands are retained so already-stored drafts keep resolving; the picker and
+coverage report list active brands only. `checked_at` moves only when an
+operator re-checks the row; no request verifies a profile URL. `stale` is
+derived from `BRAND_STALE_DAYS` (default 90) and never stored.
+
+```sql
+CREATE TABLE IF NOT EXISTS brands (
+    key TEXT PRIMARY KEY COLLATE NOCASE,
+    display_name TEXT NOT NULL,
+    checked_at TIMESTAMP,
+    archived_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS brand_handles (
+    brand_key TEXT NOT NULL COLLATE NOCASE,
+    platform TEXT NOT NULL,
+    username TEXT NOT NULL,
+    profile_url TEXT,
+    PRIMARY KEY (brand_key, platform)
+);
+```
+
+`profile_url` is displayed, never sent to a rewrite model. The legacy
+`src/autonomedia/content/mention_registry.json` is imported once by
+`uv run python -m scripts.db.import_mention_registry`; existing rows are never
+overwritten and `twitter` folds onto `x`.
+
+---
+
 ## post_history
 
 Attempt log: one row per platform and attempt. `content_id` links an attempt to

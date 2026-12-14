@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from autonomedia.browser.session import connection_status
-from autonomedia.core.config import PLATFORMS, settings
+from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORMS, settings
 from autonomedia.core.status import (
     ATTEMPTING,
     COMPOSED,
@@ -215,6 +215,22 @@ CREATE TABLE IF NOT EXISTS posting_logs (
     screenshot_path TEXT,
     error_log TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS brands (
+    key TEXT PRIMARY KEY COLLATE NOCASE,
+    display_name TEXT NOT NULL,
+    checked_at TIMESTAMP,
+    archived_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS brand_handles (
+    brand_key TEXT NOT NULL REFERENCES brands(key) ON DELETE CASCADE,
+    platform TEXT NOT NULL,
+    username TEXT NOT NULL,
+    profile_url TEXT,
+    PRIMARY KEY (brand_key, platform)
 )
 """.replace("__POST_HISTORY_DDL__", POST_HISTORY_DDL)
 
@@ -1634,6 +1650,244 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
     return {"now": current.isoformat(), "contents": contents, "publishes": publishes}
 
 
+# --- Brands: one handle per platform, rendered into drafts -------------------
+def _brand_is_stale(checked_at: Any) -> bool:
+    """True when the handle was never checked or the check has aged out."""
+    if not checked_at:
+        return True
+    text = str(checked_at).replace("Z", "+00:00")
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return True
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return datetime.now(UTC) - moment > timedelta(days=settings.brand_stale_days)
+
+
+def _group_brands(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+    """Fold one LEFT JOIN row per handle into one brand record per key."""
+    brands: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        key = row["key"]
+        brand = brands.get(key)
+        if brand is None:
+            brand = brands[key] = {
+                "key": key,
+                "display_name": row["display_name"],
+                "checked_at": row["checked_at"],
+                "archived_at": row["archived_at"],
+                "stale": _brand_is_stale(row["checked_at"]),
+                "handles": {},
+            }
+        if row["platform"]:
+            brand["handles"][row["platform"]] = {
+                "username": row["username"],
+                "profile_url": row["profile_url"],
+            }
+    return list(brands.values())
+
+
+def _brand_select(where: str) -> str:
+    return f"""
+        SELECT b.key, b.display_name, b.checked_at, b.archived_at,
+               h.platform, h.username, h.profile_url
+        FROM brands b
+        LEFT JOIN brand_handles h ON h.brand_key = b.key
+        {where}
+        ORDER BY b.key COLLATE NOCASE, h.platform
+    """
+
+
+def list_brands(include_archived: bool = False) -> list[dict[str, Any]]:
+    """Return brands with their handles; archived rows are opt-in."""
+    where = "" if include_archived else "WHERE b.archived_at IS NULL"
+    with _db_lock:
+        rows = get_pool().execute(_brand_select(where)).fetchall()
+    return _group_brands(rows)
+
+
+def get_brand(key: str) -> dict[str, Any] | None:
+    """Return one brand by key (case-insensitive), archived or not."""
+    with _db_lock:
+        rows = get_pool().execute(
+            _brand_select("WHERE b.key = ? COLLATE NOCASE"), (key,)
+        ).fetchall()
+    brands = _group_brands(rows)
+    return brands[0] if brands else None
+
+
+def create_brand(key: str, display_name: str | None = None) -> dict[str, Any] | None:
+    """Create a brand; ``None`` when the key already exists."""
+    key = key.strip()
+    if not key:
+        return None
+    display = (display_name or key).strip() or key
+    with _db_lock:
+        conn = get_pool()
+        taken = conn.execute(
+            "SELECT 1 FROM brands WHERE key = ? COLLATE NOCASE", (key,)
+        ).fetchone()
+        if taken:
+            return None
+        conn.execute(
+            "INSERT INTO brands (key, display_name) VALUES (?, ?)", (key, display)
+        )
+        conn.commit()
+    return get_brand(key)
+
+
+def update_brand(key: str, display_name: str) -> dict[str, Any] | None:
+    """Rename a brand, keeping its key and handles."""
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute(
+            "UPDATE brands SET display_name = ? WHERE key = ? COLLATE NOCASE",
+            (display_name.strip(), key),
+        )
+        conn.commit()
+        if cursor.rowcount == 0:
+            return None
+    return get_brand(key)
+
+
+def set_brand_handle(
+    key: str,
+    platform: str,
+    username: str,
+    profile_url: str | None = None,
+) -> dict[str, Any] | None:
+    """Insert or replace one platform handle; ``None`` for an unknown brand."""
+    brand = get_brand(key)
+    if brand is None:
+        return None
+    with _db_lock:
+        conn = get_pool()
+        conn.execute(
+            """
+            INSERT INTO brand_handles (brand_key, platform, username, profile_url)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(brand_key, platform) DO UPDATE SET
+                username = excluded.username,
+                profile_url = excluded.profile_url
+            """,
+            (brand["key"], platform, username, profile_url),
+        )
+        conn.commit()
+    return get_brand(key)
+
+
+def add_brand_handle(
+    key: str,
+    platform: str,
+    username: str,
+    profile_url: str | None = None,
+) -> bool:
+    """Insert a handle only when absent; returns whether a row was written."""
+    brand = get_brand(key)
+    if brand is None:
+        return False
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute(
+            "INSERT OR IGNORE INTO brand_handles "
+            "(brand_key, platform, username, profile_url) VALUES (?, ?, ?, ?)",
+            (brand["key"], platform, username, profile_url),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def touch_brand(key: str) -> dict[str, Any] | None:
+    """Record an operator's manual handle check without scraping anything."""
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute(
+            "UPDATE brands SET checked_at = CURRENT_TIMESTAMP "
+            "WHERE key = ? COLLATE NOCASE",
+            (key,),
+        )
+        conn.commit()
+        if cursor.rowcount == 0:
+            return None
+    return get_brand(key)
+
+
+def archive_brand(key: str, archived: bool = True) -> dict[str, Any] | None:
+    """Archive or restore a brand; drafts keep their already-rendered text."""
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute(
+            "UPDATE brands SET archived_at = "
+            "CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE NULL END "
+            "WHERE key = ? COLLATE NOCASE",
+            (1 if archived else 0, key),
+        )
+        conn.commit()
+        if cursor.rowcount == 0:
+            return None
+    return get_brand(key)
+
+
+def brand_index() -> dict[str, dict[str, Any]]:
+    """Return ``{casefolded key: {key, handles: {platform: username}}}``.
+
+    One query loads every brand and handle so token resolution does not issue
+    a query per token. A brand with no handles is present with an empty map,
+    which lets the resolver tell "unknown key" from "no handle on this
+    platform".
+    """
+    with _db_lock:
+        rows = get_pool().execute(
+            """
+            SELECT b.key, h.platform, h.username
+            FROM brands b
+            LEFT JOIN brand_handles h ON h.brand_key = b.key
+            ORDER BY b.key COLLATE NOCASE, h.platform
+            """
+        ).fetchall()
+    index: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        entry = index.setdefault(
+            row["key"].casefold(),
+            {"key": row["key"], "handles": {}},
+        )
+        if row["platform"]:
+            entry["handles"][row["platform"]] = row["username"]
+    return index
+
+
+def brand_coverage() -> list[dict[str, Any]]:
+    """Report active brands missing a handle on a connectable platform."""
+    return [
+        {
+            "key": brand["key"],
+            "missing": [
+                platform
+                for platform in CONNECTABLE_PLATFORMS
+                if platform not in brand["handles"]
+            ],
+        }
+        for brand in list_brands()
+    ]
+
+
+def get_content_variants(idea_id: str, platform: str) -> list[dict[str, Any]]:
+    """Every stored draft for one idea and platform, newest spec first."""
+    with _db_lock:
+        rows = get_pool().execute(
+            """
+            SELECT id, idea_id, platform, spec_id, provider, model, body,
+                   approved_at, paused_at, created_at
+            FROM contents
+            WHERE idea_id = ? AND platform = ?
+            ORDER BY CAST(SUBSTR(spec_id, 2) AS INTEGER) DESC
+            """,
+            (idea_id, platform),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 # --- Async façade wrapper ---------------------------------------------------
 # Callers that `await` these (scheduler.py, tests) get a coroutine; callers
 # that do not (run_manual.py) can call the sync originals above directly.
@@ -1687,6 +1941,15 @@ async_pause_content = _to_async(pause_content)
 async_resume_content = _to_async(resume_content)
 async_latest_contents_for_ideas = _to_async(latest_contents_for_ideas)
 async_upsert_imported_idea = _to_async(upsert_imported_idea)
+async_list_brands = _to_async(list_brands)
+async_get_brand = _to_async(get_brand)
+async_create_brand = _to_async(create_brand)
+async_update_brand = _to_async(update_brand)
+async_set_brand_handle = _to_async(set_brand_handle)
+async_touch_brand = _to_async(touch_brand)
+async_archive_brand = _to_async(archive_brand)
+async_brand_coverage = _to_async(brand_coverage)
+async_get_content_variants = _to_async(get_content_variants)
 
 
 def _rebuild_post_history_without_unique(conn: sqlite3.Connection) -> None:

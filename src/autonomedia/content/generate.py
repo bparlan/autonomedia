@@ -13,13 +13,12 @@ text is stored verbatim (through the formatter when the platform has one).
 import json
 from typing import Any
 
-from autonomedia.ai.freellmapi import RewriteError, rewrite_for_platform
-from autonomedia.content.render import idea_envelope, render_draft
+from autonomedia.ai.freellmapi import RewriteError
+from autonomedia.content.drafts import ensure_draft
 from autonomedia.core.database import (
     get_ideas_by_status,
     init_db,
     latest_content,
-    save_content,
     update_idea_status,
 )
 from autonomedia.core.status import NEEDS_REVIEW
@@ -34,20 +33,6 @@ def _platforms(idea: dict[str, Any]) -> list[str]:
     except (TypeError, ValueError):
         return []
     return [p for p in parsed if isinstance(p, str)]
-
-
-def _seed(idea: dict[str, Any]) -> tuple[str, str]:
-    """Return ``(topic, content)`` for the rewrite prompt.
-
-    A bare-URL row has no body left after extraction; its one line is the
-    exported topic plus the link, which the model (or the template) can carry.
-    """
-    topic = (idea.get("topic") or "").strip()
-    content = (idea.get("base_content") or "").strip()
-    link = idea.get("link_url")
-    if not content and link:
-        content = f"{topic}\n\n{link}".strip()
-    return topic, content
 
 
 async def generate_drafts(
@@ -79,8 +64,6 @@ async def generate_drafts(
         if not platforms:
             continue
         report["ideas"] += 1
-        topic, content = _seed(idea)
-        envelope = idea_envelope(idea)
 
         for platform in platforms:
             if latest_content(idea["id"], platform) is not None:
@@ -90,56 +73,19 @@ async def generate_drafts(
                 report["created"] += 1
                 continue
 
-            if not content:
-                update_idea_status(idea["id"], NEEDS_REVIEW)
-                report["needs_review"] += 1
-                continue
-
             try:
-                rewrite = await rewrite_for_platform(
-                    platform,
-                    content,
-                    topic=topic,
-                    hashtags=envelope["hashtags"],
-                    mentions=envelope["mentions"],
-                    link=envelope["link"],
-                    disclose=envelope["disclose"],
-                )
+                await ensure_draft(idea, platform)
             except RewriteError:
                 update_idea_status(idea["id"], NEEDS_REVIEW)
                 report["failed"] += 1
                 continue
-
-            body = rewrite.text.strip()
-            if not body:
-                update_idea_status(idea["id"], NEEDS_REVIEW)
-                report["needs_review"] += 1
-                continue
-
-            try:
-                body = render_draft(
-                    platform,
-                    body,
-                    hashtags=envelope["hashtags"],
-                    mentions=envelope["mentions"],
-                    link=envelope["link"],
-                    disclose=envelope["disclose"],
-                )
             except ValueError:
-                # An oversize body is rejected before compose; leave the idea
-                # for editorial review instead of storing text the platform
-                # would cut.
+                # An empty or oversize body is rejected before compose; leave
+                # the idea for editorial review instead of storing text the
+                # platform would cut.
                 update_idea_status(idea["id"], NEEDS_REVIEW)
                 report["needs_review"] += 1
                 continue
-
-            save_content(
-                idea["id"],
-                platform,
-                body,
-                provider=rewrite.provider,
-                model=rewrite.model,
-            )
             report["created"] += 1
 
     return report

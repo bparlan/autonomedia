@@ -5,9 +5,13 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from autonomedia.content.brands import unresolved_warnings
+from autonomedia.content.drafts import rerender_draft
+from autonomedia.content.render import draft_limit
 from autonomedia.core.config import PLATFORMS
 from autonomedia.core.database import (
     async_approve_content,
+    async_get_content_variants,
     async_get_contents,
     async_get_idea,
     async_list_contents,
@@ -23,6 +27,21 @@ class ContentEdit(BaseModel):
     body: str
 
 
+def _decorate(row: dict[str, Any]) -> dict[str, Any]:
+    """Add the length budget and unresolved-brand warnings a rail row needs."""
+    body = row.get("body") or ""
+    try:
+        limit: int | None = draft_limit(row["platform"])
+    except ValueError:
+        limit = None
+    return {
+        **row,
+        "chars": len(body),
+        "limit": limit,
+        "warnings": unresolved_warnings(body),
+    }
+
+
 @router.get("")
 async def list_contents(
     idea_id: str | None = None,
@@ -35,15 +54,17 @@ async def list_contents(
 ) -> list[dict[str, Any]]:
     """Return drafts for one idea, or a filtered view for the Contents page."""
     if idea_id:
-        return await async_get_contents(idea_id)
-    return await async_list_contents(
-        latest_only=latest_only,
-        q=q,
-        platform=platform,
-        status=status,
-        limit=limit,
-        offset=offset,
-    )
+        rows = await async_get_contents(idea_id)
+    else:
+        rows = await async_list_contents(
+            latest_only=latest_only,
+            q=q,
+            platform=platform,
+            status=status,
+            limit=limit,
+            offset=offset,
+        )
+    return [_decorate(row) for row in rows]
 
 
 @router.put("/{idea_id}/{platform}")
@@ -58,9 +79,32 @@ async def edit_content(
         raise HTTPException(status_code=404, detail=f"unknown platform: {platform}")
     if await async_get_idea(idea_id) is None:
         raise HTTPException(status_code=404, detail=f"unknown idea: {idea_id}")
-    return await async_save_content(
+    row = await async_save_content(
         idea_id, platform, body, provider="operator", model="operator"
     )
+    return _decorate(row)
+
+
+@router.get("/{idea_id}/{platform}/variants")
+async def list_variants(idea_id: str, platform: str) -> list[dict[str, Any]]:
+    """Every stored spec for one idea and platform, newest first."""
+    if platform not in PLATFORMS:
+        raise HTTPException(status_code=404, detail=f"unknown platform: {platform}")
+    return [
+        _decorate(row)
+        for row in await async_get_content_variants(idea_id, platform)
+    ]
+
+
+@router.post("/{idea_id}/{platform}/rerender", status_code=201)
+async def rerender_content(idea_id: str, platform: str) -> dict[str, Any]:
+    """Re-resolve handles, rewrite and render, then append a new spec row."""
+    if platform not in PLATFORMS:
+        raise HTTPException(status_code=404, detail=f"unknown platform: {platform}")
+    idea = await async_get_idea(idea_id)
+    if idea is None:
+        raise HTTPException(status_code=404, detail=f"unknown idea: {idea_id}")
+    return await rerender_draft(idea, platform)
 
 
 @router.post("/{content_id}/approve")

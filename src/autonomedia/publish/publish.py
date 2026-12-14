@@ -27,6 +27,7 @@ from playwright.async_api import Page
 
 from autonomedia.browser.provider import BrowserProvider
 from autonomedia.browser.session import connection_status, read_session
+from autonomedia.content.brands import UNRESOLVED_CLOSE, UNRESOLVED_MARKER
 from autonomedia.core.config import settings
 from autonomedia.core.database import (
     claim_content_for_publish,
@@ -153,8 +154,16 @@ def check_publish_ready(
         raise PublishConflict("content is paused; resume it first")
     if idea.get("paused_at"):
         raise PublishConflict("idea is paused; resume it first")
-    if not (content.get("body") or "").strip():
+    body = content.get("body") or ""
+    if not body.strip():
         raise PublishConflict("stored draft is empty")
+    if UNRESOLVED_MARKER in body:
+        key = body.split(UNRESOLVED_MARKER, 1)[1].split(UNRESOLVED_CLOSE, 1)[0]
+        raise PublishConflict(
+            f"{platform} draft still contains an unresolved brand token "
+            f"{UNRESOLVED_MARKER}{key}{UNRESOLVED_CLOSE}; "
+            "fix the handle and re-render"
+        )
     if connection_status(settings.profile_dir(platform)) != GREEN:
         raise PublishConflict("session is not connected; connect the platform first")
 

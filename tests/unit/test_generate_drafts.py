@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from autonomedia.ai.freellmapi import RewriteError
-from autonomedia.content import generate
+from autonomedia.content import drafts
 from autonomedia.content.generate import generate_drafts
 from autonomedia.core import database
 from autonomedia.core.database import (
@@ -82,13 +82,42 @@ async def test_bare_url_row_gets_a_one_line_draft(library):
 
 
 @pytest.mark.asyncio
+async def test_generation_stores_the_resolved_brand_handle_not_the_token(library):
+    database.create_brand("acme")
+    database.set_brand_handle("acme", "mastodon", "@acme@mastodon.social")
+    idea_id = store_idea("Topic", "Hi {{brand:acme}}", ["mastodon"])
+
+    report = await generate_drafts()
+
+    assert report["created"] == 1
+    draft = latest_content(idea_id, "mastodon")
+    assert draft is not None
+    assert "@acme@mastodon.social" in draft["body"]
+    assert "{{brand:acme}}" not in draft["body"]
+
+
+@pytest.mark.asyncio
+async def test_idea_without_body_or_link_is_sent_to_review(library):
+    idea_id = store_idea("Topic", "", ["threads"])
+
+    report = await generate_drafts()
+
+    assert report["created"] == 0
+    assert report["needs_review"] == 1
+    assert latest_content(idea_id, "threads") is None
+    idea = get_idea(idea_id)
+    assert idea is not None
+    assert idea["status"] == "needs_review"
+
+
+@pytest.mark.asyncio
 async def test_rewrite_failure_marks_the_idea_for_review(library, monkeypatch):
     idea_id = store_idea("Topic", "Body.", ["mastodon"])
 
     async def fail(*args, **kwargs):
         raise RewriteError("gateway down")
 
-    monkeypatch.setattr(generate, "rewrite_for_platform", fail)
+    monkeypatch.setattr(drafts, "rewrite_for_platform", fail)
 
     report = await generate_drafts()
 

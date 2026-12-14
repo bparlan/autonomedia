@@ -1,3 +1,33 @@
+## [0.16.0] - 2026-12-14
+
+The brand ledger (M24): one registry of brands and their per-platform handles,
+rendered into drafts before rewriting, so each platform gets its own audited
+@handle and an unresolved token can never reach a publish.
+
+### Added
+- `brands` and `brand_handles` tables plus `src/autonomedia/content/brands.py`.
+  `{{brand:<key>}}` tokens resolve per platform and case-insensitively;
+  an unknown brand or a missing handle renders `⟨unresolved:<key>⟩` and reports
+  a warning. Archived brands still resolve so stored text keeps its meaning.
+- A Brands view in the rail: one row per brand, one column per connectable
+  platform, Set/Edit handle, Rename, Mark checked, Archive/Unarchive, and a
+  stale chip driven by `BRAND_STALE_DAYS` (default 90). Only an operator
+  re-check writes `checked_at`; nothing scrapes a profile or verifies a URL.
+- `/api/brands` CRUD, `/coverage`, `/tokens` for the operator picker, and
+  `/api/contents/{idea}/{platform}/rerender` plus `/variants`. Re-rendering
+  appends a new unapproved `contents` row; every earlier `spec_id` stays
+  listed read-only from the Contents surface.
+- Contents rows show `chars/limit` and unresolved warnings; publish preflight
+  refuses an approved body containing an unresolved token with a 409 naming
+  the platform and token.
+- `scripts/db/import_mention_registry.py` promotes the legacy mention registry
+  once and is idempotent: `twitter` folds onto `x` (the `x` value wins), and a
+  second run reports `imported=0 handles=0`.
+
+### Removed
+- `content/transforms/entity_normalizer.py` and its test. Free-text
+  auto-detection no longer rewrites handles; only explicit tokens do.
+
 ## [0.15.0] - 2026-12-13
 
 Paced publishing and the operator surface (M21-M23): approved drafts now move

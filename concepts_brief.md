@@ -1,28 +1,20 @@
-# concepts_brief — Publishing the 2026-12 idea library
+# concepts_brief — Brand Ledger & per-platform handles
 
-**Decisions:** same text returns on a per-idea interval (7 d); platforms by type (RefLink → x/bluesky/mastodon/threads, SelfPromotion → all six); every CSV variant is its own idea; chain stays compose-only (real submit Mastodon only); 003/019 `needs_review`; two empty rows skipped.
+**Aim:** write once; each platform renders its own audited @handle, hashtags and length, so a wrong handle cannot ship and the ledger is the only brand registry.
 
-**Export:** 30 rows, no schedule, one link each — 16 referral links over 12 brands, 14 posts about own properties, 8 topics duplicated as variants. A link farm with a voice, not a calendar.
+**Confirmed:** handles-only (username + URL); `{{brand:key}}` tokens + picker, no auto-detect; unresolved = warning, publish blocked; manual re-check + 90 d stale badge; voice/length in platform profiles.
 
-## Lenses
-- contrarian — the spam unit is one link on several platforms the same day; dedupe on `link_url`.
-- cost — each repeat is a Chromium launch; one daily cap beats a queue engine.
-- ux — show `next_at`/`last_on`; pause is a status, not a column.
-- migration — `scripts/ingest_content.py` `DROP TABLE`s ideas; legacy `approved` → `pending_rewrite`, `approved_at` NULL.
-- sre — one JSON line per attempt; reconcile rows stuck in `publishing`.
-- debt — `scheduled_at`, `cooldown_hours`, `ix_ideas_due` exist unread; publish substring-tests the JSON `platforms` string.
-- catalyst — rotate variants via `contents.spec_id`; nothing new to store.
+## Prior art (blocker)
+`content/mention_registry.json` already holds display_name + per-platform handles (`x`/`twitter` duplicated); `content/transforms/entity_normalizer.py` resolves it by global `str.replace` — the rejected auto-detect, referenced only by its test. Import the data, delete `EntityNormalizer`.
 
-## Breaks today
-1. `get_ready_ideas` ignores `scheduled_at` → every imported row composes on the next tick.
-2. `check_publish_ready` refuses any `published` idea+platform → cycle 2 never runs.
-3. Only mastodon/linkedin/x compose; bluesky/threads/facebook have profiles, no handler.
+## Minimal build
+1. `brands(id, key UNIQUE COLLATE NOCASE, name, checked_at, archived_at)`; `brand_handles(brand_id, platform, username, profile_url, PK)`. `IF NOT EXISTS` only — SQLite cannot add NOT NULL/FK columns to `contents`.
+2. `resolve_brands(text, platform) -> (text, warnings)` in `content/render.py`, before `rewrite_for_platform` and the limit check; never send URLs to the model. Unresolved → `⟨unresolved:key⟩`, publish 409 naming platform + token.
+3. `/api/brands` GET/POST, PATCH `/{id}`, PUT `/{id}/handles/{platform}`, POST `/{id}/recheck|archive`, GET `/api/brands/tokens`. Call `async_init_db()` — only `init_db()` creates tables.
+4. Rail: fifth item; rows = brands, columns = platforms, stale chip, archive not delete.
+5. Drafts store rendered text, so handle edits never reach them: `rerender` appends a `spec_id` (revokes approval); keep `ledger_snapshot` JSON per row.
 
-## Build order
-1. `import` verb: upsert by id, no drop, targets per type, 003/019 `needs_review`.
-2. Due filter + `scheduled_at = now + cooldown_hours`; parse `platforms` in `get_idea`.
-3. Repeat-aware publish gate: cooldown + newest `content_id`.
-4. Daily cap, same-`link_url` dedupe.
-5. Rail: next/last, pause.
+## Extras that pay
+Re-render; `chars/limit` + unresolved count in compose; "no handle on platform X" report; neglect/rotation from `contents.body LIKE '%handle%'` (zero schema). Hashtag library only if `ideas.hashtags` fails; mention tracker needs polling (rejected); variants are `contents.spec_id`.
 
-`ponytail:` no occurrence table, cron, calendar UI or variant table — `scheduled_at`, `cooldown_hours` and `spec_id` carry the loop.
+`ponytail:` two tables, one resolver, reuse the rail; add hashtag sets after the ledger proves it.

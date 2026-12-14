@@ -1,6 +1,6 @@
 {
   "spec_id": "SPEC-AUTONOMEDIA-MVP-V2",
-  "total_increments": 20,
+  "total_increments": 21,
   "increments": [
     {
       "id": "INC-01",
@@ -519,6 +519,50 @@
       ],
       "shipped_in": "eb8ce73",
       "verification": "docs/verifications/V-19S1-01.md"
+    },
+    {
+      "id": "INC-21",
+      "title": "M24S1: brand ledger and platform-handle rendering",
+      "status": "VERIFIED",
+      "spec": "docs/specs/M24S1.md",
+      "allowlist": [
+        "src/autonomedia/content/brands.py",
+        "src/autonomedia/content/drafts.py",
+        "src/autonomedia/content/generate.py",
+        "src/autonomedia/content/transforms/entity_normalizer.py",
+        "src/autonomedia/core/database.py",
+        "src/autonomedia/core/config/settings.py",
+        "src/autonomedia/publish/publish.py",
+        "src/autonomedia/web/app.py",
+        "src/autonomedia/web/routers/brands.py",
+        "src/autonomedia/web/routers/contents.py",
+        "frontend/public/index.html",
+        "frontend/static/app.js",
+        "scripts/db/import_mention_registry.py",
+        "tests/unit/test_brands.py",
+        "tests/unit/test_draft_brands.py",
+        "tests/unit/test_contents_variants.py",
+        "tests/unit/test_import_mention_registry.py",
+        "tests/unit/test_generate_drafts.py",
+        "tests/unit/test_entity_normalizer.py",
+        "tests/e2e/use_cases/test_brands_rail.py",
+        "tests/e2e/use_cases/test_navigation.py",
+        "docs/",
+        ".omp/work_ledger.json"
+      ],
+      "test_command": "just check && just test-file tests/unit/test_brands.py && just test-file tests/unit/test_draft_brands.py && just test-file tests/unit/test_contents_variants.py && just test-file tests/unit/test_import_mention_registry.py && just test-e2e",
+      "acceptance": [
+        "mention_registry.json imports into brands and brand_handles once; twitter and x collapse to x and a second import inserts nothing",
+        "EntityNormalizer and its test are deleted; no code path performs free-text auto-detection",
+        "{{brand:key}} tokens resolve before rewrite_for_platform, case-insensitively, and profile_url never reaches the model",
+        "an unknown key or a missing per-platform handle renders an unresolved marker, reports a warning and blocks publish with 409",
+        "the rail exposes a Brands page with a stale chip after BRAND_STALE_DAYS and archive instead of delete",
+        "re-render appends a new unapproved contents row; stored drafts are never mutated and handle edits never rewrite history",
+        "GET variants lists every spec_id for an idea and platform",
+        "init_db stays idempotent: new tables use CREATE TABLE IF NOT EXISTS and contents gains no ALTER"
+      ],
+      "verification": "docs/verifications/V-24S1-01.md",
+      "notes": "Implemented 2026-12-14 from concepts_brief.md; hashtag library and mention/reply tracker explicitly out of scope. Shipped tests are test_brands.py (19), test_draft_brands.py (13), test_contents_variants.py (6), test_import_mention_registry.py (3) and test_brands_rail.py (4 e2e); the spec's anticipated per-area filenames were consolidated. Gate reproduced before commit: just check clean, 540 unit, 9 integration, 13 e2e."
     }
   ]
 }

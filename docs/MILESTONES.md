@@ -21,13 +21,12 @@ brainstorm → milestone → spec → verification → approve → implement →
 
 ## Current state
 
-- Active milestone: none. **M19 closed** 2026-12-12 (`0.12.0`);
-  `docs/archive/M19-closure.md`.
-- Open specs or verifications: none. M19 shipped as `docs/specs/M19S1.md` with
-  `docs/verifications/V-19S1-01.md`.
-- Next contract: needs a new milestone, a new spec, and a new ledger entry with
-  a bumped `spec_id`. M20 (LLM rewrite + review) and M21 (unattended scheduling)
-  remain proposals in `plans/autonomedia-mvp-plan-v3.md`.
+- Active milestone: **M24** — brand ledger and platform-handle rendering.
+  Spec `docs/specs/M24S1.md`; implementation verified 2026-12-14.
+- Open specs or verifications: M24S1 implemented; `docs/verifications/V-24S1-01.md`
+  records the gates and contract checks.
+- Next contract: operator review of M24S1; then close M24 or open M25. Ledger
+  entry `INC-21` is `VERIFIED`.
 
 ## History
 
@@ -42,6 +41,7 @@ brainstorm → milestone → spec → verification → approve → implement →
 | M19 (INC-20) | Bounded operator-triggered Mastodon publish; `approved_at`; publish attempts; compose status correction | **Closed** 2026-12-12 | `0.12.0` |
 | M20 | CSV backlog import; generated per-platform drafts; per-content approval, pause and resume | **Closed** 2026-12-13 | `0.14.0` |
 | M21–M23 | Paced content scheduler; six-platform publish verification; operator schedule rail and halt | **Closed** 2026-12-13 | `0.15.0` |
+| M24 | Brand ledger; per-platform handle rendering; re-render; variants | **Implemented** 2026-12-14 (`V-24S1-01`) | `0.16.0` |
 
 Historical detail: `plans/autonomedia-mvp-plan-v2.md` (INC-01..INC-17 commit table and
 plan-vs-reality deltas). Retired milestone and system-map documents are in

@@ -207,6 +207,11 @@
         .facts dt { color: var(--muted); }
         .facts dd { margin: 0; }
         .table-wrap { overflow-x: auto; margin-top: 1rem; }
+        .brand-table { font-size: 0.82rem; }
+        .brand-table th, .brand-table td { white-space: nowrap; padding: 0.45rem 0.35rem; }
+        .brand-table .handle-cell button { margin-left: 0.3rem; }
+        .brand-table button { padding: 0.35rem 0.5rem; }
+        .brand-table .chip { white-space: nowrap; }
         table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
         th, td {
             text-align: left;
@@ -456,6 +461,26 @@
         }
         .section-heading h4 { margin: 0; }
         .approval-note { margin: 0.35rem 0 0; font-size: 0.8rem; }
+        .brand-add {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            align-items: end;
+            margin: 1rem 0;
+        }
+        .brand-add .filter-group { margin: 0; }
+        .handle-list { display: grid; gap: 0.25rem; font-size: 0.85rem; }
+        .handle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+        }
+        .handle-row .handle-name { overflow-wrap: anywhere; }
+        .handle-row button { padding: 0.15rem 0.45rem; font-size: 0.75rem; }
+        .chip.stale { color: var(--warning); border-color: var(--warning); }
+        .chip.fresh { color: var(--success); border-color: var(--success); }
+        .coverage-line { margin: 0.5rem 0 0; font-size: 0.85rem; }
         [hidden] { display: none !important; }
         #nav-toggle { display: none; margin: 0.75rem; }
         @media (max-width: 768px) {
@@ -489,6 +514,7 @@
             <div class="rail-section">Workspace</div>
             <button type="button" class="nav-item" data-view="ideas" aria-current="page">Ideas</button>
             <button type="button" class="nav-item" data-view="contents">Contents</button>
+            <button type="button" class="nav-item" data-view="brands">Brands</button>
             <button type="button" class="nav-item" data-view="platforms">Platforms</button>
             <button type="button" class="nav-item" data-view="scheduler">Scheduler</button>
         </nav>
@@ -669,6 +695,45 @@
                             </div>
                         </div>
                     </article>
+                </div>
+            </section>
+
+            <section id="view-brands" class="view" role="region" aria-label="Brands view" hidden>
+                <div class="card">
+                    <h2>Brands</h2>
+                    <p class="muted">Write <code>{{brand:key}}</code> in an idea body; the draft resolves it to the right username for the platform it is rendered for. Drafts never carry the token to a post box — an unresolved token blocks publishing.</p>
+                    <div class="brand-add" role="group" aria-label="Add brand">
+                        <div class="filter-group">
+                            <label for="brand-key">Key</label>
+                            <input type="text" id="brand-key" placeholder="e.g. openai">
+                        </div>
+                        <div class="filter-group">
+                            <label for="brand-name">Display name</label>
+                            <input type="text" id="brand-name" placeholder="e.g. OpenAI">
+                        </div>
+                        <div class="filter-group checkbox">
+                            <input type="checkbox" id="brand-include-archived">
+                            <label for="brand-include-archived">Include archived</label>
+                        </div>
+                        <button id="brand-add-btn" type="button">Add brand</button>
+                        <button id="brand-refresh-btn" type="button">Refresh Brands</button>
+                    </div>
+                    <p id="brand-status" class="muted" role="status" aria-live="polite"></p>
+                    <p id="brand-coverage" class="coverage-line muted"></p>
+                    <div class="table-wrap">
+                        <table class="brand-table">
+                            <thead>
+                                <tr id="brand-head-row">
+                                    <th scope="col">Brand</th>
+                                    <th scope="col">Checked</th>
+                                    <th scope="col">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="brands-tbody">
+                                <tr><td colspan="3" class="muted">Loading brands…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </section>
 

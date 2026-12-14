@@ -52,6 +52,14 @@ class Settings:
         }
 
     @property
+    def brand_stale_days(self) -> int:
+        """Days after which a manual brand handle check is considered stale."""
+        try:
+            return max(0, int(os.getenv("BRAND_STALE_DAYS", "90")))
+        except ValueError:
+            return 90
+
+    @property
     def publish_min_interval_seconds(self) -> float:
         return float(os.getenv("PUBLISH_MIN_INTERVAL_SECONDS", "30"))
 

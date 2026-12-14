@@ -376,7 +376,7 @@ async function triggerPost() {
 }
 
 // Sidebar navigation: swap views without a page reload.
-const VIEW_NAMES = ['ideas', 'contents', 'platforms', 'scheduler'];
+const VIEW_NAMES = ['ideas', 'contents', 'brands', 'platforms', 'scheduler'];
 
 function switchView(viewName) {
     for (const name of VIEW_NAMES) {
@@ -396,6 +396,8 @@ function switchView(viewName) {
         loadConnections();
     } else if (viewName === 'contents') {
         loadContents();
+    } else if (viewName === 'brands') {
+        loadBrands();
     } else if (viewName === 'scheduler') {
         loadScheduler();
     }
@@ -982,6 +984,16 @@ async function loadContents() {
             body.className = 'draft-body';
             body.textContent = draft.body;
             bodyCell.appendChild(body);
+            const badges = document.createElement('div');
+            badges.className = 'attempt-note';
+            const limit = draft.limit == null ? 'no limit' : draft.limit;
+            badges.textContent = `${draft.chars}/${limit} chars`;
+            if (Array.isArray(draft.warnings) && draft.warnings.length) {
+                badges.classList.add('failed');
+                const keys = draft.warnings.map((warning) => warning.key || warning.token).join(', ');
+                badges.textContent += ` · unresolved: ${keys}`;
+            }
+            bodyCell.appendChild(badges);
 
             const specCell = document.createElement('td');
             const spec = document.createElement('div');
@@ -1010,6 +1022,24 @@ async function loadContents() {
                 );
                 checkBtn.addEventListener('click', () => runComposerCheck(draft.idea_id, draft.platform, checkBtn));
                 actions.appendChild(checkBtn);
+                const rerenderBtn = document.createElement('button');
+                rerenderBtn.type = 'button';
+                rerenderBtn.textContent = 'Re-render';
+                rerenderBtn.setAttribute(
+                    'aria-label',
+                    `Re-resolve brand handles and rerender the ${draft.platform} draft for ${draft.idea_id}`,
+                );
+                rerenderBtn.addEventListener('click', () => rerenderDraft(draft, rerenderBtn));
+                actions.appendChild(rerenderBtn);
+                const versionsBtn = document.createElement('button');
+                versionsBtn.type = 'button';
+                versionsBtn.textContent = 'Versions';
+                versionsBtn.setAttribute(
+                    'aria-label',
+                    `List stored versions for the ${draft.platform} draft of ${draft.idea_id}`,
+                );
+                versionsBtn.addEventListener('click', () => toggleVariants(draft, bodyCell, versionsBtn));
+                actions.appendChild(versionsBtn);
             } else {
                 const stale = document.createElement('span');
                 stale.className = 'muted';
@@ -1325,6 +1355,305 @@ function renderComposerCheck(result) {
     }
 }
 
+// Brands: one handle per platform, resolved into every draft before it ships.
+let brandPlatformsCache = null;
+
+async function loadBrandPlatforms() {
+    if (brandPlatformsCache) return brandPlatformsCache;
+    try {
+        const response = await fetch('/api/connections');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const rows = await response.json();
+        brandPlatformsCache = rows
+            .filter((row) => row.connectable !== false)
+            .map((row) => row.platform);
+    } catch (err) {
+        brandPlatformsCache = [];
+    }
+    return brandPlatformsCache;
+}
+
+function setBrandStatus(message, tone) {
+    const status = document.getElementById('brand-status');
+    status.textContent = message || '';
+    status.className = tone === 'error' ? 'composer-note error' : 'muted';
+}
+
+async function brandRequest(path, options) {
+    const response = await fetch(path, options);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    return data;
+}
+
+async function addBrand() {
+    const keyInput = document.getElementById('brand-key');
+    const nameInput = document.getElementById('brand-name');
+    const key = keyInput.value.trim();
+    const displayName = nameInput.value.trim();
+    if (!key) {
+        setBrandStatus('A key is required.', 'error');
+        return;
+    }
+    const button = document.getElementById('brand-add-btn');
+    button.disabled = true;
+    try {
+        await brandRequest('/api/brands', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key, display_name: displayName || null }),
+        });
+        keyInput.value = '';
+        nameInput.value = '';
+        setBrandStatus(`Added ${key}.`);
+        await loadBrands();
+    } catch (err) {
+        setBrandStatus(`Add failed: ${err.message}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function saveBrandHandle(key, platform, button) {
+    const username = window.prompt(
+        `@handle for ${key} on ${platform}`,
+        button.dataset.current || '',
+    );
+    if (username === null) return;
+    const trimmed = username.trim();
+    if (!trimmed) {
+        setBrandStatus('A handle cannot be empty.', 'error');
+        return;
+    }
+    button.disabled = true;
+    try {
+        await brandRequest(
+            `/api/brands/${encodeURIComponent(key)}/handles/${encodeURIComponent(platform)}`,
+            {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: trimmed }),
+            },
+        );
+        setBrandStatus(`Saved ${key} on ${platform}.`);
+        await loadBrands();
+    } catch (err) {
+        setBrandStatus(`Handle save failed: ${err.message}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function brandAction(key, action, button) {
+    button.disabled = true;
+    try {
+        await brandRequest(
+            `/api/brands/${encodeURIComponent(key)}/${action}`,
+            { method: 'POST' },
+        );
+        const label = action === 'recheck' ? 'Mark checked' : action;
+        setBrandStatus(`${label} applied to ${key}.`);
+        await loadBrands();
+    } catch (err) {
+        setBrandStatus(`${action} failed: ${err.message}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function rerenderDraft(draft, button) {
+    button.disabled = true;
+    try {
+        await brandRequest(
+            `/api/contents/${encodeURIComponent(draft.idea_id)}/${encodeURIComponent(draft.platform)}/rerender`,
+            { method: 'POST' },
+        );
+        await loadContents();
+    } catch (err) {
+        window.alert(`Re-render failed: ${err.message}`);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function toggleVariants(draft, cell, button) {
+    const open = cell.querySelector('.variant-list');
+    if (open) {
+        open.remove();
+        button.textContent = 'Versions';
+        return;
+    }
+    button.disabled = true;
+    try {
+        const rows = await brandRequest(
+            `/api/contents/${encodeURIComponent(draft.idea_id)}/${encodeURIComponent(draft.platform)}/variants`,
+        );
+        const list = document.createElement('div');
+        list.className = 'variant-list';
+        for (const row of rows) {
+            const line = document.createElement('div');
+            line.className = 'attempt-note';
+            const limit = row.limit == null ? 'no limit' : row.limit;
+            line.textContent = `${row.spec_id} · ${row.created_at} · ${row.provider}/${row.model} · ${row.chars}/${limit} chars`;
+            const body = document.createElement('div');
+            body.className = 'draft-body';
+            body.textContent = row.body;
+            list.append(line, body);
+        }
+        cell.appendChild(list);
+        button.textContent = 'Hide versions';
+    } catch (err) {
+        window.alert(`Versions failed: ${err.message}`);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function renameBrand(brand, button) {
+    const displayName = window.prompt(`Display name for ${brand.key}:`, brand.display_name);
+    if (displayName == null) return;
+    const trimmed = displayName.trim();
+    if (!trimmed) {
+        setBrandStatus('Display name must not be empty.', 'error');
+        return;
+    }
+    button.disabled = true;
+    try {
+        await brandRequest(`/api/brands/${encodeURIComponent(brand.key)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ display_name: trimmed }),
+        });
+        setBrandStatus(`Renamed ${brand.key} to ${trimmed}.`);
+        await loadBrands();
+    } catch (err) {
+        setBrandStatus(`Rename failed: ${err.message}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function buildBrandHead(platforms) {
+    const head = document.getElementById('brand-head-row');
+    head.innerHTML = '';
+    for (const label of ['Brand', ...platforms, 'Checked', 'Actions']) {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = label;
+        head.appendChild(th);
+    }
+}
+
+async function loadBrands() {
+    const tbody = document.getElementById('brands-tbody');
+    tbody.innerHTML = '';
+    try {
+        const includeArchived = document.getElementById('brand-include-archived').checked;
+        const platforms = await loadBrandPlatforms();
+        buildBrandHead(platforms);
+        const [brands, coverage] = await Promise.all([
+            brandRequest(`/api/brands?include_archived=${includeArchived}`),
+            brandRequest('/api/brands/coverage'),
+        ]);
+        const gaps = coverage.filter((entry) => (entry.missing || []).length);
+        document.getElementById('brand-coverage').textContent = gaps.length
+            ? `Missing handles — ${gaps.map((entry) => `${entry.key}: ${entry.missing.join(', ')}`).join(' · ')}`
+            : 'Every active brand has a handle on every connectable platform.';
+        if (!brands.length) {
+            const row = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = platforms.length + 3;
+            cell.className = 'muted';
+            cell.textContent = 'No brands yet. Add one above.';
+            row.appendChild(cell);
+            tbody.appendChild(row);
+            return;
+        }
+        for (const brand of brands) {
+            const row = document.createElement('tr');
+            const brandCell = document.createElement('td');
+            const name = document.createElement('div');
+            name.textContent = brand.display_name;
+            const token = document.createElement('code');
+            token.className = 'muted-id';
+            token.textContent = `{{brand:${brand.key}}}`;
+            brandCell.append(name, token);
+            if (brand.archived_at) {
+                const archived = document.createElement('span');
+                archived.className = 'chip paused';
+                archived.textContent = 'archived';
+                brandCell.appendChild(archived);
+            }
+
+            const handleCells = [];
+            for (const platform of platforms) {
+                const handle = (brand.handles || {})[platform];
+                const cell = document.createElement('td');
+                cell.className = 'handle-cell';
+                const text = document.createElement('span');
+                text.className = 'handle-name';
+                text.textContent = handle ? handle.username : '—';
+                if (!handle) text.classList.add('muted');
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = handle ? 'Edit' : 'Set';
+                button.dataset.current = handle ? handle.username : '';
+                button.dataset.platform = platform;
+                button.setAttribute(
+                    'aria-label',
+                    `${handle ? 'Edit' : 'Set'} ${brand.key} ${platform} handle`,
+                );
+                button.addEventListener('click', () => saveBrandHandle(brand.key, platform, button));
+                cell.append(text, button);
+                handleCells.push(cell);
+            }
+
+            const checkedCell = document.createElement('td');
+            const chip = document.createElement('span');
+            chip.className = `chip ${brand.stale ? 'stale' : 'fresh'}`;
+            chip.textContent = brand.stale ? 'stale' : 'checked';
+            const when = document.createElement('div');
+            when.className = 'muted-id';
+            when.textContent = brand.checked_at || 'never';
+            checkedCell.append(chip, when);
+
+            const actionsCell = document.createElement('td');
+            const actions = document.createElement('div');
+            actions.className = 'row-actions';
+            const renameButton = document.createElement('button');
+            renameButton.type = 'button';
+            renameButton.textContent = 'Rename';
+            renameButton.setAttribute('aria-label', `Rename ${brand.key}`);
+            renameButton.addEventListener('click', () => renameBrand(brand, renameButton));
+            actions.appendChild(renameButton);
+            const recheckButton = document.createElement('button');
+            recheckButton.type = 'button';
+            recheckButton.textContent = 'Mark checked';
+            recheckButton.setAttribute('aria-label', `Mark ${brand.key} handles checked now`);
+            recheckButton.addEventListener('click', () => brandAction(brand.key, 'recheck', recheckButton));
+            actions.appendChild(recheckButton);
+            const archiveAction = brand.archived_at ? 'unarchive' : 'archive';
+            const archiveButton = document.createElement('button');
+            archiveButton.type = 'button';
+            archiveButton.textContent = brand.archived_at ? 'Unarchive' : 'Archive';
+            archiveButton.setAttribute('aria-label', `${archiveButton.textContent} ${brand.key}`);
+            archiveButton.addEventListener('click', () => brandAction(brand.key, archiveAction, archiveButton));
+            actions.appendChild(archiveButton);
+            actionsCell.appendChild(actions);
+
+            row.append(brandCell, ...handleCells, checkedCell, actionsCell);
+            tbody.appendChild(row);
+        }
+    } catch (err) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 9;
+        cell.textContent = `Error: ${err.message}`;
+        row.appendChild(cell);
+        tbody.appendChild(row);
+    }
+}
+
 // Initial update
 buildPlatformPicker('create-platforms');
 buildPlatformPicker('preview-platforms');
@@ -1350,6 +1679,9 @@ document.getElementById('trigger-btn').addEventListener('click', triggerPost);
 document.getElementById('create-btn').addEventListener('click', createIdea);
 document.getElementById('refresh-ideas-btn')?.addEventListener('click', loadIdeas);
 document.getElementById('refresh-contents-btn')?.addEventListener('click', loadContents);
+document.getElementById('brand-add-btn')?.addEventListener('click', addBrand);
+document.getElementById('brand-refresh-btn')?.addEventListener('click', loadBrands);
+document.getElementById('brand-include-archived')?.addEventListener('change', loadBrands);
 document.getElementById('sched-refresh-btn')?.addEventListener('click', loadScheduler);
 document.getElementById('ideas-filter-btn').addEventListener('click', loadIdeas);
 document.getElementById('contents-filter-btn').addEventListener('click', loadContents);

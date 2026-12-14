@@ -1,0 +1,227 @@
+"""Use-case: the Brands rail surface, from navigation to stored draft text.
+
+The Brands table is a matrix: rows are brands, columns are the connectable
+platforms. Handle edits change what a *future* render will resolve; they never
+rewrite a stored draft. These tests drive state through the public API, then
+assert what the rail actually displays.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from playwright.sync_api import APIResponse, Page, expect
+
+pytestmark = pytest.mark.e2e
+
+# The connectable platforms the rails table must expose, one column each.
+CONNECTABLE_PLATFORMS = (
+    "mastodon",
+    "linkedin",
+    "x",
+    "threads",
+    "bluesky",
+    "facebook_pages",
+)
+
+
+def _payload(response: APIResponse) -> Any:
+    assert response.ok, f"HTTP {response.status}: {response.text()}"
+    return response.json()
+
+
+def _nav(page: Page):
+    return page.get_by_role("navigation", name="Main navigation")
+
+
+def _brands_view(page: Page):
+    return page.get_by_role("region", name="Brands view")
+
+
+def _brand_row(brands_view, key: str):
+    return brands_view.get_by_role("row").filter(has_text=f"{{{{brand:{key}}}}}")
+
+
+def _create_brand(page: Page, base_url: str, key: str, display_name: str | None = None):
+    payload: dict[str, Any] = {"key": key}
+    if display_name is not None:
+        payload["display_name"] = display_name
+    return _payload(page.request.post(f"{base_url}/api/brands", data=payload))
+
+
+def test_brands_rail_navigates_to_the_brands_table(
+    page: Page, dashboard_base_url: str
+) -> None:
+    page.goto(f"{dashboard_base_url}/")
+
+    brands_button = _nav(page).get_by_role("button", name="Brands", exact=True)
+    expect(brands_button).to_be_visible()
+    brands_button.click()
+
+    brands_view = _brands_view(page)
+    expect(brands_view).to_be_visible()
+    expect(brands_button).to_have_attribute("aria-current", "page")
+    expect(brands_view.get_by_role("table")).to_be_visible()
+    expect(
+        brands_view.get_by_role("columnheader", name="Brand", exact=True)
+    ).to_be_visible()
+
+
+def test_brand_table_has_one_column_per_connectable_platform_and_a_stale_chip(
+    page: Page, dashboard_base_url: str
+) -> None:
+    missing_key = "e2e-brands-missing"
+    fresh_key = "e2e-brands-fresh"
+    _create_brand(page, dashboard_base_url, missing_key, "E2E Missing Handles")
+    _create_brand(page, dashboard_base_url, fresh_key, "E2E Fresh Handles")
+    # A manual re-check is the only way a brand becomes fresh; a new brand has
+    # checked_at NULL and must stay stale until this call.
+    _payload(page.request.post(f"{dashboard_base_url}/api/brands/{fresh_key}/recheck"))
+
+    page.goto(f"{dashboard_base_url}/")
+    _nav(page).get_by_role("button", name="Brands", exact=True).click()
+    brands_view = _brands_view(page)
+
+    for column in ("Brand", *CONNECTABLE_PLATFORMS, "Checked", "Actions"):
+        expect(
+            brands_view.get_by_role("columnheader", name=column, exact=True)
+        ).to_be_visible()
+    expect(brands_view.get_by_role("columnheader")).to_have_count(
+        3 + len(CONNECTABLE_PLATFORMS)
+    )
+
+    missing_row = _brand_row(brands_view, missing_key)
+    expect(missing_row).to_be_visible()
+    handle_names = missing_row.locator("td.handle-cell .handle-name")
+    expect(handle_names).to_have_count(len(CONNECTABLE_PLATFORMS))
+    for index, platform in enumerate(CONNECTABLE_PLATFORMS):
+        expect(
+            missing_row.get_by_role(
+                "button", name=f"Set {missing_key} {platform} handle", exact=True
+            )
+        ).to_be_visible()
+        expect(handle_names.nth(index)).to_have_text("—")
+
+    stale_chip = missing_row.locator(".chip.stale")
+    expect(stale_chip).to_have_count(1)
+    expect(stale_chip).to_have_text("stale")
+    expect(missing_row).to_contain_text("never")
+
+    fresh_row = _brand_row(brands_view, fresh_key)
+    expect(fresh_row).to_be_visible()
+    fresh_chip = fresh_row.locator(".chip.fresh")
+    expect(fresh_chip).to_have_count(1)
+    expect(fresh_chip).to_have_text("checked")
+    expect(fresh_row.locator(".chip.stale")).to_have_count(0)
+    expect(fresh_row).not_to_contain_text("never")
+
+
+def test_archiving_removes_a_brand_until_include_archived_is_toggled(
+    page: Page, dashboard_base_url: str
+) -> None:
+    key = "e2e-brands-archive"
+    _create_brand(page, dashboard_base_url, key, "E2E Archived Brand")
+
+    page.goto(f"{dashboard_base_url}/")
+    _nav(page).get_by_role("button", name="Brands", exact=True).click()
+    brands_view = _brands_view(page)
+
+    row = _brand_row(brands_view, key)
+    expect(row).to_be_visible()
+    row.get_by_role("button", name=f"Archive {key}", exact=True).click()
+    expect(row).to_have_count(0)
+
+    add_form = brands_view.get_by_role("group", name="Add brand")
+    add_form.get_by_label("Include archived").check()
+    add_form.get_by_role("button", name="Refresh Brands", exact=True).click()
+
+    expect(row).to_be_visible()
+    expect(row.locator(".chip.paused")).to_have_text("archived")
+    expect(
+        row.get_by_role("button", name=f"Unarchive {key}", exact=True)
+    ).to_be_visible()
+
+
+def test_handle_edit_keeps_stored_draft_text_until_an_explicit_rerender(
+    page: Page, dashboard_base_url: str
+) -> None:
+    key = "e2e-brands-draft"
+    old_handle = "e2e_old_handle"
+    new_handle = "e2e_new_handle"
+    first_body = f"Rail draft v1 mentions @{old_handle} verbatim."
+    second_body = f"Rail draft v2 still mentions @{old_handle} verbatim."
+
+    _create_brand(page, dashboard_base_url, key, "E2E Draft Brand")
+    _payload(
+        page.request.put(
+            f"{dashboard_base_url}/api/brands/{key}/handles/mastodon",
+            data={"username": old_handle},
+        )
+    )
+
+    idea = _payload(
+        page.request.post(
+            f"{dashboard_base_url}/api/ideas",
+            data={
+                "topic": "E2E brand draft text",
+                "content": "A launch note that names a brand.",
+                "platforms": ["mastodon"],
+            },
+        )
+    )
+    idea_id = idea["idea_id"]
+    contents_url = f"{dashboard_base_url}/api/contents/{idea_id}/mastodon"
+    _payload(page.request.put(contents_url, data={"body": first_body}))
+    _payload(page.request.put(contents_url, data={"body": second_body}))
+
+    variants_url = f"{contents_url}/variants"
+    before = [
+        (row["spec_id"], row["body"])
+        for row in _payload(page.request.get(variants_url))
+    ]
+    assert len(before) == 2
+    assert {body for _, body in before} == {first_body, second_body}
+
+    updated = _payload(
+        page.request.put(
+            f"{dashboard_base_url}/api/brands/{key}/handles/mastodon",
+            data={"username": new_handle},
+        )
+    )
+    assert updated["handles"]["mastodon"]["username"] == new_handle
+
+    after = [
+        (row["spec_id"], row["body"])
+        for row in _payload(page.request.get(variants_url))
+    ]
+    assert after == before
+
+    # The Contents surface must still show the text rendered from the old
+    # handle; only an explicit re-render appends the new one.
+    page.goto(f"{dashboard_base_url}/")
+    _nav(page).get_by_role("button", name="Contents", exact=True).click()
+    contents_view = page.get_by_role("region", name="Contents view")
+    row = contents_view.get_by_role("row").filter(has_text=idea_id)
+    expect(row).to_be_visible()
+    expect(row).to_contain_text(second_body)
+    expect(row).not_to_contain_text(new_handle)
+
+    row.get_by_role(
+        "button",
+        name=f"List stored versions for the mastodon draft of {idea_id}",
+        exact=True,
+    ).click()
+    versions = row.locator(".variant-list")
+    expect(versions).to_be_visible()
+    for spec_id, body in before:
+        expect(versions).to_contain_text(spec_id)
+        expect(versions).to_contain_text(body)
+    expect(versions).not_to_contain_text(new_handle)
+
+    # Listing versions is read-only: no new spec row appeared.
+    final = [
+        (row["spec_id"], row["body"])
+        for row in _payload(page.request.get(variants_url))
+    ]
+    assert final == before
