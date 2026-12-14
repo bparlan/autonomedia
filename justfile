@@ -15,6 +15,7 @@ help:
 	@echo "  just run-scheduler   # Start the background scheduler (runs forever)"
 	@echo "  just serve          # Start the web server and dashboard"
 	@echo "  just test-e2e     # Run Playwright use-case E2E suite (self-contained)"
+	@echo "  just verify       # Run the full local gate (static + unit + integration + E2E)"
 	@echo "  just mutate       # Mutation-test cross-module behavior (see [tool.mutmut])"
 
 health:
@@ -75,6 +76,13 @@ gate scope paths="tests/":
 	@just check
 	@just test-collect "{{paths}}"
 	@just graph-scope-check "{{scope}}"
+
+# Full local gate: static checks, unit, integration, and E2E use cases.
+verify:
+	@just check
+	@uv run python -m pytest tests/unit -q
+	@uv run python -m pytest tests/integration -q
+	@just test-e2e
 
 # Single-Test Mutation Oracle Pass (mutmut for pure Python)
 mutate:

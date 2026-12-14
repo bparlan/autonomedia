@@ -75,6 +75,7 @@ src/autonomedia.egg-info/
 
 # Generated reports / runtime output
 storage/data/
+reports/
 # Ladybug graph / worktrees
 .omp/worktrees/
 .omp/graph/

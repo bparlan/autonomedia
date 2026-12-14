@@ -3,7 +3,7 @@
   "purpose": "Local-first authoring runtime: ideas become deterministic per-platform drafts, reviewed and edited in a local rail. Nothing is published (M18, INV-1).",
   "root_files": {
     ".env.example": "Every environment variable the code reads; no secrets required.",
-    ".gitignore": "Python caches, venvs, runtime/ and storage/ artifacts, .env, human_notes.md.",
+    ".gitignore": "Python caches, venvs, runtime/ and storage/ artifacts, generated reports/, .env, human_notes.md.",
     ".mise.toml": "Toolchain pins for mise (python 3.12, just, uv).",
     ".pre-commit-config.yaml": "Pre-commit hooks (ruff format + check).",
     "AGENTS.md": "Agent rules: language, commands, guardrails, investigation contract, git policy.",
@@ -18,7 +18,7 @@
     "_archive": "Frozen history: legacy/ (pre-M18 code, docs, tests), INC-09 and INC-12 records.",
     "docs": "Canonical docs: SPEC, WORKFLOW, MILESTONES, FRAMEWORK, DATA, PLAYBOOK, ROADMAP, CHANGELOG, state.json, milestones/, specs/, verifications/, archive/, skeletons/, arch/, diagrams/, templates/.",
     "frontend": "Rail UI: public/index.html, static/app.js. No build step.",
-    "plans": "Frozen plan records (autonomedia-mvp-plan-v2.md).",
+    "plans": "Frozen plan records: MVP plans v1-v4, consolidation guide, dated drift reports.",
     "runtime": "Ephemeral state: SQLite DB, per-platform Chromium profiles, tmp. Gitignored.",
     "scripts": "checks/ (scope gate, diagnostics) and db/ (migrations/seeders); reauth/ and platform_management.py are legacy operator tools with pre-existing lint debt.",
     "src": "Application package src/autonomedia: core/, browser/, platforms/, content/, web/, ai/ (stubs), cli/, ingestion/, analytics/, utils/.",
