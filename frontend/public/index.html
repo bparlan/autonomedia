@@ -1,525 +1,73 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-webtui-theme="gruvbox-dark-medium">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="dark">
     <title>Autonomedia Control Dashboard</title>
-    <style>
-        :root {
-            --bg: #0f172a;
-            --surface: #1e293b;
-            --border: #334155;
-            --fg: #f8fafc;
-            --muted: #94a3b8;
-            --accent: #38bdf8;
-            --success: #22c55e;
-            --warning: #f59e0b;
-            --error: #ef4444;
-            --radius: 0;
-            --rail: 240px;
-        }
-        * { box-sizing: border-box; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            background-color: var(--bg);
-            color: var(--fg);
-            margin: 0;
-        }
-        .layout {
-            display: grid;
-            grid-template-columns: var(--rail) minmax(0, 1fr);
-            height: 100vh;
-        }
-        .sidebar {
-            position: fixed;
-            inset: 0 auto 0 0;
-            width: var(--rail);
-            padding: 1.25rem 1rem;
-            background-color: var(--surface);
-            border-right: 1px solid var(--border);
-            overflow-y: auto;
-            border-radius: var(--radius);
-        }
-        .rail-title {
-            font-size: 1.1rem;
-            font-weight: bold;
-            line-height: 1.3;
-            color: var(--accent);
-            margin: 0 0 0.5rem;
-        }
-        .rail-status {
-            font-size: 0.8rem;
-            padding: 0.35rem 0.5rem;
-            margin-bottom: 0.5rem;
-        }
-        .status-badge.warning {
-            background-color: rgba(245, 158, 11, 0.2);
-            color: var(--warning);
-            border: 1px solid var(--warning);
-        }
-        .platform-status {
-            display: grid;
-            gap: 0.25rem;
-            margin: 0.75rem 0;
-            font-size: 0.85rem;
-        }
-        .platform-actions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-        }
-        button.danger {
-            background-color: transparent;
-            color: var(--error);
-            border-color: var(--error);
-        }
-        .rail-meta {
-            font-size: 0.75rem;
-            color: var(--muted);
-            font-variant-numeric: tabular-nums;
-            margin-bottom: 1.25rem;
-        }
-        .rail-section {
-            color: var(--muted);
-            font-size: 0.7rem;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            margin: 1.25rem 0 0.5rem;
-        }
-        .nav-item {
-            display: block;
-            width: 100%;
-            text-align: left;
-            background-color: transparent;
-            color: var(--fg);
-            border: 1px solid transparent;
-            border-radius: var(--radius);
-            margin-bottom: 0.35rem;
-            padding: 0.5rem 0.75rem;
-            font-weight: normal;
-        }
-        .nav-item[aria-current="page"] {
-            background-color: rgba(56, 189, 248, 0.15);
-            border-color: var(--accent);
-            color: var(--accent);
-            font-weight: bold;
-        }
-        .indicator, .connection {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            font-size: 0.8rem;
-            padding: 0.25rem 0;
-            color: var(--muted);
-        }
-        .dot {
-            width: 8px;
-            height: 8px;
-            border-radius: var(--radius);
-            background-color: var(--muted);
-            flex: 0 0 8px;
-        }
-        .dot.ok, .dot.green { background-color: var(--success); }
-        .dot.expired { background-color: var(--warning); }
-        .dot.unknown, .dot.missing, .dot.uninitialized { background-color: var(--error); }
-        .main {
-            grid-column: 2;
-            height: 100vh;
-            overflow-y: auto;
-            padding: 2rem;
-        }
-        .card {
-            background-color: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 1.5rem;
-            margin-bottom: 1.5rem;
-        }
-        h2 {
-            margin-top: 0;
-            font-size: 1.1rem;
-            color: var(--muted);
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 0.5rem;
-        }
-        .grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            gap: 1rem;
-        }
-        .status-badge {
-            padding: 0.5rem 1rem;
-            border-radius: var(--radius);
-            font-weight: bold;
-            text-align: center;
-            background-color: var(--border);
-            font-size: 0.9rem;
-        }
-        .healthy { background-color: rgba(34, 197, 94, 0.2); color: var(--success); border: 1px solid var(--success); }
-        .unhealthy { background-color: rgba(239, 68, 68, 0.2); color: var(--error); border: 1px solid var(--error); }
-        .form-group { margin-bottom: 1rem; }
-        label { display: block; margin-bottom: 0.5rem; font-size: 0.9rem; color: var(--muted); }
-        input[type="text"], textarea {
-            width: 100%;
-            padding: 0.75rem;
-            background-color: var(--bg);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            color: var(--fg);
-            font-family: inherit;
-        }
-        button {
-            background-color: var(--accent);
-            color: var(--bg);
-            border: 1px solid var(--accent);
-            border-radius: var(--radius);
-            padding: 0.5rem 1rem;
-            font-weight: bold;
-            cursor: pointer;
-        }
-        button:hover { opacity: 0.9; }
-        button:disabled { opacity: 0.5; cursor: default; }
-        pre {
-            background-color: var(--bg);
-            padding: 1rem;
-            border-radius: var(--radius);
-            border: 1px solid var(--border);
-            overflow-x: auto;
-            font-size: 0.85rem;
-            white-space: pre-wrap;
-        }
-        .platform-card {
-            background-color: var(--bg);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 1rem;
-        }
-        .platform-card h3 { margin-top: 0; font-size: 1rem; }
-        .platform-card.planned { border-style: dashed; }
-        .muted { color: var(--muted); }
-        .facts {
-            display: grid;
-            grid-template-columns: max-content 1fr;
-            gap: 0.5rem 1.5rem;
-            margin: 0;
-        }
-        .facts dt { color: var(--muted); }
-        .facts dd { margin: 0; }
-        .table-wrap { overflow-x: auto; margin-top: 1rem; }
-        .brand-table { font-size: 0.82rem; }
-        .brand-table th, .brand-table td { white-space: nowrap; padding: 0.45rem 0.35rem; }
-        .brand-table .handle-cell button { margin-left: 0.3rem; }
-        .brand-table button { padding: 0.35rem 0.5rem; }
-        .brand-table .chip { white-space: nowrap; }
-        table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-        th, td {
-            text-align: left;
-            padding: 0.5rem 0.75rem;
-            border-bottom: 1px solid var(--border);
-            vertical-align: top;
-        }
-        th { color: var(--muted); font-weight: bold; }
-        .contents-table td:last-child, .contents-table th:last-child {
-            position: sticky;
-            right: 0;
-            background-color: var(--surface);
-            box-shadow: -1px 0 0 var(--border);
-            min-width: 12rem;
-        }
-        .contents-table .draft-body { max-width: 42rem; }
-        .draft-body { white-space: pre-wrap; font-size: 0.85rem; }
-        .filters {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.75rem;
-            align-items: end;
-            margin: 1rem 0;
-        }
-        .filter-group { display: flex; flex-direction: column; gap: 0.25rem; }
-        .filter-group label { margin: 0; font-size: 0.8rem; }
-        .filter-group input[type="text"], .filter-group select {
-            padding: 0.4rem 0.6rem;
-            background-color: var(--bg);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            color: var(--fg);
-            font-family: inherit;
-            min-width: 10rem;
-        }
-        .filter-group.checkbox { flex-direction: row; align-items: center; gap: 0.4rem; }
-        .filter-group.checkbox label { color: var(--fg); }
-        .chip {
-            display: inline-block;
-            padding: 0.15rem 0.5rem;
-            border-radius: 999px;
-            border: 1px solid var(--border);
-            font-size: 0.75rem;
-            white-space: nowrap;
-        }
-        .chip.needs_review, .chip.pending_rewrite { color: var(--warning); border-color: var(--warning); }
-        .chip.ready_to_post, .chip.approved, .chip.published { color: var(--success); border-color: var(--success); }
-        .chip.failed { color: var(--error); border-color: var(--error); }
-        .chip.paused { color: var(--muted); }
-        .chip.draft, .chip.blocked { color: var(--muted); }
-        .chip.eligible { color: var(--success); border-color: var(--success); }
-        .topic-link {
-            background: none;
-            border: none;
-            color: var(--fg);
-            padding: 0;
-            font: inherit;
-            font-weight: bold;
-            text-align: left;
-            cursor: pointer;
-        }
-        .topic-link:hover { text-decoration: underline; }
-        .muted-id { display: block; color: var(--muted); font-size: 0.75rem; }
-        .platform-list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-        .platform-inline { display: inline-flex; align-items: center; gap: 0.35rem; }
-        .platform-inline .platform-icon { width: 1rem; height: 1rem; fill: currentColor; flex: none; }
-        .platform-toggle {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.3rem;
-            padding: 0.15rem 0.4rem;
-            border: 1px solid var(--border);
-            border-radius: 999px;
-            color: var(--error);
-            cursor: pointer;
-        }
-        .platform-toggle input { margin: 0; width: 0.85rem; height: 0.85rem; accent-color: var(--success); }
-        .platform-toggle .platform-icon { width: 1rem; height: 1rem; fill: currentColor; flex: none; }
-        .platform-toggle input:checked ~ .platform-icon { color: var(--success); }
-        .platform-toggle:has(input:disabled) { cursor: not-allowed; opacity: 0.55; }
-        .platform-toggle.untargeted { color: var(--muted); border-style: dashed; }
-        .platform-toggle:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-        .platform-picker { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-        .picker-toolbar {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 0.5rem;
-            margin-bottom: 0.4rem;
-        }
-        .picker-toolbar button {
-            padding: 0.25rem 0.55rem;
-            font-size: 0.8rem;
-            background-color: transparent;
-            color: var(--fg);
-            border-color: var(--border);
-        }
-        .picker-toolbar .muted { font-size: 0.8rem; }
-        .runtime-controls {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 0.5rem;
-            margin-top: 1rem;
-        }
-        .mode-switch {
-            display: inline-flex;
-            border: 1px solid var(--border);
-            border-radius: 999px;
-            overflow: hidden;
-        }
-        .mode-switch button {
-            border: none;
-            border-radius: 0;
-            padding: 0.35rem 0.8rem;
-            background-color: transparent;
-            color: var(--muted);
-        }
-        .mode-switch button + button { border-left: 1px solid var(--border); }
-        .mode-switch button[aria-pressed="true"] {
-            background-color: var(--accent);
-            color: var(--bg);
-        }
-        #sched-control-note { margin: 0.6rem 0 0; font-size: 0.8rem; }
-        .platform-choice {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.35rem;
-            padding: 0.35rem 0.6rem;
-            border: 1px solid var(--border);
-            border-radius: 999px;
-            color: var(--muted);
-            cursor: pointer;
-        }
-        .platform-choice .platform-icon { width: 1rem; height: 1rem; fill: currentColor; flex: none; }
-        .platform-choice:has(input:checked) { color: var(--success); border-color: var(--success); }
-        .platform-choice input { margin: 0; width: 0.85rem; height: 0.85rem; accent-color: var(--success); }
-        .platform-choice:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-        .schedule-draft { max-width: 32rem; max-height: 5.5rem; overflow-y: auto; white-space: pre-wrap; }
-        .detail-row td { background-color: var(--bg); }
-        .detail-grid { display: grid; gap: 1rem; grid-template-columns: minmax(240px, 1fr) minmax(240px, 1fr); }
-        .detail-grid h4, .detail-grid h5 { margin: 0 0 0.35rem; font-size: 0.85rem; color: var(--muted); }
-        .meta-list { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; font-size: 0.85rem; }
-        .meta-list dt { color: var(--muted); }
-        .meta-list dd { margin: 0; overflow-wrap: anywhere; }
-        .row-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
-        .row-actions button { padding: 0.3rem 0.6rem; font-size: 0.8rem; }
-        .platform-control {
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 0.5rem;
-            min-width: 11rem;
-        }
-        .platform-control .row-actions { margin-top: 0; }
-        .attempt-note { font-size: 0.75rem; color: var(--muted); margin-top: 0.3rem; }
-        .attempt-note.failed { color: var(--error); }
-        .attempt-note.published { color: var(--success); }
-        .draft-editor-wrap {
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-            gap: 0.4rem;
-            margin-top: 0.5rem;
-        }
-        .draft-editor { min-height: 6rem; width: 100%; margin: 0; }
-        .composer-check {
-            margin-top: 1.5rem;
-            padding-top: 1rem;
-            border-top: 1px solid var(--border);
-        }
-        .composer-check h3 { margin: 0 0 0.5rem; font-size: 1rem; }
-        .composer-check h4 {
-            margin: 0 0 0.35rem;
-            font-size: 0.8rem;
-            color: var(--muted);
-            text-transform: uppercase;
-            letter-spacing: 0.06em;
-        }
-        .composer-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-            gap: 1rem;
-        }
-        .composer-grid img {
-            max-width: 100%;
-            border: 1px solid var(--border);
-            margin-top: 0.25rem;
-        }
-        .composer-note.warning { color: var(--warning); }
-        .composer-note.error { color: var(--error); }
-        .composer-note.healthy { color: var(--success); }
-        .halt-banner {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 0.75rem;
-            padding: 0.75rem 1rem;
-            margin-bottom: 1.5rem;
-            background-color: rgba(239, 68, 68, 0.18);
-            border: 1px solid var(--error);
-            position: sticky;
-            top: 0;
-            z-index: 4;
-        }
-        .halt-banner strong { color: var(--error); }
-        .halt-banner button {
-            background-color: var(--error);
-            border-color: var(--error);
-            color: var(--bg);
-            padding: 0.35rem 0.75rem;
-        }
-        .content-cards {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 0.75rem;
-            margin-top: 0.75rem;
-        }
-        .content-card {
-            background-color: var(--surface);
-            border: 1px solid var(--border);
-            padding: 0.75rem;
-        }
-        .content-card header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 0.5rem;
-            margin-bottom: 0.35rem;
-        }
-        .content-card h5 { margin: 0; font-size: 0.85rem; color: var(--fg); }
-        .content-card .draft-body {
-            max-height: 8rem;
-            overflow-y: auto;
-            border: 1px solid var(--border);
-            padding: 0.4rem;
-            background-color: var(--bg);
-            margin-bottom: 0.4rem;
-        }
-        .content-card .facts { font-size: 0.8rem; gap: 0.2rem 0.75rem; }
-        .content-card.paused { border-style: dashed; }
-        .section-heading {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: space-between;
-            align-items: center;
-            gap: 0.5rem;
-        }
-        .section-heading h4 { margin: 0; }
-        .approval-note { margin: 0.35rem 0 0; font-size: 0.8rem; }
-        .brand-add {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-            align-items: end;
-            margin: 1rem 0;
-        }
-        .brand-add .filter-group { margin: 0; }
-        .handle-list { display: grid; gap: 0.25rem; font-size: 0.85rem; }
-        .handle-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
-        }
-        .handle-row .handle-name { overflow-wrap: anywhere; }
-        .handle-row button { padding: 0.15rem 0.45rem; font-size: 0.75rem; }
-        .chip.stale { color: var(--warning); border-color: var(--warning); }
-        .chip.fresh { color: var(--success); border-color: var(--success); }
-        .coverage-line { margin: 0.5rem 0 0; font-size: 0.85rem; }
-        [hidden] { display: none !important; }
-        #nav-toggle { display: none; margin: 0.75rem; }
-        @media (max-width: 768px) {
-            .layout { display: block; }
-            .sidebar { display: none; z-index: 10; }
-            body.nav-open .sidebar { display: block; }
-            #nav-toggle { display: inline-block; position: relative; z-index: 11; }
-            .main { height: auto; padding: 1rem; }
-        }
-    </style>
+    <link rel="stylesheet" href="/static/vendor/webtui/layers.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/base.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/components/typography.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/components/button.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/components/input.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/components/textarea.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/components/table.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/components/badge.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/components/dialog.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/components/checkbox.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/components/radio.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/components/switch.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/components/separator.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/utils/box.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/theme-gruvbox/gruvbox.css">
+    <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <p id="app-announcer" class="sr-only" role="status" aria-live="polite"></p>
     <button id="nav-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="sidebar">☰ Menu</button>
 
     <div class="layout">
-        <nav id="sidebar" class="sidebar" aria-label="Main navigation">
-            <h1 class="rail-title">Autonomedia Control Dashboard</h1>
-            <div class="rail-meta" id="rail-version" role="status" aria-label="Version">version … · increment …</div>
-            <div id="rail-status" class="status-badge rail-status" role="status" aria-label="Platform connection summary">loading…</div>
+        <aside id="sidebar" class="sidebar">
+            <h1 class="rail-title">
+                <span class="rail-brand">Autonomedia</span>
+                <span class="rail-subtitle">Control Dashboard</span>
+            </h1>
 
-            <div class="rail-section">System</div>
-            <div id="health-grid" role="region" aria-label="System health component status">
-                <div class="indicator"><span class="dot"></span><span>loading…</span></div>
+            <nav class="rail-nav" aria-label="Main navigation">
+                <div class="rail-section">Workspace</div>
+                <button type="button" class="nav-item" data-view="ideas" aria-current="page" aria-label="Ideas" aria-describedby="nav-ideas-status">
+                    <span class="nav-label">Ideas</span>
+                    <span class="nav-metric" id="nav-ideas-status"><span class="sr-only">Review </span><span class="status-value" id="status-review" data-tone="muted">—</span></span>
+                </button>
+                <button type="button" class="nav-item" data-view="contents" aria-label="Contents" aria-describedby="nav-contents-status">
+                    <span class="nav-label">Contents</span>
+                    <span class="nav-metric" id="nav-contents-status"><span class="sr-only">Approved </span><span class="status-value" id="status-approved" data-tone="muted">—</span></span>
+                </button>
+                <button type="button" class="nav-item" data-view="brands" aria-label="Brands">
+                    <span class="nav-label">Brands</span>
+                </button>
+                <button type="button" class="nav-item" data-view="platforms" aria-label="Platforms" aria-describedby="nav-platforms-status">
+                    <span class="nav-label">Platforms</span>
+                    <span class="nav-metric" id="nav-platforms-status"><span class="sr-only">Sessions </span><span class="status-value" id="status-sessions" data-tone="muted">—</span></span>
+                </button>
+                <button type="button" class="nav-item" data-view="scheduler" aria-label="Scheduler" aria-describedby="nav-scheduler-status">
+                    <span class="nav-label">Scheduler</span>
+                    <span class="nav-metric" id="nav-scheduler-status">
+                        <span class="sr-only">Mode </span><span class="status-value" id="status-mode" data-tone="muted">—</span>
+                        <span class="nav-separator" aria-hidden="true">·</span>
+                        <span class="sr-only">Publish </span><span class="status-value" id="status-publish" data-tone="muted">—</span>
+                    </span>
+                </button>
+            </nav>
+
+            <div class="rail-footer">
+                <p class="rail-credit">developed by @bparlan</p>
+                <div class="status-version" role="status" aria-label="Version"><span class="status-key">Version</span> <span class="status-value" id="status-version" data-tone="muted">-</span></div>
             </div>
+        </aside>
 
-            <div class="rail-section">Platforms</div>
-            <div id="connection-roster" role="region" aria-label="Platform roster">
-                <div class="connection"><span class="dot"></span><span>loading…</span></div>
-            </div>
-
-            <div class="rail-section">Workspace</div>
-            <button type="button" class="nav-item" data-view="ideas" aria-current="page">Ideas</button>
-            <button type="button" class="nav-item" data-view="contents">Contents</button>
-            <button type="button" class="nav-item" data-view="brands">Brands</button>
-            <button type="button" class="nav-item" data-view="platforms">Platforms</button>
-            <button type="button" class="nav-item" data-view="scheduler">Scheduler</button>
-        </nav>
-
-        <main class="main">
+        <main class="main" id="main-content" tabindex="-1">
             <div id="halt-banner" class="halt-banner" role="alert" hidden>
                 <strong>Scheduler halted:</strong>
                 <span id="halt-reason">an interrupted publish attempt needs review</span>
@@ -547,8 +95,8 @@
                             <span class="muted">If the platform choices do not load, reload the page.</span>
                         </div>
                     </fieldset>
-                    <button id="create-btn" aria-label="Create Idea button">Create Idea</button>
-                    <div style="margin-top: 1rem;">
+                    <button id="create-btn" class="primary" aria-label="Create Idea button">Create Idea</button>
+                    <div class="output-block">
                         <label id="create-output-label">Create Output</label>
                         <pre id="create-output-pre" role="log" aria-label="Create Output" aria-live="polite">Ready.</pre>
                     </div>
@@ -573,7 +121,7 @@
                         <p class="muted">Leave every platform unchecked to preview all of them.</p>
                     </fieldset>
                     <button id="trigger-btn" aria-label="Preview Drafts (Dry Run) button">Preview Drafts (Dry Run)</button>
-                    <div style="margin-top: 1rem;">
+                    <div class="output-block">
                         <label id="preview-output-label">Preview Output (dry-run, nothing posted online)</label>
                         <pre id="output-pre" role="log" aria-label="Preview Output" aria-live="polite">Ready.</pre>
                     </div>
@@ -809,6 +357,17 @@
         </main>
     </div>
 
-    <script src="/static/app.js"></script>
+    <dialog id="action-dialog" class="app-dialog" aria-labelledby="action-dialog-title" aria-describedby="action-dialog-message">
+        <form method="dialog" class="dialog-form">
+            <h2 id="action-dialog-title"></h2>
+            <p id="action-dialog-message"></p>
+            <div class="dialog-actions">
+                <button id="action-dialog-cancel" type="submit" value="cancel">Cancel</button>
+                <button id="action-dialog-confirm" type="submit" value="confirm" class="danger">Confirm</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script type="module" src="/static/app.js"></script>
 </body>
 </html>

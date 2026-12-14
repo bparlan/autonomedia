@@ -1,5 +1,7 @@
 // frontend/static/app.js
 
+import { confirmAction } from './ui.js';
+
 function indicator(name, status) {
     const row = document.createElement('div');
     row.className = 'indicator';
@@ -12,70 +14,62 @@ function indicator(name, status) {
 }
 
 async function updateHealth() {
-    const grid = document.getElementById('health-grid');
-    const versionLine = document.getElementById('rail-version');
     try {
         const response = await fetch('/api/health');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         // Shape: {version, increment, db, runtime, tests, src}
-        versionLine.textContent = `version ${data.version} · ${data.increment}`;
-        grid.innerHTML = '';
-        for (const section of ['db', 'runtime', 'tests', 'src']) {
-            grid.appendChild(indicator(section, data[section] || 'unknown'));
-        }
+        setStatusValue('status-version', data.version || 'unknown', 'muted');
     } catch (err) {
-        grid.innerHTML = '';
-        grid.appendChild(indicator('health', 'unknown'));
-        versionLine.textContent = `version unknown · ${err.message}`;
+        setStatusValue('status-version', 'unknown', 'muted');
     }
 }
 
-function statusSummary(rows) {
+function setStatusValue(id, value, tone = 'muted') {
+    const node = document.getElementById(id);
+    if (!node) return;
+    node.textContent = String(value);
+    node.dataset.tone = tone;
+}
+
+function updateSessionStatus(rows) {
     const operable = rows.filter((row) => row.connectable !== false);
-    const green = operable.filter((row) => row.status === 'green').length;
-    if (!operable.length) return { text: 'No platforms configured', tone: 'warning' };
-    if (green === operable.length) {
-        return { text: `All ${operable.length} supported platforms connected`, tone: 'healthy' };
-    }
-    return { text: `${green} of ${operable.length} supported connected`, tone: 'warning' };
-}
-
-function renderRoster(rows) {
-    const roster = document.getElementById('connection-roster');
-    roster.innerHTML = '';
-    if (!rows.length) {
-        const empty = document.createElement('div');
-        empty.className = 'connection';
-        empty.textContent = 'No platforms yet';
-        roster.appendChild(empty);
+    const connected = operable.filter((row) => row.status === 'green').length;
+    if (!operable.length) {
+        setStatusValue('status-sessions', '—', 'muted');
         return;
     }
-    for (const row of rows) {
-        const entry = document.createElement('div');
-        entry.className = 'connection';
-        const dot = document.createElement('span');
-        dot.className = `dot ${row.status}`;
-        dot.setAttribute('aria-label', row.status);
-        const text = document.createElement('span');
-        text.textContent = `${row.platform}: ${row.status}`;
-        if (row.connectable === false) {
-            text.title = 'declared platform, no connector yet';
-        } else {
-            text.title = row.verified_at
-                ? `account ${row.handle || 'unknown'} · verified ${row.verified_at}`
-                : 'never verified';
-        }
-        entry.append(dot, text);
-        roster.appendChild(entry);
-    }
+    const tone = connected === operable.length ? 'ok' : 'warn';
+    setStatusValue('status-sessions', `${connected}/${operable.length}`, tone);
 }
 
-function renderRailStatus(rows) {
-    const badge = document.getElementById('rail-status');
-    const summary = statusSummary(rows);
-    badge.textContent = summary.text;
-    badge.className = `status-badge rail-status ${summary.tone}`;
+function updateReviewStatus(count) {
+    if (count == null) {
+        setStatusValue('status-review', '—', 'muted');
+        return;
+    }
+    setStatusValue('status-review', String(count), count > 0 ? 'warn' : 'ok');
+}
+
+function updateApprovedStatus(count) {
+    if (count == null) {
+        setStatusValue('status-approved', '—', 'muted');
+        return;
+    }
+    setStatusValue('status-approved', String(count), count > 0 ? 'neutral' : 'muted');
+}
+
+function updateScheduleStatus(data) {
+    const mode = String(data.mode || 'off').toUpperCase();
+    const modeTone = mode === 'LIVE' ? 'warn' : mode === 'DRY' ? 'ok' : 'muted';
+    setStatusValue('status-mode', mode, modeTone);
+    setStatusValue(
+        'status-publish',
+        data.publish_enabled ? 'ON' : 'OFF',
+        data.publish_enabled ? 'ok' : 'warn',
+    );
+    updateReviewStatus(data.counts?.review);
+    updateApprovedStatus(data.counts?.approved);
 }
 
 function actionButton(row, action, text, extraClass) {
@@ -190,21 +184,15 @@ function renderPlatformOptions(rows) {
 }
 
 async function loadConnections() {
-    const roster = document.getElementById('connection-roster');
     try {
         const response = await fetch('/api/connections');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const rows = await response.json();
-        renderRoster(rows);
-        renderRailStatus(rows);
+        updateSessionStatus(rows);
         renderPlatformCards(rows);
         renderPlatformOptions(rows);
     } catch (err) {
-        roster.innerHTML = '';
-        roster.appendChild(indicator('connections', 'unknown'));
-        const badge = document.getElementById('rail-status');
-        badge.textContent = `Connection status unknown: ${err.message}`;
-        badge.className = 'status-badge rail-status warning';
+        updateSessionStatus([]);
     }
 }
 
@@ -255,9 +243,12 @@ async function refreshPlatform(platform, button) {
 }
 
 async function removePlatform(platform, button) {
-    const ok = confirm(
-        `Remove ${platform}? This wipes its local browser profile and recorded account.`,
-    );
+    const ok = await confirmAction({
+        title: `Remove ${platform}?`,
+        message: `This wipes its local browser profile and recorded account. The platform can be connected again later.`,
+        confirmLabel: 'Remove platform',
+        danger: true,
+    });
     if (!ok) return;
     button.disabled = true;
     try {
@@ -1151,6 +1142,7 @@ async function loadScheduler() {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         schedulerRows = Array.isArray(data.rows) ? data.rows : [];
+        updateScheduleStatus(data);
         renderHalt(data);
         renderSchedulerControls(data);
         document.getElementById('sched-mode').textContent = data.mode || 'off';
@@ -1711,12 +1703,18 @@ document.getElementById('view-platforms').addEventListener('click', (event) => {
         removePlatform(platform, button);
     }
 });
-document.querySelectorAll('.nav-item').forEach((button) => {
+document.querySelectorAll('.nav-item[data-view]').forEach((button) => {
     button.addEventListener('click', () => switchView(button.dataset.view));
 });
 document.getElementById('nav-toggle').addEventListener('click', () => {
     const open = document.body.classList.toggle('nav-open');
     document.getElementById('nav-toggle').setAttribute('aria-expanded', String(open));
+});
+document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !document.body.classList.contains('nav-open')) return;
+    document.body.classList.remove('nav-open');
+    document.getElementById('nav-toggle').setAttribute('aria-expanded', 'false');
+    document.getElementById('nav-toggle').focus();
 });
 async function clearSchedulerHalt(button) {
     button.disabled = true;
@@ -1734,9 +1732,12 @@ async function clearSchedulerHalt(button) {
 }
 
 async function setSchedulerMode(mode, button) {
-    if (mode === 'live' && !window.confirm(
-        'Live mode publishes approved drafts when PUBLISH_ENABLED=true. Continue?',
-    )) {
+    if (mode === 'live' && !(await confirmAction({
+        title: 'Switch to live?',
+        message: 'Live mode publishes approved drafts when PUBLISH_ENABLED=true. Continue?',
+        confirmLabel: 'Switch to live',
+        danger: true,
+    }))) {
         return;
     }
     button.disabled = true;
@@ -1757,9 +1758,12 @@ async function setSchedulerMode(mode, button) {
 }
 
 async function haltScheduler(button) {
-    if (!window.confirm(
-        'Halt the scheduler and block every publish now? Approved drafts stay queued.',
-    )) {
+    if (!(await confirmAction({
+        title: 'Halt the scheduler?',
+        message: 'Every publish is blocked immediately. Approved drafts stay queued until you clear the halt.',
+        confirmLabel: 'Halt scheduler',
+        danger: true,
+    }))) {
         return;
     }
     button.disabled = true;

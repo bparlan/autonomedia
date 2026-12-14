@@ -282,6 +282,7 @@ def schedule_view(
         "publishable_platforms": sorted(settings.publishable_platforms),
         "halted": halt,
         "rows": rows,
+        "counts": snapshot["counts"],
     }
 
 

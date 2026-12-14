@@ -1,3 +1,11 @@
+## [Unreleased]
+
+### Changed
+- The workbench shell moves runtime mode, publish flag, session coverage, review
+  and approved counts into the rail nav. The separate status strip is gone, the
+  rail footer carries the version, and Platforms lays out two cards per row at
+  desktop widths.
+
 ## [0.16.0] - 2026-12-14
 
 The brand ledger (M24): one registry of brands and their per-platform handles,

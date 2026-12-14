@@ -1647,7 +1647,15 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
                 (cutoff,),
             ).fetchall()
         ]
-    return {"now": current.isoformat(), "contents": contents, "publishes": publishes}
+        review_count = conn.execute(
+            "SELECT COUNT(*) FROM ideas WHERE status = ?", (NEEDS_REVIEW,)
+        ).fetchone()[0]
+    return {
+        "now": current.isoformat(),
+        "contents": contents,
+        "publishes": publishes,
+        "counts": {"review": int(review_count), "approved": len(contents)},
+    }
 
 
 # --- Brands: one handle per platform, rendered into drafts -------------------

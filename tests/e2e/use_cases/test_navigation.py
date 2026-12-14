@@ -138,6 +138,15 @@ def test_platforms_section_lists_supported_platforms(
 
     cards = platforms_view.locator(".platform-card")
     expect(cards).to_have_count(6)
+
+    first = cards.nth(0).bounding_box()
+    second = cards.nth(1).bounding_box()
+    third = cards.nth(2).bounding_box()
+    assert first and second and third
+    assert abs(first["y"] - second["y"]) < 2
+    assert abs(first["width"] - second["width"]) < 2
+    assert third["y"] > first["y"] + first["height"] - 2
+
     for label in (
         "Mastodon",
         "LinkedIn",
