@@ -59,5 +59,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
+      - name: Install Chromium
+        run: uv run playwright install --with-deps chromium
+
       - name: Integration tests (SQLite façade)
         run: uv run python -m pytest tests/integration -q
