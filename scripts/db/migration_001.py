@@ -21,6 +21,9 @@ def migrate(conn: sqlite3.Connection) -> None:
 
 
 if __name__ == "__main__":
-    conn = sqlite3.connect("autonomedia.db")
+    from autonomedia.core.config import load_settings, settings
+
+    load_settings()
+    conn = sqlite3.connect(settings.db_path)
     migrate(conn)
     conn.close()
