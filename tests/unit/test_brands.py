@@ -139,6 +139,26 @@ def test_handle_put_replaces_the_previous_username_for_that_platform(client):
     assert len(client.get("/api/brands").json()[0]["handles"]) == 1
 
 
+def test_handle_put_without_profile_url_keeps_the_stored_link(client):
+    """The handle editor sends usernames only; it must not erase the stored URL."""
+    _create(client, "openai")
+    _put_handle(
+        client,
+        "openai",
+        "linkedin",
+        "openai",
+        "https://www.linkedin.com/company/openai",
+    )
+
+    response = _put_handle(client, "openai", "linkedin", "OpenAI")
+
+    assert response.status_code == 200
+    assert response.json()["handles"]["linkedin"] == {
+        "username": "OpenAI",
+        "profile_url": "https://www.linkedin.com/company/openai",
+    }
+
+
 @pytest.mark.parametrize(
     ("platform", "payload", "detail"),
     [

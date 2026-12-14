@@ -1765,7 +1765,12 @@ def set_brand_handle(
     username: str,
     profile_url: str | None = None,
 ) -> dict[str, Any] | None:
-    """Insert or replace one platform handle; ``None`` for an unknown brand."""
+    """Insert or replace one platform handle; ``None`` for an unknown brand.
+
+    A write that omits ``profile_url`` keeps the stored one: the handle editor
+    only sends usernames, and a username edit must not wipe an operator-supplied
+    profile link.
+    """
     brand = get_brand(key)
     if brand is None:
         return None
@@ -1777,7 +1782,7 @@ def set_brand_handle(
             VALUES (?, ?, ?, ?)
             ON CONFLICT(brand_key, platform) DO UPDATE SET
                 username = excluded.username,
-                profile_url = excluded.profile_url
+                profile_url = COALESCE(excluded.profile_url, brand_handles.profile_url)
             """,
             (brand["key"], platform, username, profile_url),
         )
