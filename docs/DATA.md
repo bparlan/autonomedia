@@ -54,13 +54,15 @@ CREATE TABLE IF NOT EXISTS ideas (
     scheduled_at TIMESTAMP,
     attempt_count INTEGER DEFAULT 0,
     last_attempt_at TIMESTAMP,
-    execution_duration REAL,
+    lifetime_days REAL,
     error_log TEXT,
     metadata TEXT DEFAULT '{}',
     verification_status TEXT DEFAULT '{}',
     approved_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    cooldown_hours REAL DEFAULT 168
+    cooldown_hours REAL DEFAULT 168,
+    lifetime_days REAL,
+    paused_at TIMESTAMP
 );
 ```
 

@@ -18,11 +18,12 @@ publish action.
 
 Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 
-## Capabilities (shipped, `0.16.0`)
+## Capabilities (shipped, `0.17.0`)
 
 | Capability | Surface |
 |---|---|
 | Capture and list ideas | `POST /api/ideas`, `GET /api/ideas?q=&status=&platform=&batch_id=`, `GET /api/ideas/{id}/posts` |
+| Set an idea's repeat policy | `POST /api/ideas/{id}/policy` accepts `{"cooldown_hours":…, "lifetime_days":…}`; `POST /api/ideas` accepts both fields. Schedule rows carry `cooldown_hours`, `lifetime_days`, `expires_at` and `retired`. |
 | Read and edit the contents matrix | `GET /api/contents?latest_only=&q=&platform=&status=`, `PUT /api/contents/{idea_id}/{platform}` — rows carry character budgets and unresolved-brand warnings |
 | Inspect every stored spec and re-render | `GET /api/contents/{idea_id}/{platform}/variants`, `POST /api/contents/{idea_id}/{platform}/rerender` -> appends a new unapproved spec |
 | Maintain the brand ledger | `GET|POST /api/brands`, `PATCH /api/brands/{key}`, `PUT /api/brands/{key}/handles/{platform}`, `POST /api/brands/{key}/recheck|archive|unarchive`; `GET /api/brands/tokens` and `/coverage` feed the rail |
