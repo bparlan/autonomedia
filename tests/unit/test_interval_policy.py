@@ -19,7 +19,9 @@ from autonomedia.core.database import (
     get_content,
     get_idea,
     get_pool,
+    get_post_history,
     init_db,
+    record_post,
     save_content,
     set_idea_policy,
     store_idea,
@@ -380,3 +382,131 @@ def test_a_finite_lifetime_inside_the_window_stays_eligible(db):
     assert row["retired"] is False
     assert row["eligible"] is True
     assert scheduler.select_next(view)["content_id"] == content_id
+
+
+# Every column in ``COLUMNS_STR`` except the two M25 pacing knobs predates
+# them, so a real pre-M25 file still has these. The legacy DDL above is the
+# minimal shape; adding them back lets the test call the read path the app
+# uses instead of only inspecting ``PRAGMA table_info``.
+PRE_M25_IDEA_COLUMNS = """
+ALTER TABLE ideas ADD COLUMN source_idea TEXT;
+ALTER TABLE ideas ADD COLUMN link_url TEXT;
+ALTER TABLE ideas ADD COLUMN batch_id TEXT;
+ALTER TABLE ideas ADD COLUMN hashtags TEXT DEFAULT '[]';
+ALTER TABLE ideas ADD COLUMN mentions TEXT DEFAULT '{}';
+ALTER TABLE ideas ADD COLUMN ai_rewrites TEXT DEFAULT '[]';
+ALTER TABLE ideas ADD COLUMN prepared_content TEXT DEFAULT '{}';
+ALTER TABLE ideas ADD COLUMN error_log TEXT;
+ALTER TABLE ideas ADD COLUMN metadata TEXT DEFAULT '{}';
+"""
+
+
+def test_legacy_ideas_gain_pacing_columns_on_init_db_without_migration_001(
+    tmp_path, monkeypatch
+):
+    """App start alone upgrades a pre-M25 ideas table and keeps it queryable."""
+    db_file = tmp_path / "legacy-pacing.db"
+    conn = _legacy_ideas_db(db_file)
+    conn.executescript(PRE_M25_IDEA_COLUMNS)
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(db_file))
+    close_connection()
+    try:
+        init_db()
+
+        # COLUMNS_STR names cooldown_hours: this read is the query that
+        # crashes when the additive column list forgets it.
+        preserved = get_idea("legacy-1")
+        assert preserved["topic"] == "Legacy topic"
+
+        fresh_id = store_idea("Fresh topic", "Fresh base.", ["mastodon"])
+        assert get_idea(fresh_id)["topic"] == "Fresh topic"
+
+        columns = {row[1] for row in get_pool().execute("PRAGMA table_info(ideas)")}
+        assert PACING_COLUMNS <= columns
+        assert DEAD_IDEA_COLUMNS.isdisjoint(columns)
+    finally:
+        close_connection()
+
+
+@pytest.mark.parametrize(
+    "legacy_unique", [False, True], ids=["no-legacy-unique", "legacy-unique"]
+)
+def test_legacy_post_history_is_upgraded_in_place_and_accepts_repeats(
+    tmp_path, monkeypatch, legacy_unique
+):
+    """Evidence columns arrive in place; the legacy unique becomes a repeat guard."""
+    db_file = tmp_path / "legacy-history.db"
+    unique = ",\n    UNIQUE (idea_id, platform)" if legacy_unique else ""
+    conn = sqlite3.connect(str(db_file))
+    conn.execute(
+        f"""
+        CREATE TABLE post_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            idea_id TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            status TEXT NOT NULL,
+            error_log TEXT,
+            published_url TEXT,
+            execution_duration REAL,
+            last_posted_at TIMESTAMP,
+            content_id TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP{unique}
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO post_history (idea_id, platform, status, error_log) "
+        "VALUES ('idea-1', 'mastodon', 'posted', 'kept')"
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(db_file))
+    close_connection()
+    try:
+        conn = init_db()
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(post_history)")}
+        assert {"observed_text", "evidence_path"} <= columns
+
+        preserved = get_post_history("idea-1")[0]
+        assert (
+            preserved["platform"],
+            preserved["status"],
+            preserved["error_log"],
+            preserved["observed_text"],
+            preserved["evidence_path"],
+        ) == ("mastodon", "posted", "kept", None, None)
+
+        # Same idea, platform and content: the legacy unique would reject the
+        # first insert; two attempts must append one row each.
+        record_post(
+            "idea-1",
+            "mastodon",
+            success=True,
+            content_id="draft-1",
+            observed_text="typed text",
+            evidence_path="storage/screenshots/shot.png",
+        )
+        record_post(
+            "idea-1",
+            "mastodon",
+            success=True,
+            content_id="draft-1",
+            observed_text="second text",
+            evidence_path="storage/screenshots/second.png",
+        )
+
+        history = get_post_history("idea-1")
+        assert len(history) == 3
+        assert (
+            history[0]["content_id"],
+            history[0]["observed_text"],
+            history[0]["evidence_path"],
+        ) == ("draft-1", "second text", "storage/screenshots/second.png")
+        assert history[1]["content_id"] == "draft-1"
+        assert history[2]["error_log"] == "kept"
+    finally:
+        close_connection()

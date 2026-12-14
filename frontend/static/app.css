@@ -384,7 +384,7 @@
         .chip.ready_to_post, .chip.approved, .chip.published { color: var(--success); border-color: var(--success); }
         .chip.failed { color: var(--error); border-color: var(--error); }
         .chip.paused { color: var(--muted); }
-        .chip.draft, .chip.blocked { color: var(--muted); }
+        .chip.draft, .chip.blocked, .chip.retired { color: var(--muted); }
         .chip.eligible { color: var(--success); border-color: var(--success); }
         .topic-link {
             background: none;

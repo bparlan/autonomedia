@@ -2092,6 +2092,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "ideas": [
             "attempt_count INTEGER DEFAULT 0",
             "last_attempt_at TIMESTAMP",
+            "cooldown_hours REAL DEFAULT 168",
             "lifetime_days REAL DEFAULT NULL",
             "approved_at TIMESTAMP",
             "paused_at TIMESTAMP",

@@ -1,6 +1,6 @@
 {
   "spec_id": "SPEC-AUTONOMEDIA-MVP-V2",
-  "total_increments": 21,
+  "total_increments": 24,
   "increments": [
     {
       "id": "INC-01",
@@ -575,7 +575,13 @@
         "src/autonomedia/scheduler.py",
         "scripts/db/migration_001.py",
         "tests/unit/test_interval_policy.py",
-        "tests/unit/test_database_migration.py"
+        "tests/unit/test_database_migration.py",
+        ".omp/work_ledger.json",
+        "docs/CHANGELOG.md",
+        "docs/milestones/M25.md",
+        "docs/ROADMAP.md",
+        "docs/state.json",
+        "docs/verifications/V-M25-01.md"
       ],
       "test_command": "uv run python -m pytest tests/unit/test_interval_policy.py -q",
       "acceptance": [
@@ -591,7 +597,8 @@
         "An explicit zero cooldown is a floor, not a fixed period: the pool stretch still multiplies it and clamps at SCHED_MAX_INTERVAL_DAYS",
         "tests/unit/test_database_migration.py pinned the mutable pre-M25 schema and is deleted; test_interval_policy.py supersedes it"
       ],
-      "notes": "Implemented 2026-12-14. The cooldown or 168 bug meant an explicit zero silently became a week; it now reads None as the default."
+      "notes": "Implemented 2026-12-14. Gate reproduced before commit: just check clean, 563 unit, 9 integration, 15 e2e; upgrade path and legacy post_history rebuild covered in tests/unit/test_interval_policy.py.",
+      "verification": "docs/verifications/V-M25-01.md"
     },
     {
       "id": "INC-23",
@@ -613,7 +620,8 @@
         "cooldown_hours is capped at 8760 h because anything beyond a year is a retirement decision, which lifetime_days exists to express",
         "Policy is a row value, not a forecast: one number is the floor and the pool stretch derives the rest"
       ],
-      "notes": "Implemented 2026-12-14; the router imports Field for the bounds."
+      "notes": "Implemented 2026-12-14. Gate reproduced before commit: just check clean, 563 unit, 9 integration, 15 e2e; upgrade path and legacy post_history rebuild covered in tests/unit/test_interval_policy.py.",
+      "verification": "docs/verifications/V-M25-01.md"
     },
     {
       "id": "INC-24",
@@ -624,7 +632,8 @@
       "allowlist": [
         "frontend/public/index.html",
         "frontend/static/app.js",
-        "tests/e2e/use_cases/test_interval_policy.py"
+        "tests/e2e/use_cases/test_interval_policy.py",
+        "frontend/static/app.css"
       ],
       "test_command": "uv run python -m pytest tests/e2e/use_cases/test_interval_policy.py -q",
       "acceptance": [
@@ -636,7 +645,8 @@
       "decisions": [
         "The window is edited and read as a plain number of days with an empty field meaning evergreen; no date picker and no server-side default"
       ],
-      "notes": "Implemented 2026-12-14. Gate reproduced before commit: just check clean, 560 unit, 9 integration, 15 e2e."
+      "notes": "Implemented 2026-12-14. Gate reproduced before commit: just check clean, 563 unit, 9 integration, 15 e2e; upgrade path and legacy post_history rebuild covered in tests/unit/test_interval_policy.py.",
+      "verification": "docs/verifications/V-M25-01.md"
     }
   ]
 }
