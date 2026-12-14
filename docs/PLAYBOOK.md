@@ -4,6 +4,12 @@
 
 - Drafts are the schedulable unit. Each `contents` row has its own approval,
   pause state, repeat history and spec id; an idea can hold six.
+- Brand handles are explicit. `{{brand:<key>}}` resolves against the
+  `brands`/`brand_handles` ledger for the target platform before rewriting and
+  rendering; no code path guesses a handle from free text. An unknown key or
+  missing handle is stored as `⟨unresolved:<key>⟩`, reports a warning, and
+  blocks publish with a `409`. Editing a handle never mutates stored drafts:
+  the operator must press **Re-render**, which appends a new unapproved spec.
 - Approval is explicit per row: `POST /api/contents/{content_id}/approve`. Editing
   a draft appends a new spec row and clears the earlier approval, so the operator
   always approves the exact text that will be typed. Pause removes eligibility
@@ -75,6 +81,7 @@ Run the first draft end to end:
 just init-db
 
 # 2. Import an exported backlog and fill every missing draft
+uv run python -m scripts.db.import_mention_registry   # optional: one-time legacy handles
 uv run autonomedia-ideas import export.csv --batch example-2026-12-13
 uv run autonomedia-ideas generate
 
@@ -124,8 +131,38 @@ Watch the content or `GET /api/ideas/<id>/posts` for the outcome:
 | `published` | Permalink or timeline entry proved the post | None; `published_url` and screenshot are stored |
 | `needs_review` | Clicked, but the result could not be proven; halt set | Inspect the screenshot/profile, clear the halt, retry explicitly or post manually |
 | `needs_auth` | Profile not green, or composer missing; halt set | `just connect <platform>`, clear the halt, retry explicitly |
-| `409` before launch | Disabled, unapproved, paused, already claimed, no draft, or platform not enabled | Fix the gate; nothing was posted |
+| `409` before launch | Disabled, unapproved, paused, already claimed, no draft, unresolved brand token, or platform not enabled | Fix the gate; nothing was posted |
 | `429` before launch | Inside `PUBLISH_MIN_INTERVAL_SECONDS` | Wait; nothing was posted |
+
+## Brand handles and re-render (M24)
+
+The Brands view is the only source of `@handles`. Add a brand and give it one
+handle per platform; the same idea can then mention the right account on each
+network:
+
+```bash
+curl -s -X POST http://localhost:8000/api/brands \
+  -H 'content-type: application/json' \
+  -d '{"key": "openai", "display_name": "OpenAI"}'
+curl -s -X PUT http://localhost:8000/api/brands/openai/handles/x \
+  -H 'content-type: application/json' \
+  -d '{"username": "@OpenAI", "profile_url": "https://x.com/OpenAI"}'
+```
+
+Write `{{brand:openai}}` in the idea body. Generation resolves it per platform
+before the model or template runs. A missing brand or handle is not fatal to
+drafting: it leaves `⟨unresolved:openai⟩` in the text, shows a warning in the
+Contents matrix, and makes the publish gate return `409` with the platform and
+token. Fix the ledger, then **Re-render** that idea/platform; re-rendering
+appends a new unapproved spec row and leaves the old specs untouched. Approve
+the new row before publishing.
+
+`profile_url` is shown to the operator only and is never sent to the model or
+fetched. Freshness is manual: **Recheck** stamps the row again, and
+`BRAND_STALE_DAYS` (default 90) only drives the warning. **Archive** hides a
+brand from the picker and coverage warnings without deleting its rows; unarchive
+restores it. Archived brands still resolve in existing stored drafts, which is
+why old content keeps rendering.
 
 ## Queue and halt commands
 
@@ -142,7 +179,8 @@ The dashboard is a fixed rail plus view tabs. The rail shows version, halt
 state, `db`/`runtime`/`tests`/`src` indicators (`ok`, `missing`, `unknown`), and
 every platform's connection status. Ideas supports search/status/platform/batch
 filters and inline draft coverage; Contents supports search/platform/status and
-the latest-draft-per-pair view.
+the latest-draft-per-pair view; Brands edits identity, per-platform handles,
+freshness and archive state.
 
 Health JSON (`GET /api/health`) is
 `{version, increment, db, runtime, tests, src}`. A failing section reports
@@ -157,6 +195,7 @@ Profile resolution (same for `just connect`, compose or publish):
 | Platform profile | `<root>/<platform>` | `<PLATFORM>_BROWSER_DATA_DIR` |
 | Platform URL | platform default | `MASTODON_URL`, `LINKEDIN_URL`, `X_URL` |
 | Draft renderer | `on` (LLM) | `AUTONOMEDIA_LLM=off` |
+| Brand freshness warning | `90` days | `BRAND_STALE_DAYS` |
 | Publish kill switch | `false` (off) | `PUBLISH_ENABLED=true` |
 | Publish platforms | `mastodon` | `PUBLISH_PLATFORMS=mastodon,x` |
 | Minimum publish spacing | `30` seconds | `PUBLISH_MIN_INTERVAL_SECONDS` |
@@ -355,6 +394,29 @@ mid-typing and the compose selector went stale.
 `just connect <platform>`) and compose again. Composition is idempotent by
 nature: nothing was submitted, so retrying cannot double-post. Never "fix" this
 by auto-creating a profile or by adding a submit step.
+
+---
+
+# FAILURE MODE: UNRESOLVED BRAND TOKEN
+
+**Symptom:** Publish returns `409` with
+`"<platform> draft still contains an unresolved brand token ⟨unresolved:<key>⟩; ..."`.
+The Contents row shows the same warning.
+
+**Cause:** The idea body uses `{{brand:<key>}}`, but the brand is absent, the
+brand has no handle for that platform, or the handle was added after the draft
+was generated. Stored drafts are immutable, so a ledger edit alone does not fix
+existing text.
+
+**Detection:** `GET /api/contents` includes `warnings`; the stored body contains
+`⟨unresolved:<key>⟩`. `GET /api/brands/coverage` lists active brands missing a
+handle for a connectable platform.
+
+**Mitigation:** Add the brand and handle in the Brands view (or
+`PUT /api/brands/<key>/handles/<platform>`), then **Re-render** that
+idea/platform (or `POST /api/contents/<idea>/<platform>/rerender`). The new spec
+is unapproved; review and approve it. Never edit the database row directly and
+never bypass the gate by retrying.
 
 ---
 

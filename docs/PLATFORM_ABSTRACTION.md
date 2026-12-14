@@ -66,16 +66,19 @@ draft, so the composer receives exactly the text the preview showed.
 | `mastodon` | `platforms/mastodon/task_handler.py` | `note` (500) | yes, last |
 | `linkedin` | `platforms/linkedin/task_handler.py` | `summary` (3000) | no (LinkedIn unfurls pasted URLs) |
 | `x` | `platforms/x/task_handler.py` | `tweet` (280) | yes, last, then truncation |
+| `threads` | `platforms/threads/task_handler.py` | `post` (500) | yes, last |
+| `bluesky` | `platforms/bluesky/task_handler.py` | `post` (300) | yes, last |
+| `facebook_pages` | `platforms/facebook_pages/task_handler.py` | `post` (63206) | yes, after a blank line |
 
-`platforms/threads/`, `platforms/bluesky/` and `platforms/facebook_pages/` are
-reserved, empty packages: they hold no handler and are not registered.
-`get_supported_platforms()` returns the three rows above.
+All six packages hold a registered handler and a per-platform permalink
+verifier. `get_supported_platforms()` returns all six. Draft generation and
+composition can target any of them; publishing remains limited by
+`PUBLISH_PLATFORMS` (default `mastodon`) until that platform's supervised real
+post proves its composer, click target and permalink.
 
-The session plane is wider than the compose plane. `core.config.platforms`
-declares six connectable platforms (these three plus `threads`, `bluesky` and
-`facebook_pages`), each with its sign-in URL, handle field and the cookie that
-proves a login; only the three rows above have a handler, so only they can be
-composed into.
+`core.config.platforms` declares the same six connectable platforms, each with
+its sign-in URL, handle field and the cookie that proves a login. A platform is
+"green" only after `session.json` records that proof.
 
 ## Usage
 
@@ -93,9 +96,18 @@ result = await handler.compose(text, {"hold_seconds": 5})
    `PlatformHandler`.
 2. Implement `format_post`, `compose` and `get_rate_limit_status`; set
    `CHARACTER_LIMITS`, `FIELD_LIMITS`, and the selector lists `compose` uses.
-3. Add the class to `_HANDLERS` in `core/platform/__init__.py` and to
-   `_HANDLERS` plus `_LIMIT_KEYS` in `content/render.py`.
+3. Add the class to `_HANDLERS` in `core/platform/__init__.py`, to
+   `_HANDLERS` plus `_LIMIT_KEYS` in `content/render.py`, and to the
+   `PUBLISH_PLATFORMS`-eligible set by proving its composer, click target and
+   permalink verifier.
 4. Add a profile row for the platform so `connections` can report it.
+
+## Non-goals
+
+- Automatic retries or parallel publishing: one click per attempt, then evidence.
+- API or OAuth authentication: the runtime drives real browser sessions.
+- Batch posting multiple contents in one call.
+- Analytics on published performance; the runtime records attempts, not reach.
 
 ## What the runtime actually does for anti-detection
 

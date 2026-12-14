@@ -14,6 +14,11 @@ publishing stays off unless `PUBLISH_ENABLED=true`.
 - Imports an exported idea CSV (`autonomedia-ideas import`) and generates every
   missing platform draft up front (`autonomedia-ideas generate`). Rows keep their
   exported identity, platform sets are derived, and reruns change nothing.
+- Keeps one brand ledger: `{{brand:key}}` in an idea body resolves to the audited
+  handle for the target platform before rendering. An unknown key or missing
+  handle renders `⟨unresolved:key⟩`, shows a warning, and blocks publishing; a
+  handle edit never rewrites history, and an explicit re-render appends a new
+  unapproved draft.
 - Stores one draft per (idea, platform, spec). The preview, the composer and the
   publish path all read the same `contents` row; `AUTONOMEDIA_LLM=off` renders
   the idea verbatim with the `template` provider.
@@ -56,7 +61,7 @@ FastAPI server that serves one operator dashboard plus a small JSON API.
 ```text
 +----------------------------+        +-----------------------------+
 |  Dashboard (FastAPI + JS)  | ---->  |  SQLite store (façade)      |
-|  rail: version, roster,    |        |  ideas, contents,           |
+|  rail: version, roster,    |        |  ideas, contents, brands,   |
 |  halt banner, queue        |        |  connections, post_history  |
 +----------------------------+        +--------------+--------------+
                                                      |
@@ -88,8 +93,11 @@ approval, pause and repeat history.
 1. **Idea captured** — `pending_rewrite` by default; `platforms` lists the
    target set. Import creates ideas in the same shape.
 2. **Draft generated** — one `contents` row per idea/platform. Generation is
-   idempotent: an existing row is never replaced. The renderer enforces each
-   platform's limits and appends disclosure, link, hashtags and mentions.
+   idempotent: an existing row is never replaced. Explicit `{{brand:key}}` tokens
+   resolve to the target platform's handle first, then the renderer enforces each
+   platform's limits and appends disclosure, link, hashtags and mentions. A
+   handle forgotten from the ledger renders a visible unresolved marker instead
+   of a guessed username.
 3. **Draft approved** — `POST /api/contents/{content_id}/approve`. Approval names
    exactly one spec; approving a second spec for the same idea/platform does not
    revoke the first. Editing appends a new spec and clears the earlier approvals
@@ -118,15 +126,19 @@ approval, next-due and last-URL state from `contents` and `post_history`.
 - **Store (`src/autonomedia/core/database.py`)** — synchronous SQLite façade:
   `store_idea`, `get_idea(s)`, `save_content` / `latest_content`,
   `approve_content` / `pause_content` / `resume_content`, `schedule_snapshot`,
-  `claim_content_for_publish`, `finish_publish_attempt`,
+  `claim_content_for_publish`, `finish_publish_attempt`, brand and handle CRUD,
   `upsert_connection` / `list_connections`, `get_post_history`.
   `AUTONOMEDIA_DB_PATH` selects the file. Drafts live in `contents` (one row per
-  idea, platform and spec id); connection state in `connections` plus each
+  idea, platform and spec id); brand identity and per-platform handles live in
+  `brands` and `brand_handles`; connection state in `connections` plus each
   profile's `session.json`.
 - **Draft generation (`src/autonomedia/content/`)** — `generate.py` fills missing
-  rows; `render.py` is the only formatter; `drafts.py` resolves stored rows.
-  `ai/freellmapi` writes model drafts once, and the template provider is the
-  deterministic fallback.
+  rows; `brands.py` resolves explicit brand tokens and reports unresolved ones;
+  `render.py` is the only formatter; `drafts.py` resolves stored rows and appends
+  re-rendered variants. `ai/freellmapi` writes model drafts once, and the
+  template provider is the deterministic fallback. The legacy mention registry
+  is promoted once by `scripts/db/import_mention_registry.py`; free-text handle
+  auto-detection is gone.
 - **Scheduler (`src/autonomedia/scheduler.py`)** — builds `schedule_view()`,
   selects the most overdue eligible row, and runs one tick at a time.
   `SCHEDULER_MODE=off|dry|live`; `dry` only logs the selection, `live` requires
@@ -166,8 +178,8 @@ approval, next-due and last-URL state from `contents` and `post_history`.
   `revoke`, `health`, `import`, `generate` (packaged as `autonomedia-ideas`).
   `scheduler` remains as an alias for `run`.
 - **Web (`src/autonomedia/web/`)** — FastAPI app serving the dashboard at `/`
-  and JSON under `/api`: `health`, `ideas`, `contents`, `preview`, `compose`,
-  `connections`, `schedule`, `publish`.
+  and JSON under `/api`: `health`, `ideas`, `contents`, `brands`, `preview`,
+  `compose`, `connections`, `schedule`, `publish`.
 - **Logging (`src/autonomedia/core/logging.py`)** — stdlib logging configuration
   used by the runtime.
 
@@ -200,6 +212,7 @@ cp .env.example .env   # optional; every setting has a local default
 | Platform profile | `<root>/<platform>` | `<PLATFORM>_BROWSER_DATA_DIR` |
 | Platform URL | platform default | `MASTODON_URL`, `LINKEDIN_URL`, `X_URL` |
 | Draft renderer | `on` (LLM) | `AUTONOMEDIA_LLM=off` for verbatim templates |
+| Brand freshness threshold | `90` days | `BRAND_STALE_DAYS` |
 | Publish kill switch | `false` (off) | `PUBLISH_ENABLED=true` |
 | Publish-enabled platforms | `mastodon` | `PUBLISH_PLATFORMS=mastodon,x` |
 | Minimum publish spacing | `30` seconds | `PUBLISH_MIN_INTERVAL_SECONDS` |
@@ -227,6 +240,7 @@ All recipes live in `justfile`; every command runs through `uv`.
 just init-db                    # create the SQLite schema
 just connect mastodon           # headed browser, operator logs in; writes session.json
 just health                     # read-only: are the connected sessions still accepted?
+uv run python -m scripts.db.import_mention_registry  # one-time legacy handle import
 uv run autonomedia-ideas import export.csv --batch example-2026-12-13
 uv run autonomedia-ideas generate                              # fill missing drafts
 uv run autonomedia-ideas schedule --json                       # queue + blocking reasons
@@ -243,7 +257,7 @@ Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`
 
 - `GET /` — the operator dashboard: a fixed rail (version, halt banner,
   connection roster, `db`/`runtime`/`tests`/`src` indicators) next to Ideas,
-  Contents, Platforms and Scheduler views.
+  Contents, Brands, Platforms and Scheduler views.
 - `POST /api/ideas` — create an idea; returns `201` with the idea id.
 - `GET /api/ideas?q=&status=&platform=&batch_id=&limit=&offset=` — filtered
   backlog with draft coverage (`draft_platforms`, `draft_count`,
@@ -256,9 +270,14 @@ Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`
 - `POST /api/ideas/{id}/preview` — dry-run draft preview; it does not compose.
 - `GET /api/ideas/{id}/posts` — recorded compose and publish attempts.
 - `GET /api/contents?latest_only=&q=&platform=&status=&limit=&offset=` — the
-  draft matrix (search, platform, draft/approved/paused status).
+  draft matrix (search, platform, draft/approved/paused status), including
+  unresolved-brand warnings and each platform's character budget.
 - `PUT /api/contents/{idea}/{platform}` — store an edit as a new spec row and
   revoke earlier approvals for that pair.
+- `GET /api/contents/{idea}/{platform}/variants` — every stored spec for one
+  idea/platform, newest first.
+- `POST /api/contents/{idea}/{platform}/rerender` — re-resolve brand handles,
+  rewrite and render, then append a new unapproved spec row -> `201`.
 - `POST /api/contents/{content_id}/approve|pause|resume` — approve exactly this
   draft, pause it, or clear the pause; `409` when pausing an unapproved row.
 - `POST /api/contents/{content_id}/publish` — validate the gates and enqueue one
@@ -267,10 +286,25 @@ Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`
   interval.
 - `POST /api/contents/{content_id}/retry` — explicit retry, body
   `{"confirm": true}`; a stray click is inert.
+- `GET /api/brands?include_archived=` — active brands by default, each with its
+  per-platform handles, freshness and archive state.
+- `GET /api/brands/tokens` — the `{{brand:<key>}}` tokens the operator can paste
+  into an idea body.
+- `GET /api/brands/coverage` — active brands and the connectable platforms where
+  each has no handle.
+- `POST /api/brands` — add a brand (`{"key", "display_name"}`); `PATCH
+  /api/brands/{key}` renames it.
+- `PUT /api/brands/{key}/handles/{platform}` — set the username and optional
+  `profile_url` for one platform; the URL is displayed, never sent to a model.
+- `POST /api/brands/{key}/recheck|archive|unarchive` — move the manual
+  freshness stamp, or retire/restore the brand without deleting its history.
 - `GET /api/schedule?probe=` — approved queue, next due instant, blocking
   reasons, selected row, and halt flag. `probe=true` runs the live health check
   first; the default is offline.
 - `GET /api/schedule/next` — the next eligible content without probing.
+- `POST /api/schedule/mode` — persist an operator `off`/`dry`/`live` override
+  that the running loop reads on its next tick.
+- `POST /api/schedule/halt` — stop scheduling until an explicit clear.
 - `POST /api/schedule/clear-halt` — clear the halt after inspecting the cause.
 - `GET /api/connections` — per-platform session status derived from `session.json`.
 - `GET /api/connections/health` — read-only liveness probe: launches each
@@ -326,6 +360,18 @@ Publishing exists as one separate module and one endpoint. The contract:
 in `live` it can publish only when `PUBLISH_ENABLED=true`. The scheduler chooses
 one approved content at a time using the same `schedule_view()` the rail shows,
 so the operator can answer "what is next, and why not now" without reading logs.
+
+### Brand Handles Are Data, Never Guesses
+
+An `@handle` comes from the `brands` ledger, never from scanning the idea text.
+`{{brand:key}}` is resolved for the target platform before `rewrite_for_platform`
+runs; the same idea therefore renders the right account on each network. A
+missing brand or handle becomes a visible `⟨unresolved:key⟩` marker with a
+warning, and publish refuses with a `409` naming the platform and token. Stored
+handles never alter existing drafts: changing one does nothing until the operator
+explicitly re-renders, which appends a new unapproved spec. `profile_url` is for
+the operator's eyes only, and freshness moves only when a human marks it
+re-checked — no request visits the profile.
 
 ### Local-First Runtime
 
@@ -440,6 +486,26 @@ A dry tick logs the selected content and changes nothing. Set
 `SCHEDULER_MODE=live` and `PUBLISH_ENABLED=true` only when the queue has been
 reviewed.
 
+### 6. Brand Handles and Re-render
+
+```bash
+# One brand, one handle per platform
+curl -s -X POST http://localhost:8000/api/brands \
+  -H 'content-type: application/json' \
+  -d '{"key": "openai", "display_name": "OpenAI"}'
+curl -s -X PUT http://localhost:8000/api/brands/openai/handles/mastodon \
+  -H 'content-type: application/json' \
+  -d '{"username": "@openai", "profile_url": "https://example.social/@openai"}'
+```
+
+Write `Launching with {{brand:openai}} today.` in an idea body. Generation
+resolves the token per target platform, so the same idea can mention different
+accounts on Mastodon and X. If a handle changes, update it in the Brands view and
+press **Re-render** on the affected draft (or call
+`POST /api/contents/<idea>/mastodon/rerender`); the new spec is unapproved and
+the old rows remain. Unknown tokens show `⟨unresolved:key⟩` and block publishing
+with a `409`.
+
 ---
 
 ## Where things are
@@ -451,11 +517,14 @@ reviewed.
 | `docs/SPEC.md` | the current functional contract |
 | `docs/WORKFLOW.md` | increments, gates, closure, archival policy |
 | `docs/PLAYBOOK.md` | operator procedures, verification, failure modes |
-| `docs/archive/M19-closure.md` | what M19 changed, with evidence per invariant |
+| `docs/DATA.md` | schema, including the brand ledger |
+| `docs/archive/M24-closure.md` | latest closure record: brand ledger, with acceptance evidence |
 | `src/autonomedia/publish/` | the one publish path |
+| `src/autonomedia/content/brands.py` | explicit brand-token resolution and unresolved warnings |
 | `plans/autonomedia-mvp-plan-v4.md` | M20–M23 plan of record |
+| `docs/specs/M24S1.md` | M24 brand-ledger implementation contract |
 | `_archive/` | frozen history (pre-M18 code, docs, tests); never imported |
 
-Version `0.15.0`. Everything outside `_archive/` describes the shipped runtime;
+Version `0.16.0`. Everything outside `_archive/` describes the shipped runtime;
 `_archive/` describes the retired publishing system and must not be read as
 current behaviour.

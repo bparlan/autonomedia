@@ -18,12 +18,15 @@ publish action.
 
 Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 
-## Capabilities (shipped, `0.15.0`)
+## Capabilities (shipped, `0.16.0`)
 
 | Capability | Surface |
 |---|---|
 | Capture and list ideas | `POST /api/ideas`, `GET /api/ideas?q=&status=&platform=&batch_id=`, `GET /api/ideas/{id}/posts` |
-| Read and edit the contents matrix | `GET /api/contents?latest_only=&q=&platform=&status=`, `PUT /api/contents/{idea_id}/{platform}` |
+| Read and edit the contents matrix | `GET /api/contents?latest_only=&q=&platform=&status=`, `PUT /api/contents/{idea_id}/{platform}` — rows carry character budgets and unresolved-brand warnings |
+| Inspect every stored spec and re-render | `GET /api/contents/{idea_id}/{platform}/variants`, `POST /api/contents/{idea_id}/{platform}/rerender` -> appends a new unapproved spec |
+| Maintain the brand ledger | `GET|POST /api/brands`, `PATCH /api/brands/{key}`, `PUT /api/brands/{key}/handles/{platform}`, `POST /api/brands/{key}/recheck|archive|unarchive`; `GET /api/brands/tokens` and `/coverage` feed the rail |
+| Resolve handles per platform | `{{brand:<key>}}` tokens resolve before rendering, case-insensitively; a missing brand/handle renders `⟨unresolved:<key>⟩`, reports a warning and blocks publish with `409` |
 | Approve, pause or resume one stored draft | `POST /api/contents/{content_id}/approve`, `/pause`, `/resume` — rows are approved one at a time; an edit revokes every earlier approval for that idea/platform |
 | Bulk approve an idea's drafts | `POST /api/ideas/{id}/approve-drafts`; pause/resume all via `/api/ideas/{id}/pause` and `/resume` |
 | Enable or disable publishing for one idea/platform | `POST /api/ideas/{id}/platforms/{platform}/publish` with `{"enabled": true|false}` — enabling approves the newest draft of the pair; disabling revokes every approval of the pair |
@@ -42,16 +45,20 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | Platform coverage | six connectable/composable handlers: `mastodon`, `linkedin`, `x`, `threads`, `bluesky`, `facebook_pages`; `PUBLISH_PLATFORMS` defaults to `mastodon` |
 | Operator CLI | `just init-db`, `just connect`, `just revoke`, `just serve`, `just run-scheduler` |
 
-Draft text is model-written once per idea/platform: `ai/freellmapi` sends the idea to the local
-gateway, `content/render.py` applies the platform's formatting rules, and the result is stored in
-`contents`. Preview, compose and publish then read that stored row, so the reviewed text and the
-typed text are the same bytes. `AUTONOMEDIA_LLM=off` skips the model and renders the idea verbatim.
+Draft text is model-written once per idea/platform: explicit `{{brand:key}}` tokens are
+resolved to that platform's ledger handle first, `ai/freellmapi` may then rewrite the resolved
+text, and `content/render.py` applies the platform's formatting rules before the result is stored
+in `contents`. Preview, compose and publish then read that stored row, so the reviewed text and
+the typed text are the same bytes. A missing brand or handle stays visible as
+`⟨unresolved:key⟩`; publish refuses it with a `409`. `AUTONOMEDIA_LLM=off` skips the model and
+renders the idea verbatim.
 
 ## Invariants
 
 These are requirements, not descriptions; each has a test in
 `tests/unit/test_scheduler_retry.py`, `tests/unit/test_publish_*.py`,
-`tests/unit/test_contents_approval.py`, or `tests/integration/test_publish_e2e.py`.
+`tests/unit/test_contents_approval.py`, `tests/unit/test_brands.py`,
+`tests/unit/test_draft_brands.py`, or `tests/integration/test_publish_e2e.py`.
 
 - **INV-1 — No publish without explicit enablement.** A timer may select and publish only when
   `SCHEDULER_MODE=live`, `PUBLISH_ENABLED=true`, and the platform is in `PUBLISH_PLATFORMS`.
@@ -78,6 +85,11 @@ These are requirements, not descriptions; each has a test in
 - **INV-9 — One schedulable unit per tick.** `select_next` returns at most one content; repeat
   interval, platform caps, platform/global gaps, the link window and pauses are all evaluated
   from the same snapshot the UI displays.
+- **INV-10 — Brand handles are data, never guesses.** Handles come only from
+  `brands`/`brand_handles`. An explicit `{{brand:<key>}}` resolves case-insensitively for the
+  target platform, no code path detects handles from free text, and an unknown key or missing
+  handle is stored as `⟨unresolved:<key>⟩` and rejected by the publish gate. A handle edit never
+  mutates a stored draft; only an explicit re-render appends a new unapproved spec.
 
 ## Runtime planes
 
@@ -87,8 +99,8 @@ These are requirements, not descriptions; each has a test in
 - **Session plane** — one Chromium profile per platform under `runtime/browser_profiles/<slug>/`
   holding `session.json` (`handle`, `verified_at`, `viewport`, `user_agent`; no secrets).
   `src/autonomedia/browser/session.py` is the reader.
-- **Contents plane** — ideas, per-platform drafts and their edits; the matrix behind
-  `/api/contents`.
+- **Contents plane** — ideas, the `brands`/`brand_handles` ledger, per-platform drafts and
+  their edits; the matrix behind `/api/contents`.
 - **Publish plane** — one scheduler tick or operator-triggered run in
   `src/autonomedia/publish/`: gate, atomic claim, attempt row, one click, proof and finalize.
   `PUBLISH_PLATFORMS` defaults to Mastodon. All six handlers have a verified
@@ -103,6 +115,8 @@ These are requirements, not descriptions; each has a test in
 - LLM rewriting in the compose path, presets, moderation calls (the `ai/` layer generates drafts
   once only).
 - Multi-user operation, RBAC, remote database, broker, container deployment.
+- Automatic handle detection from free text, profile-URL verification, or any network check when
+  a brand is marked fresh: the ledger is operator-maintained.
 - Analytics on published performance.
 
 ## Pointers

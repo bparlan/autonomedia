@@ -26,22 +26,26 @@ just init-db                # idempotent schema creation
 | Web UI + API | `just serve` (`autonomedia-serve`) |
 | Operator CLI | `uv run autonomedia-ideas --help` |
 | Recreate/upgrade schema | `just init-db` |
-| Scheduler scaffold | `just run-scheduler` — compose-only; publishes nothing |
+| Scheduler | `just run-scheduler` — `SCHEDULER_MODE=off\|dry\|live`; live publishes only when enabled |
 | E2E suite | `just test-e2e` |
 
 ## Environment
 
-`.env.example` is the complete list:
+`.env.example` is the complete list. Groups:
 
-- `AUTONOMEDIA_DB_PATH` (default `runtime/autonomedia.db`)
-- `BROWSER_DATA_DIR` (default `runtime/browser_profiles`), plus optional per-platform
-  `*_BROWSER_DATA_DIR` overrides
-- `MASTODON_URL`, `LINKEDIN_URL`, `X_URL`
-- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (optional alerts)
+- Storage: `AUTONOMEDIA_DB_PATH`, `BROWSER_DATA_DIR`, optional `*_BROWSER_DATA_DIR` overrides
+- Compose and brands: `COMPOSE_HOLD_SECONDS`, `BRAND_STALE_DAYS`
+- Draft rewrite: `AUTONOMEDIA_LLM`, `FREELLMAPI_BASE_URL`, `FREELLMAPI_API_KEY`,
+  `FREELLMAPI_MODEL`, `FREELLMAPI_REASONING_EFFORT`
+- Publish: `PUBLISH_ENABLED`, `PUBLISH_PLATFORMS`, `PUBLISH_MIN_INTERVAL_SECONDS`
+- Scheduler: `SCHEDULER_MODE`, `SCHED_TICK_SECONDS`, `SCHED_MIN_GAP_MINUTES`,
+  `SCHED_GLOBAL_GAP_MINUTES`, `SCHED_LINK_WINDOW_HOURS`, `SCHED_SOFT_POOL`,
+  `SCHED_MAX_INTERVAL_DAYS`, `SCHED_PLATFORM_CAPS`
+- Platform URLs: `MASTODON_URL`, `LINKEDIN_URL`, `X_URL`
+- Alerts: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
 
-No `DATABASE_URL`, no `REDIS_URL`, no AI provider key: nothing on the current code path reads
-them (`tests/unit/test_operator_cli.py` asserts `.env.example` covers every variable the code
-consumes).
+No `DATABASE_URL`, no `REDIS_URL`. `tests/unit/test_operator_cli.py` asserts
+`.env.example` covers every variable the code consumes.
 
 ## Files and state
 
@@ -65,8 +69,11 @@ responds, the data plane and the UI plane are wired correctly.
 `git pull`, `uv sync`, `just init-db`. Migrations are idempotent `ALTER TABLE` / rebuild steps
 inside `init_db` — see `docs/DATA.md`.
 
-## Not covered
+## Publish scope
 
-Publishing to a platform is outside the current contract (M18, INV-1). Reintroducing it needs
-a new milestone, a new spec, and an explicit credential/session design — see
-`docs/archive/M18-closure.md`.
+All six platforms can compose a draft. Live publish is bounded and
+operator-gated: `PUBLISH_ENABLED=true` plus the platform in `PUBLISH_PLATFORMS`
+(default `mastodon`), one click per attempt, with a minimum interval. Adding a
+platform to that list requires its composer, click target and permalink proven
+by a supervised real post first — see `docs/archive/M19-closure.md` and
+`docs/archive/M24-closure.md`.

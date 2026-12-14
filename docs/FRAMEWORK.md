@@ -301,7 +301,7 @@ We build an "autonomous media operations system" with a user-centric design, not
 Autonomedia ships one UI: a vanilla HTML/JS dashboard.
 
 -   **`frontend/public/index.html` + `frontend/static/app.js`:** single page, fetches the JSON API, no build step, no framework.
--   **FastAPI JSON routes:** `src/autonomedia/web/routers/{health,ideas,preview}.py`. No server-side templating (no Jinja2) and no React/JSX anywhere in the tree.
+-   **FastAPI JSON routes:** `src/autonomedia/web/routers/{health,ideas,contents,brands,preview,compose,connections,schedule,publish}.py`. No server-side templating (no Jinja2) and no React/JSX anywhere in the tree.
 
 Constraints:
 -   Prioritize "Fewer clicks to resolve work" over "Fewer pages."
@@ -310,6 +310,7 @@ Constraints:
 Domains:
 -   **Command Center:** Operational overview, triage, action queue (pending approvals, failures related to `Ideas`).
 -   **Content:** Dedicated backlog and `Idea` management, creation, and editing.
+-   **Brands:** One ledger of brands and their per-platform handles; explicit tokens resolve before rendering, and stale, missing or archived identity is visible.
 -   **AI Review:** First-class subsystem for inspecting AI-generated diffs, regenerating variants, and approving `Idea` output.
 -   **Platforms:** Dedicated integration health (session cookies, auth limits for platform adapters).
 -   **Analytics:** Dedicated feedback layer for `Idea` performance and system health.
@@ -343,7 +344,7 @@ autonomedia/
 ├── src/                     # Application code
 │   ├── autonomedia/
 │   │   ├── __init__.py     # Single version source (__version__)
-│   │   ├── scheduler.py    # Compose-only scheduler loop
+│   │   ├── scheduler.py    # scheduler loop (selects, composes; live publish gated)
 │   │   ├── run_manual.py   # One-shot manual compose entrypoint
 │   │   ├── agents/         # Local agent helpers (analytics_assistant)
 │   │   ├── ai/             # freellmapi/ (live draft rewrite), moderation/, ollama/, openrouter/
@@ -351,15 +352,17 @@ autonomedia/
 │   │   ├── browser/        # Playwright provider (profile, fingerprint, human-speed typing)
 │   │   ├── checks/         # runtime checks
 │   │   ├── cli/            # operator CLI
-│   │   ├── content/        # ingestion/, scheduling/, transforms/, mention_registry.json
+│   │   ├── content/        # brands.py, drafts.py, generate.py, render.py,
+│   │   │                   # mention_registry.json (legacy import source)
 │   │   ├── core/           # database.py, logging.py, poller.py, status.py,
 │   │   │                   # config/settings.py, platform/{base,__init__}.py,
 │   │   │                   # observability/, analytics/, storage/, utils/
-│   │   ├── ingestion/      # content ingestor
-│   │   ├── platforms/      # mastodon/, linkedin/, x/ (live handlers);
-│   │   │                   # threads/, bluesky/, facebook_pages/ (reserved, empty)
-│   │   └── web/            # app.py (FastAPI), main.py, routers/{health,ideas,preview,
-│   │                       # connections,contents}.py; rail UI in frontend/
+│   │   ├── ingestion/      # content ingestor and CSV import
+│   │   ├── platforms/      # mastodon/, linkedin/, x/, threads/, bluesky/,
+│   │   │                   # facebook_pages/ (compose + permalink verifiers)
+│   │   └── web/            # app.py (FastAPI), main.py, routers/{health,ideas,
+│   │                       # contents,brands,preview,compose,connections,
+│   │                       # schedule,publish}.py; rail UI in frontend/
 │   └── ...
 ├── storage/                 # Persistent outputs (logs, screenshots, exports)
 ├── frontend/                # Rail UI (public/index.html, static/app.js)
@@ -373,7 +376,7 @@ lifetime longer than one milestone.
 
 - `docs/milestones/M{X}.md` — milestone objectives; `docs/specs/M{X}S{Y}.md` — specs.
   `docs/verifications/` and `docs/archive/` appear per milestone;
-  `docs/archive/M18-closure.md` is the latest.
+  `docs/archive/M24-closure.md` is the latest.
 - `runtime/browser_profiles/<slug>/` — one Chromium profile per platform, holding
   `session.json` (`handle`, `verified_at`, `viewport`, `user_agent`; no secrets).
 - `storage/{logs,screenshots,exports}/` — runtime artifacts, gitignored.
