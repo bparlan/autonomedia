@@ -21,13 +21,13 @@ brainstorm → milestone → spec → verification → approve → implement →
 
 ## Current state
 
-- Active milestone: **None** — M24 closed 2026-12-14.
-- Open specs or verifications: none. M24S1 is archived at
-  `docs/archive/M24-closure.md`; its gate record remains
-  `docs/verifications/V-24S1-01.md`.
+- Active milestone: **None** — M25 closed 2026-12-14.
+- Open specs or verifications: none. M25 is archived at
+  `docs/archive/M25-closure.md`; its gate record remains
+  `docs/verifications/V-M25-01.md`.
 - Next contract: operator selection of the next milestone from the
-  `docs/ROADMAP.md` backlog, or a new M25 contract. Ledger `INC-21` is
-  `VERIFIED`; there is no increment in progress.
+  `docs/ROADMAP.md` backlog. Ledger `INC-22`..`INC-24` are `VERIFIED`; there is
+  no increment in progress.
 
 ## History
 
@@ -43,6 +43,7 @@ brainstorm → milestone → spec → verification → approve → implement →
 | M20 | CSV backlog import; generated per-platform drafts; per-content approval, pause and resume | **Closed** 2026-12-13 | `0.14.0` |
 | M21–M23 | Paced content scheduler; six-platform publish verification; operator schedule rail and halt | **Closed** 2026-12-13 | `0.15.0` |
 | M24 | Brand ledger; per-platform handle rendering; re-render; variants | **Closed** 2026-12-14 | `0.16.0` |
+| M25 | Per-idea repeat policy and lifetime window; schema self-heal | **Closed** 2026-12-14 | `0.17.0` |
 
 Historical detail: `plans/autonomedia-mvp-plan-v2.md` (INC-01..INC-17 commit table and
 plan-vs-reality deltas). Retired milestone and system-map documents are in

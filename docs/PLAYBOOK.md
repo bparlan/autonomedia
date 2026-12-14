@@ -20,10 +20,11 @@
   (default: `mastodon`). The rail's Scheduler panel can set a persisted
   operator override (Off / Dry run / Live) without restarting the loop, and
   Halt now blocks scheduling until Clear halt.
-- `select_next` applies repeat interval, daily platform caps, platform/global
-  gaps, the 72-hour same-link window, and idea/content/platform pauses. The rail
-  renders the same `schedule_view()`, so "what is next and why not now" is
-  inspectable without logs.
+- `select_next` applies each content's repeat policy (`cooldown_hours` as a
+  pool-stretched floor, `lifetime_days` retirement), daily platform caps,
+  platform/global gaps, the 72-hour same-link window, and idea/content/platform
+  pauses. The rail renders the same `schedule_view()`, so "what is next and why
+  not now" is inspectable without logs.
 - `PlatformHandler.compose(content, options)` opens the platform composer, types
   `content` verbatim at human speed, and returns
   `{"status", "content", "platform", "character_count", "observed_text",
@@ -163,6 +164,26 @@ fetched. Freshness is manual: **Recheck** stamps the row again, and
 brand from the picker and coverage warnings without deleting its rows; unarchive
 restores it. Archived brands still resolve in existing stored drafts, which is
 why old content keeps rendering.
+
+## Repeat policy and lifetime window (M25)
+
+Each idea has a cadence floor and an optional lifetime window, set on create or
+edited later in the rail's **Interval Policy** card:
+
+```bash
+curl -s -X POST http://localhost:8000/api/ideas/{id}/policy \
+  -H 'content-type: application/json' \
+  -d '{"cooldown_hours": 72, "lifetime_days": 30}'
+```
+
+`cooldown_hours` defaults to `168` and is a floor: the pool stretch can multiply
+it up to `SCHED_MAX_INTERVAL_DAYS`. `0` posts on the next tick and is distinct
+from an absent value — only a cleared field falls back to the weekly default.
+Empty `lifetime_days` means evergreen; a number retires the idea that many days
+after its **first published** post, not from creation. A retired row stays
+visible with the reason `lifetime reached` and re-enters selection if the
+operator clears the window. A policy edit leaves stored drafts, approvals and
+`post_history` untouched.
 
 ## Queue and halt commands
 

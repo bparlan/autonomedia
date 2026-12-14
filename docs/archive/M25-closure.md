@@ -78,8 +78,9 @@ cover the legacy path, and a `monkeypatch` call in that test was missing its
 - `cooldown_hours` is a floor, not a fixed period: the pool stretch still
   multiplies it and clamps at `SCHED_MAX_INTERVAL_DAYS`. Observing that clamp
   needs a multi-week clock and is asserted at the unit level only.
-- `0` means "due on the next tick" and is not distinguishable from "no policy"
-  at read time; a missing or `NULL` value means 168 h.
+- `0` is an explicit floor and keeps meaning "due on the next tick": the
+  resolver branches on `is None`, so a stored `0.0` survives as `0.0` and only
+  a missing or `NULL` value falls back to 168 h.
 - A pre-M25 database self-heals on open: the four memo columns and their values
   are discarded. Nothing read them, so no audit trail is lost.
 - The chip tone was checked once by computed style in the manual smoke; the e2e
