@@ -67,6 +67,6 @@ async def preview_rewrites(
 
     return {
         "idea_id": idea_id,
-        "dry_run": True,
+        "persisted": True,
         "results": results,
     }

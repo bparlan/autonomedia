@@ -7,7 +7,10 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from autonomedia.content.drafts import ensure_draft
+from autonomedia.core.config import CONNECTABLE_PLATFORMS
 from autonomedia.core.database import (
+    async_add_idea_platform,
     async_approve_idea,
     async_approve_latest_contents_for_idea,
     async_get_idea,
@@ -140,6 +143,40 @@ async def approve_latest_drafts(idea_id: str) -> dict[str, Any]:
         f"{len(result['skipped'])} skipped"
     )
     return result
+
+
+@router.post("/{idea_id}/platforms/{platform}/draft")
+async def prepare_platform_draft(idea_id: str, platform: str) -> dict[str, Any]:
+    """Add a platform target and store its first draft, without approving.
+
+    Targeting and publishing are separate decisions: this endpoint lets the
+    operator add a platform from the publishing column, then the normal
+    approval switch remains the only way to make the draft schedulable.
+    """
+    await async_init_db()
+    platform = platform.lower()
+    if platform not in CONNECTABLE_PLATFORMS:
+        raise HTTPException(
+            status_code=422, detail=f"unknown platform: {platform}"
+        )
+
+    idea = await async_add_idea_platform(idea_id, platform)
+    if idea is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+
+    try:
+        draft = await ensure_draft(idea, platform)
+    except Exception as exc:  # noqa: BLE001 - gateway failure is operator-visible
+        logger.exception(
+            f"Failed to prepare {platform} draft for idea {idea_id}"
+        )
+        raise HTTPException(
+            status_code=502, detail=f"draft generation failed: {exc}"
+        ) from exc
+
+    logger.info(f"Added {platform} target and stored its first draft for {idea_id}")
+    updated = await async_get_idea(idea_id)
+    return {"idea": _serialize_idea(updated or idea), "draft": draft}
 
 
 @router.post("/{idea_id}/platforms/{platform}/publish")

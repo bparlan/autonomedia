@@ -36,9 +36,11 @@ __all__ = [
     "approve_content",
     "approve_idea",
     "approve_latest_contents_for_idea",
+    "add_idea_platform",
     "async_approve_content",
     "async_approve_idea",
     "async_approve_latest_contents_for_idea",
+    "async_add_idea_platform",
     "async_set_platform_publish_state",
     "async_get_content",
     "async_get_contents",
@@ -548,6 +550,37 @@ def approve_idea(
             (json.dumps(v_status), status, approved_at, idea_id),
         )
         conn.commit()
+        updated = conn.execute(
+            f"SELECT {COLUMNS_STR} FROM ideas WHERE id = ?", (idea_id,)
+        ).fetchone()
+        return dict(updated) if updated else None
+
+
+def add_idea_platform(idea_id: str, platform: str) -> dict[str, Any] | None:
+    """Add a platform to an idea's targets without approving it.
+
+    Idempotent: adding an existing target is a no-op. Returns the updated row,
+    or ``None`` when the idea does not exist. The caller owns draft generation;
+    keeping this write separate means a failed rewrite leaves a target with no
+    draft, which the publishing control can retry instead of silently approving
+    an empty post.
+    """
+    with _db_lock:
+        conn = get_pool()
+        row = conn.execute(
+            "SELECT platforms FROM ideas WHERE id = ?", (idea_id,)
+        ).fetchone()
+        if not row:
+            return None
+
+        targeted = json.loads(row["platforms"] or "[]")
+        if platform not in targeted:
+            targeted.append(platform)
+            conn.execute(
+                "UPDATE ideas SET platforms = ? WHERE id = ?",
+                (json.dumps(targeted), idea_id),
+            )
+            conn.commit()
         updated = conn.execute(
             f"SELECT {COLUMNS_STR} FROM ideas WHERE id = ?", (idea_id,)
         ).fetchone()
@@ -1918,6 +1951,7 @@ async_get_idea = _to_async(get_idea)
 async_update_idea_status = _to_async(update_idea_status)
 async_set_verification = _to_async(set_verification)
 async_approve_idea = _to_async(approve_idea)
+async_add_idea_platform = _to_async(add_idea_platform)
 async_set_platform_publish_state = _to_async(set_platform_publish_state)
 async_get_ready_ideas = _to_async(get_ready_ideas)
 async_record_post = _to_async(record_post)

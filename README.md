@@ -267,7 +267,10 @@ Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`
 - `POST /api/ideas/{id}/pause|resume` — pause or resume every draft of an idea.
 - `POST /api/ideas/{id}/approve` — legacy per-platform verification; content
   approval is separate.
-- `POST /api/ideas/{id}/preview` — dry-run draft preview; it does not compose.
+- `POST /api/ideas/{id}/preview` — generate and store the first draft per
+  targeted platform; nothing is composed or posted.
+- `POST /api/ideas/{id}/platforms/{platform}/draft` — add a platform target and
+  store its first draft; approval stays a separate decision.
 - `GET /api/ideas/{id}/posts` — recorded compose and publish attempts.
 - `GET /api/contents?latest_only=&q=&platform=&status=&limit=&offset=` — the
   draft matrix (search, platform, draft/approved/paused status), including
