@@ -1,10 +1,22 @@
 ## [Unreleased]
 
+### Added
+- Preview now stores the first draft for every targeted platform instead of
+  returning a dry-run stub. The platform pills in the Ideas table add a target
+  and store its draft, while approval stays a separate decision; a failed
+  rewrite leaves a retryable target and no empty draft.
+
 ### Changed
 - The workbench shell moves runtime mode, publish flag, session coverage, review
   and approved counts into the rail nav. The separate status strip is gone, the
   rail footer carries the version, and Platforms lays out two cards per row at
   desktop widths.
+- The Ideas table gives status, platform targets and actions their own columns;
+  the platform pills are the add-target control.
+
+### Fixed
+- Editing a brand handle without a profile URL keeps the stored link instead of
+  clearing it.
 
 ## [0.16.0] - 2026-12-14
 

@@ -4,5 +4,6 @@
   "status": "M24 closed 2026-12-14 (v0.16.0) - docs/archive/M24-closure.md",
   "last_milestone": "M24",
   "closure_record": "docs/archive/M24-closure.md",
+  "maintenance_tip": "b743841 (11 commits after the M24 closure; see docs/CHANGELOG.md [Unreleased])",
   "next_action": "Operator selects the next milestone from docs/ROADMAP.md or opens M25"
 }
