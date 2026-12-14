@@ -1,8 +1,8 @@
 {
-  "active_milestone": "M24",
-  "pipeline_stage": "Implementation",
-  "status": "M24S1 verified 2026-12-14 (v0.16.0) - docs/verifications/V-24S1-01.md",
-  "last_milestone": "M23",
-  "closure_record": "plans/autonomedia-mvp-plan-v4.md",
-  "next_action": "Operator review of the M24S1 verification; then close M24 or open M25"
+  "active_milestone": null,
+  "pipeline_stage": "Closed",
+  "status": "M24 closed 2026-12-14 (v0.16.0) - docs/archive/M24-closure.md",
+  "last_milestone": "M24",
+  "closure_record": "docs/archive/M24-closure.md",
+  "next_action": "Operator selects the next milestone from docs/ROADMAP.md or opens M25"
 }
