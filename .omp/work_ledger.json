@@ -569,6 +569,7 @@
       "title": "M25S1: per-idea pacing columns, dead-column drop and lifetime window",
       "status": "VERIFIED",
       "spec": "docs/milestones/M25.md",
+      "shipped_in": "84a854b",
       "allowlist": [
         "src/autonomedia/core/database.py",
         "src/autonomedia/scheduler.py",
@@ -597,6 +598,7 @@
       "title": "M25S2: policy fields on create and the policy endpoint",
       "status": "VERIFIED",
       "spec": "docs/milestones/M25.md",
+      "shipped_in": "84a854b",
       "allowlist": [
         "src/autonomedia/web/routers/ideas.py",
         "tests/unit/test_interval_policy.py"
@@ -618,6 +620,7 @@
       "title": "M25S3: rail create fields, interval policy card and retired chip",
       "status": "VERIFIED",
       "spec": "docs/milestones/M25.md",
+      "shipped_in": "84a854b",
       "allowlist": [
         "frontend/public/index.html",
         "frontend/static/app.js",
