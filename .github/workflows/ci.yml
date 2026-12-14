@@ -1,9 +1,10 @@
 name: CI
 
-# Gates that run on every push to main and every pull request:
-#   ruff (src/), mypy (typed pipeline surface), unit tests, full-suite collection.
-# The graph scope gate stays local: it needs the gitignored `.omp/graph/*.lbug`
-# artifact and the `lbug` CLI, neither of which exists on hosted runners.
+# The gate is defined once, in the `justfile`: this workflow provisions the
+# runner and invokes `just verify`, so a local green and a CI green run the
+# same commands. The graph scope gate stays local: it needs the gitignored
+# `.omp/graph/*.lbug` artifact and the `lbug` CLI, neither of which exists on
+# hosted runners.
 
 on:
   push:
@@ -16,8 +17,10 @@ concurrency:
 
 jobs:
   gate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Playwright 1.60 ships no Chromium for ubuntu-26.04, so pin the image the
+    # E2E and publish-spike tests are validated against.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -33,36 +36,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
-      - name: Lint
-        run: uv run ruff check src/
-
-      - name: Typecheck
-        run: uv run mypy
-
-      - name: Unit tests
-        run: uv run python -m pytest tests/unit -q
-
-      - name: Suite stays collectible
-        run: uv run python -m pytest --collect-only -q tests
-
-  integration:
-    # Playwright 1.60 ships no Chromium for ubuntu-26.04, so pin the image the
-    # publish spike's real-browser tests are validated against.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: astral-sh/setup-uv@v6
-        with:
-          python-version: "3.12"
-          enable-cache: true
-
-      - name: Install dependencies
-        run: uv sync --frozen
-
       - name: Install Chromium
         run: uv run playwright install --with-deps chromium
 
-      - name: Integration tests (SQLite façade)
-        run: uv run python -m pytest tests/integration -q
+      - name: Full gate
+        run: just verify
