@@ -55,6 +55,7 @@ def test_create_and_policy_update_reach_the_detail_cadence(
     page: Page, dashboard_base_url: str
 ) -> None:
     page.goto(f"{dashboard_base_url}/")
+    page.get_by_role("button", name="New idea", exact=True).click()
 
     create_region = _create_region(page)
     create_region.get_by_label("Topic", exact=True).fill(TOPIC)
@@ -76,6 +77,7 @@ def test_create_and_policy_update_reach_the_detail_cadence(
     assert create_json["cooldown_hours"] == 24
     assert create_json["lifetime_days"] == 7
     expect(page.locator("#policy-idea-id")).to_have_value(idea_id)
+    page.get_by_role("button", name="Close", exact=True).click()
 
     page.locator("#policy-cooldown").fill("48")
     page.locator("#policy-lifetime").fill("3")

@@ -73,68 +73,86 @@
                 <button id="clear-halt-btn" type="button" aria-label="Clear halt">Clear halt</button>
             </div>
             <section id="view-ideas" class="view" role="region" aria-label="Ideas view">
-                <div class="card" role="region" aria-label="Create idea form">
-                    <h2 id="create-card-title">Create Idea (/api/ideas)</h2>
-                    <div class="form-group">
-                        <label for="topic-input">Topic</label>
-                        <input type="text" id="topic-input" placeholder="e.g. Launch announcement">
-                    </div>
-                    <div class="form-group">
-                        <label for="content-input">Content</label>
-                        <textarea id="content-input" rows="4" placeholder="Base content to render per platform"></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label for="cooldown-input">Min hours between repeats</label>
-                        <input type="number" id="cooldown-input" min="0" max="8760" step="1" value="168" placeholder="168">
-                        <p class="muted">Defaults to a weekly cadence and stretches with the queue pool.</p>
-                    </div>
-                    <div class="form-group">
-                        <label for="lifetime-input">Repeat for days</label>
-                        <input type="number" id="lifetime-input" min="0" step="0.5" placeholder="evergreen">
-                        <p class="muted">Empty repeats forever. The window opens at the first published post.</p>
-                    </div>
-                    <fieldset class="form-group">
-                        <legend>Target platforms</legend>
-                        <div class="picker-toolbar">
-                            <button type="button" data-picker-target="create-platforms" data-picker-action="select">Select all</button>
-                            <button type="button" data-picker-target="create-platforms" data-picker-action="clear">Clear</button>
-                            <span class="muted" data-picker-count="create-platforms">0 selected</span>
-                        </div>
-                        <div id="create-platforms" class="platform-picker">
-                            <span class="muted">If the platform choices do not load, reload the page.</span>
-                        </div>
-                    </fieldset>
-                    <button id="create-btn" class="primary" aria-label="Create Idea button">Create Idea</button>
-                    <div class="output-block">
-                        <label id="create-output-label">Create Output</label>
-                        <pre id="create-output-pre" role="log" aria-label="Create Output" aria-live="polite">Ready.</pre>
-                    </div>
+                <div class="view-head">
+                    <h2>Ideas</h2>
+                    <button id="open-idea-dialog" class="primary" type="button">New idea</button>
                 </div>
-
-                <div class="card" role="region" aria-label="Generate drafts form">
-                    <h2 id="preview-card-title">Generate Drafts (/api/ideas/{idea_id}/preview)</h2>
-                    <div class="form-group">
-                        <label for="idea-id-input">Idea ID</label>
-                        <input type="text" id="idea-id-input" placeholder="e.g. test-idea-123 or UUID">
-                    </div>
-                    <fieldset class="form-group">
-                        <legend>Target platforms</legend>
-                        <div class="picker-toolbar">
-                            <button type="button" data-picker-target="preview-platforms" data-picker-action="select">Select all</button>
-                            <button type="button" data-picker-target="preview-platforms" data-picker-action="clear">Clear</button>
-                            <span class="muted" data-picker-count="preview-platforms" data-empty-label="all platforms">0 selected</span>
+                <dialog id="idea-dialog" class="app-dialog wide" aria-labelledby="idea-dialog-title">
+                    <div class="dialog-form">
+                        <div class="dialog-head">
+                            <h2 id="idea-dialog-title">New idea</h2>
+                            <button id="close-idea-dialog" type="button">Close</button>
                         </div>
-                        <div id="preview-platforms" class="platform-picker">
-                            <span class="muted">If the platform choices do not load, reload the page.</span>
+                        <div role="region" aria-label="Create idea form">
+                            <h3 id="create-card-title">Create idea</h3>
+                            <div class="form-group">
+                                <label for="topic-input">Topic</label>
+                                <input type="text" id="topic-input" placeholder="e.g. Launch announcement">
+                            </div>
+                            <div class="form-group">
+                                <label for="content-input">Content</label>
+                                <textarea id="content-input" rows="3" placeholder="Base content to render per platform"></textarea>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="cooldown-input">Repeat every (hours)</label>
+                                    <input type="number" id="cooldown-input" min="0" max="8760" step="1" value="168" placeholder="168">
+                                    <p class="muted">Weekly by default.</p>
+                                </div>
+                                <div class="form-group">
+                                    <label for="lifetime-input">Stop after (days)</label>
+                                    <input type="number" id="lifetime-input" min="0" step="0.5" placeholder="evergreen">
+                                    <p class="muted">Empty repeats forever.</p>
+                                </div>
+                            </div>
+                            <fieldset class="form-group">
+                                <legend>Target platforms</legend>
+                                <div class="picker-toolbar">
+                                    <button type="button" data-picker-target="create-platforms" data-picker-action="select">Select all</button>
+                                    <button type="button" data-picker-target="create-platforms" data-picker-action="clear">Clear</button>
+                                    <span class="muted" data-picker-count="create-platforms">0 selected</span>
+                                </div>
+                                <div id="create-platforms" class="platform-picker">
+                                    <span class="muted">If the platform choices do not load, reload the page.</span>
+                                </div>
+                            </fieldset>
+                            <p id="create-status" class="form-error" role="status" aria-live="polite"></p>
+                            <button id="create-btn" class="primary" type="button" aria-label="Create Idea button">Create Idea</button>
+                            <div class="output-block" id="create-output-block" hidden>
+                                <label id="create-output-label">Create Output</label>
+                                <pre id="create-output-pre" role="log" aria-label="Create Output" aria-live="polite">Ready.</pre>
+                            </div>
                         </div>
-                        <p class="muted">Leave every platform unchecked to generate all targeted platforms. The first draft per platform is stored; nothing is posted.</p>
-                    </fieldset>
-                    <button id="trigger-btn" aria-label="Generate drafts button">Generate drafts</button>
-                    <div class="output-block">
-                        <label id="preview-output-label">Generated Drafts (stored locally, nothing posted online)</label>
-                        <pre id="output-pre" role="log" aria-label="Preview Output" aria-live="polite">Ready.</pre>
+                        <details class="dialog-details" id="drafts-details">
+                            <summary>Generate drafts for an existing idea</summary>
+                            <div role="region" aria-label="Generate drafts form">
+                            <h3 id="preview-card-title">Generate drafts</h3>
+                            <div class="form-group">
+                                <label for="idea-id-input">Idea ID</label>
+                                <input type="text" id="idea-id-input" placeholder="e.g. test-idea-123 or UUID">
+                            </div>
+                            <fieldset class="form-group">
+                                <legend>Target platforms</legend>
+                                <div class="picker-toolbar">
+                                    <button type="button" data-picker-target="preview-platforms" data-picker-action="select">Select all</button>
+                                    <button type="button" data-picker-target="preview-platforms" data-picker-action="clear">Clear</button>
+                                    <span class="muted" data-picker-count="preview-platforms" data-empty-label="all platforms">0 selected</span>
+                                </div>
+                                <div id="preview-platforms" class="platform-picker">
+                                    <span class="muted">If the platform choices do not load, reload the page.</span>
+                                </div>
+                                <p class="muted">Leave every platform unchecked to generate all targeted platforms. The first draft per platform is stored; nothing is posted.</p>
+                            </fieldset>
+                            <p id="preview-status" class="form-error" role="status" aria-live="polite"></p>
+                            <button id="trigger-btn" type="button" aria-label="Generate drafts button">Generate drafts</button>
+                            <div class="output-block">
+                                <label id="preview-output-label">Generated Drafts (stored locally, nothing posted online)</label>
+                                <pre id="output-pre" role="log" aria-label="Preview Output" aria-live="polite">Ready.</pre>
+                            </div>
+                            </div>
+                        </details>
                     </div>
-                </div>
+                </dialog>
 
                 <div class="card" role="region" aria-label="Idea interval policy form">
                     <h2 id="policy-card-title">Interval Policy (/api/ideas/{idea_id}/policy)</h2>
@@ -151,6 +169,7 @@
                         <input type="number" id="policy-lifetime" min="0" step="0.5" placeholder="evergreen">
                     </div>
                     <p class="muted">Changing policy never touches approvals or stored drafts. A retired idea keeps its row and reason; widening the window revives it on the next tick.</p>
+                    <p id="policy-status" class="form-error" role="status" aria-live="polite"></p>
                     <button id="policy-btn" class="primary" type="button" aria-label="Apply interval policy button">Apply policy</button>
                     <div class="output-block">
                         <label id="policy-output-label">Policy Output</label>
@@ -282,21 +301,32 @@
                     <h2>Brands</h2>
                     <p class="muted">Write <code>{{brand:key}}</code> in an idea body; the draft resolves it to the right username for the platform it is rendered for. Drafts never carry the token to a post box — an unresolved token blocks publishing.</p>
                     <div class="brand-add" role="group" aria-label="Add brand">
-                        <div class="filter-group">
-                            <label for="brand-key">Key</label>
-                            <input type="text" id="brand-key" placeholder="e.g. openai">
-                        </div>
-                        <div class="filter-group">
-                            <label for="brand-name">Display name</label>
-                            <input type="text" id="brand-name" placeholder="e.g. OpenAI">
-                        </div>
                         <div class="filter-group checkbox">
                             <input type="checkbox" id="brand-include-archived">
                             <label for="brand-include-archived">Include archived</label>
                         </div>
-                        <button id="brand-add-btn" type="button">Add brand</button>
+                        <button id="open-brand-dialog" type="button">Add brand</button>
                         <button id="brand-refresh-btn" type="button">Refresh Brands</button>
                     </div>
+                    <dialog id="brand-dialog" class="app-dialog" aria-labelledby="brand-dialog-title">
+                        <form method="dialog" class="dialog-form" id="brand-form">
+                            <h2 id="brand-dialog-title">Add brand</h2>
+                            <p>Keys are referenced as <code>{{brand:key}}</code>; display names are optional.</p>
+                            <div class="form-group">
+                                <label for="brand-key">Key</label>
+                                <input type="text" id="brand-key" placeholder="e.g. openai">
+                            </div>
+                            <div class="form-group">
+                                <label for="brand-name">Display name</label>
+                                <input type="text" id="brand-name" placeholder="e.g. OpenAI">
+                            </div>
+                            <p id="brand-dialog-status" class="muted" role="status" aria-live="polite"></p>
+                            <div class="dialog-actions">
+                                <button id="brand-cancel-btn" type="button">Cancel</button>
+                                <button id="brand-add-btn" type="submit" class="primary">Save brand</button>
+                            </div>
+                        </form>
+                    </dialog>
                     <p id="brand-status" class="muted" role="status" aria-live="polite"></p>
                     <p id="brand-coverage" class="coverage-line muted"></p>
                     <div class="table-wrap">
@@ -392,6 +422,10 @@
         <form method="dialog" class="dialog-form">
             <h2 id="action-dialog-title"></h2>
             <p id="action-dialog-message"></p>
+            <div class="form-group" id="action-dialog-field" hidden>
+                <label for="action-dialog-input" id="action-dialog-label">Value</label>
+                <input type="text" id="action-dialog-input" autocomplete="off">
+            </div>
             <div class="dialog-actions">
                 <button id="action-dialog-cancel" type="submit" value="cancel">Cancel</button>
                 <button id="action-dialog-confirm" type="submit" value="confirm" class="danger">Confirm</button>

@@ -1,6 +1,6 @@
 // frontend/static/app.js
 
-import { confirmAction } from './ui.js';
+import { confirmAction, noticeAction, promptAction } from './ui.js';
 
 function indicator(name, status) {
     const row = document.createElement('div');
@@ -201,7 +201,7 @@ async function connectPlatform(platform, button) {
     const input = card.querySelector('[data-handle]');
     const handle = input.value.trim();
     if (!handle) {
-        alert(`Enter your ${platform} handle before connecting.`);
+        await noticeAction({ title: 'Handle required', message: `Enter your ${platform} handle before connecting.` });
         input.focus();
         return;
     }
@@ -236,7 +236,7 @@ async function refreshPlatform(platform, button) {
         }
         await loadConnections();
     } catch (err) {
-        alert(`Refresh failed: ${err.message}`);
+        await noticeAction({ title: 'Refresh failed', message: err.message });
     } finally {
         button.disabled = false;
     }
@@ -261,7 +261,7 @@ async function removePlatform(platform, button) {
         }
         await loadConnections();
     } catch (err) {
-        alert(`Remove failed: ${err.message}`);
+        await noticeAction({ title: 'Remove failed', message: err.message });
         button.disabled = false;
     }
 }
@@ -274,14 +274,18 @@ async function createIdea() {
 
     const topic = topicInput.value.trim();
     const content = contentInput.value.trim();
+    const status = document.getElementById('create-status');
+    status.textContent = '';
     if (!topic || !content) {
-        alert("Please enter topic and content");
+        status.textContent = 'Please enter topic and content.';
+        (topic ? contentInput : topicInput).focus();
         return;
     }
 
     const platforms = selectedPlatforms('create-platforms');
     if (!platforms.length) {
-        alert('Choose at least one target platform');
+        status.textContent = 'Choose at least one target platform.';
+        document.querySelector('#create-platforms input')?.focus();
         return;
     }
 
@@ -292,6 +296,7 @@ async function createIdea() {
     if (lifetimeRaw !== '') payload.lifetime_days = Number(lifetimeRaw);
 
     createBtn.disabled = true;
+    document.getElementById('create-output-block').hidden = false;
     createOutputPre.textContent = `Creating idea "${topic}"...`;
 
     try {
@@ -305,6 +310,7 @@ async function createIdea() {
         createOutputPre.textContent = JSON.stringify(result, null, 2);
         document.getElementById('idea-id-input').value = result.idea_id;
         document.getElementById('policy-idea-id').value = result.idea_id;
+        document.getElementById('drafts-details').open = true;
         updateHealth();
         loadIdeas();
         loadContents();
@@ -316,16 +322,22 @@ async function createIdea() {
 }
 
 async function applyPolicy() {
-    const ideaId = document.getElementById('policy-idea-id').value.trim();
+    const ideaIdInput = document.getElementById('policy-idea-id');
+    const cooldownInput = document.getElementById('policy-cooldown');
+    const ideaId = ideaIdInput.value.trim();
     const outputPre = document.getElementById('policy-output-pre');
     const button = document.getElementById('policy-btn');
+    const status = document.getElementById('policy-status');
+    status.textContent = '';
     if (!ideaId) {
-        alert('Enter the idea id whose policy you want to change');
+        status.textContent = 'Enter the idea id whose policy you want to change.';
+        ideaIdInput.focus();
         return;
     }
-    const cooldownRaw = document.getElementById('policy-cooldown').value.trim();
+    const cooldownRaw = cooldownInput.value.trim();
     if (cooldownRaw === '') {
-        alert('Enter the minimum hours between repeats');
+        status.textContent = 'Enter the minimum hours between repeats.';
+        cooldownInput.focus();
         return;
     }
     const payload = { cooldown_hours: Number(cooldownRaw) };
@@ -384,8 +396,11 @@ async function triggerPost() {
     const triggerBtn = document.getElementById('trigger-btn');
     
     const ideaId = ideaIdInput.value.trim();
+    const status = document.getElementById('preview-status');
+    status.textContent = '';
     if (!ideaId) {
-        alert("Please enter an Idea ID");
+        status.textContent = 'Please enter an idea ID.';
+        ideaIdInput.focus();
         return;
     }
     
@@ -786,7 +801,7 @@ async function approveLatestDrafts(idea, button) {
         );
         await refreshIdeaSurface();
     } catch (err) {
-        alert(`Bulk approval failed: ${err.message}`);
+        await noticeAction({ title: 'Bulk approval failed', message: err.message });
         button.disabled = false;
     }
 }
@@ -803,7 +818,7 @@ async function toggleIdeaPause(idea, button) {
         if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
         await refreshIdeaSurface();
     } catch (err) {
-        alert(`${action} failed: ${err.message}`);
+        await noticeAction({ title: `${action} failed`, message: err.message });
         button.disabled = false;
     }
 }
@@ -827,7 +842,7 @@ async function preparePlatformDraft(idea, platform, input, targeted) {
     } catch (err) {
         input.disabled = false;
         await refreshIdeaSurface();
-        alert(`Could not prepare ${name} draft: ${err.message}`);
+        await noticeAction({ title: 'Draft preparation failed', message: `Could not prepare ${name} draft: ${err.message}` });
     }
 }
 
@@ -857,7 +872,7 @@ async function setPlatformPublish(idea, platform, input, targeted) {
     } catch (err) {
         input.checked = !enabled;
         input.disabled = false;
-        alert(`Could not change ${platform} publishing: ${err.message}`);
+        await noticeAction({ title: 'Publishing change failed', message: `Could not change ${platform} publishing: ${err.message}` });
     }
 }
 
@@ -977,7 +992,17 @@ async function loadIdeas() {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
             cell.colSpan = 6;
-            cell.textContent = 'No ideas match these filters.';
+            cell.className = 'empty-state';
+            if (['q', 'status', 'platform', 'batch_id'].some((key) => params.has(key))) {
+                cell.textContent = 'No ideas match these filters.';
+            } else {
+                cell.textContent = 'No ideas yet. ';
+                const add = document.createElement('button');
+                add.type = 'button';
+                add.textContent = 'Add the first idea';
+                add.addEventListener('click', () => openIdeaDialog());
+                cell.appendChild(add);
+            }
             row.appendChild(cell);
             fragment.appendChild(row);
             tbody.replaceChildren(fragment);
@@ -1063,7 +1088,7 @@ async function setContentState(contentId, action, button, refresh = loadContents
         if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
         await refresh();
     } catch (err) {
-        alert(`${action} failed: ${err.message}`);
+        await noticeAction({ title: `${action} failed`, message: err.message });
         button.disabled = false;
     }
 }
@@ -1412,7 +1437,7 @@ function toggleDraftEditor(cell, draft) {
             await loadContents();
         } catch (err) {
             save.disabled = false;
-            alert(`Save failed: ${err.message}`);
+            await noticeAction({ title: 'Save failed', message: err.message });
         }
     });
     editor.append(textarea, save);
@@ -1503,6 +1528,23 @@ function setBrandStatus(message, tone) {
     const status = document.getElementById('brand-status');
     status.textContent = message || '';
     status.className = tone === 'error' ? 'composer-note error' : 'muted';
+    const dialogStatus = document.getElementById('brand-dialog-status');
+    if (dialogStatus) {
+        dialogStatus.textContent = tone === 'error' ? message || '' : '';
+    }
+}
+
+function openBrandDialog() {
+    const dialog = document.getElementById('brand-dialog');
+    if (!dialog) return;
+    setBrandStatus('');
+    const key = document.getElementById('brand-key');
+    const name = document.getElementById('brand-name');
+    key.value = '';
+    name.value = '';
+    if (!dialog.open) dialog.showModal();
+    key.focus();
+    key.select();
 }
 
 async function brandRequest(path, options) {
@@ -1513,15 +1555,17 @@ async function brandRequest(path, options) {
 }
 
 async function addBrand() {
+    const button = document.getElementById('brand-add-btn');
+    if (button.disabled) return;
     const keyInput = document.getElementById('brand-key');
     const nameInput = document.getElementById('brand-name');
     const key = keyInput.value.trim();
     const displayName = nameInput.value.trim();
     if (!key) {
         setBrandStatus('A key is required.', 'error');
+        keyInput.focus();
         return;
     }
-    const button = document.getElementById('brand-add-btn');
     button.disabled = true;
     try {
         await brandRequest('/api/brands', {
@@ -1531,6 +1575,7 @@ async function addBrand() {
         });
         keyInput.value = '';
         nameInput.value = '';
+        document.getElementById('brand-dialog')?.close();
         setBrandStatus(`Added ${key}.`);
         await loadBrands();
     } catch (err) {
@@ -1541,10 +1586,13 @@ async function addBrand() {
 }
 
 async function saveBrandHandle(key, platform, button) {
-    const username = window.prompt(
-        `@handle for ${key} on ${platform}`,
-        button.dataset.current || '',
-    );
+    const username = await promptAction({
+        title: `Set ${platform} handle for ${key}`,
+        message: 'The handle is stored on the brand ledger; stored drafts are not rewritten.',
+        label: 'Username',
+        value: button.dataset.current || '',
+        confirmLabel: 'Save handle',
+    });
     if (username === null) return;
     const trimmed = username.trim();
     if (!trimmed) {
@@ -1596,7 +1644,7 @@ async function rerenderDraft(draft, button) {
         );
         await loadContents();
     } catch (err) {
-        window.alert(`Re-render failed: ${err.message}`);
+        await noticeAction({ title: 'Re-render failed', message: err.message });
     } finally {
         button.disabled = false;
     }
@@ -1629,14 +1677,20 @@ async function toggleVariants(draft, cell, button) {
         cell.appendChild(list);
         button.textContent = 'Hide versions';
     } catch (err) {
-        window.alert(`Versions failed: ${err.message}`);
+        await noticeAction({ title: 'Versions failed', message: err.message });
     } finally {
         button.disabled = false;
     }
 }
 
 async function renameBrand(brand, button) {
-    const displayName = window.prompt(`Display name for ${brand.key}:`, brand.display_name);
+    const displayName = await promptAction({
+        title: `Rename ${brand.key}`,
+        message: 'The key and stored draft text stay unchanged.',
+        label: 'Display name',
+        value: brand.display_name,
+        confirmLabel: 'Save name',
+    });
     if (displayName == null) return;
     const trimmed = displayName.trim();
     if (!trimmed) {
@@ -1726,11 +1780,7 @@ async function loadBrands() {
             const action = document.createElement('button');
             action.type = 'button';
             action.textContent = 'Add the first brand';
-            action.addEventListener('click', () => {
-                const key = document.getElementById('brand-key');
-                key.focus();
-                key.scrollIntoView({ block: 'center' });
-            });
+            action.addEventListener('click', openBrandDialog);
             cell.append(title, copy, action);
             row.appendChild(cell);
             tbody.appendChild(row);
@@ -1880,9 +1930,31 @@ document.addEventListener('visibilitychange', () => {
 document.getElementById('trigger-btn').addEventListener('click', triggerPost);
 document.getElementById('create-btn').addEventListener('click', createIdea);
 document.getElementById('policy-btn').addEventListener('click', applyPolicy);
+function openIdeaDialog(seedId) {
+    const dialog = document.getElementById('idea-dialog');
+    if (!dialog) return;
+    if (seedId) document.getElementById('idea-id-input').value = seedId;
+    if (!dialog.open) dialog.showModal();
+    const topic = document.getElementById('topic-input');
+    if (!topic.value) topic.focus();
+}
+
+function closeIdeaDialog() {
+    document.getElementById('idea-dialog')?.close();
+}
+
+document.getElementById('open-idea-dialog')?.addEventListener('click', () => openIdeaDialog());
+document.getElementById('close-idea-dialog')?.addEventListener('click', closeIdeaDialog);
 document.getElementById('refresh-ideas-btn')?.addEventListener('click', loadIdeas);
 document.getElementById('refresh-contents-btn')?.addEventListener('click', loadContents);
-document.getElementById('brand-add-btn')?.addEventListener('click', addBrand);
+document.getElementById('open-brand-dialog')?.addEventListener('click', openBrandDialog);
+document.getElementById('brand-form')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    addBrand();
+});
+document.getElementById('brand-cancel-btn')?.addEventListener('click', () => {
+    document.getElementById('brand-dialog')?.close();
+});
 document.getElementById('brand-refresh-btn')?.addEventListener('click', loadBrands);
 document.getElementById('brand-include-archived')?.addEventListener('change', loadBrands);
 document.getElementById('sched-refresh-btn')?.addEventListener('click', loadScheduler);
@@ -1938,7 +2010,7 @@ async function clearSchedulerHalt(button) {
         await loadScheduler();
     } catch (err) {
         button.disabled = false;
-        alert(`Clear halt failed: ${err.message}`);
+        await noticeAction({ title: 'Clear halt failed', message: err.message });
     }
 }
 
@@ -1962,7 +2034,7 @@ async function setSchedulerMode(mode, button) {
         if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
         await loadScheduler();
     } catch (err) {
-        alert(`Scheduler mode change failed: ${err.message}`);
+        await noticeAction({ title: 'Scheduler mode change failed', message: err.message });
     } finally {
         button.disabled = false;
     }
@@ -1989,7 +2061,7 @@ async function haltScheduler(button) {
         await loadScheduler();
     } catch (err) {
         button.disabled = false;
-        alert(`Halt failed: ${err.message}`);
+        await noticeAction({ title: 'Halt failed', message: err.message });
     }
 }
 

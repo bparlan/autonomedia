@@ -19,6 +19,7 @@ def test_create_idea_then_preview_rewrites(
     page: Page, dashboard_base_url: str
 ) -> None:
     page.goto(f"{dashboard_base_url}/")
+    page.get_by_role("button", name="New idea", exact=True).click()
 
     create_region = page.get_by_role("region", name="Create idea form")
     expect(create_region).to_be_visible()

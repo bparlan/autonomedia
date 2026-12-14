@@ -80,8 +80,6 @@ def test_brands_section_exposes_the_add_form(
     ).to_have_attribute("aria-current", "page")
 
     add_form = brands_view.get_by_role("group", name="Add brand")
-    expect(add_form.get_by_label("Key")).to_be_visible()
-    expect(add_form.get_by_label("Display name")).to_be_visible()
     expect(add_form.get_by_label("Include archived")).to_be_visible()
     expect(add_form.get_by_role("button", name="Add brand", exact=True)).to_be_visible()
     expect(
@@ -93,9 +91,12 @@ def test_brands_section_exposes_the_add_form(
             brands_view.get_by_role("columnheader", name=column, exact=True)
         ).to_be_visible()
 
-    add_form.get_by_label("Key").fill("navbrand")
-    add_form.get_by_label("Display name").fill("Nav Brand")
     add_form.get_by_role("button", name="Add brand", exact=True).click()
+    brand_dialog = page.get_by_role("dialog", name="Add brand")
+    expect(brand_dialog).to_be_visible()
+    brand_dialog.get_by_label("Key", exact=True).fill("navbrand")
+    brand_dialog.get_by_label("Display name", exact=True).fill("Nav Brand")
+    brand_dialog.get_by_role("button", name="Save brand", exact=True).click()
 
     row = brands_view.get_by_role("row").filter(has_text="{{brand:navbrand}}")
     expect(row).to_be_visible()
@@ -109,8 +110,11 @@ def test_brands_section_exposes_the_add_form(
     mark_checked.click()
     expect(row.locator(".chip")).to_have_text("checked")
 
-    page.once("dialog", lambda dialog: dialog.accept("Nav Brand Renamed"))
     rename.click()
+    rename_dialog = page.get_by_role("dialog", name="Rename navbrand")
+    expect(rename_dialog).to_be_visible()
+    rename_dialog.get_by_label("Display name", exact=True).fill("Nav Brand Renamed")
+    rename_dialog.get_by_role("button", name="Save name", exact=True).click()
     expect(row).to_contain_text("Nav Brand Renamed")
 
 
