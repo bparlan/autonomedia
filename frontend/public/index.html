@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-webtui-theme="gruvbox-dark-medium">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -19,7 +19,6 @@
     <link rel="stylesheet" href="/static/vendor/webtui/components/switch.css">
     <link rel="stylesheet" href="/static/vendor/webtui/components/separator.css">
     <link rel="stylesheet" href="/static/vendor/webtui/utils/box.css">
-    <link rel="stylesheet" href="/static/vendor/webtui/theme-gruvbox/gruvbox.css">
     <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -102,8 +101,8 @@
                     </div>
                 </div>
 
-                <div class="card" role="region" aria-label="Preview drafts form">
-                    <h2 id="preview-card-title">Preview Drafts (Dry Run) (/api/ideas/{idea_id}/preview)</h2>
+                <div class="card" role="region" aria-label="Generate drafts form">
+                    <h2 id="preview-card-title">Generate Drafts (/api/ideas/{idea_id}/preview)</h2>
                     <div class="form-group">
                         <label for="idea-id-input">Idea ID</label>
                         <input type="text" id="idea-id-input" placeholder="e.g. test-idea-123 or UUID">
@@ -118,11 +117,11 @@
                         <div id="preview-platforms" class="platform-picker">
                             <span class="muted">If the platform choices do not load, reload the page.</span>
                         </div>
-                        <p class="muted">Leave every platform unchecked to preview all of them.</p>
+                        <p class="muted">Leave every platform unchecked to generate all targeted platforms. The first draft per platform is stored; nothing is posted.</p>
                     </fieldset>
-                    <button id="trigger-btn" aria-label="Preview Drafts (Dry Run) button">Preview Drafts (Dry Run)</button>
+                    <button id="trigger-btn" aria-label="Generate drafts button">Generate drafts</button>
                     <div class="output-block">
-                        <label id="preview-output-label">Preview Output (dry-run, nothing posted online)</label>
+                        <label id="preview-output-label">Generated Drafts (stored locally, nothing posted online)</label>
                         <pre id="output-pre" role="log" aria-label="Preview Output" aria-live="polite">Ready.</pre>
                     </div>
                 </div>
@@ -159,7 +158,7 @@
                         <button id="ideas-filter-btn" type="button">Apply filters</button>
                         <button id="refresh-ideas-btn" type="button">Refresh Ideas</button>
                     </div>
-                    <p class="muted">Check a platform logo to approve its newest draft for publishing; uncheck to revoke. The row pause button still blocks all platforms.</p>
+                    <p class="muted">Solid logos are targeted; dashed logos are not. Check a solid logo to approve its newest draft, or a dashed logo to add that target and generate its first draft. Uncheck to revoke approval. The row pause button still blocks all platforms.</p>
                     <div class="table-wrap">
                         <table>
                             <thead>

@@ -309,13 +309,13 @@ async function createIdea() {
 }
 
 function formatPreview(result, outputPre) {
-    if (!result.dry_run) {
-        outputPre.textContent = 'Server returned a non-preview response.';
+    if (!result.results) {
+        outputPre.textContent = 'Server returned a non-draft response.';
         return;
     }
     outputPre.textContent = '';
     const header = document.createElement('div');
-    header.textContent = `Dry-run preview for idea ${result.idea_id} - nothing posted online.`;
+    header.textContent = `Drafts generated for idea ${result.idea_id} - stored locally; nothing posted online.`;
     outputPre.appendChild(header);
     for (const [platform, entry] of Object.entries(result.results || {})) {
         const section = document.createElement('div');
@@ -346,7 +346,7 @@ async function triggerPost() {
     const platforms = selected.length ? selected : null;
     
     triggerBtn.disabled = true;
-    outputPre.textContent = `Previewing rewrites for ${ideaId} (dry-run)...`;
+    outputPre.textContent = `Generating drafts for ${ideaId}...`;
     
     try {
         const response = await fetch(`/api/ideas/${ideaId}/preview`, {
@@ -400,6 +400,48 @@ function formatWhen(value) {
     const parsed = text.includes('T') ? text : `${text.replace(' ', 'T')}Z`;
     const date = new Date(parsed);
     return Number.isNaN(date.getTime()) ? text : date.toLocaleString();
+}
+
+function formatAge(value) {
+    if (!value) return 'never';
+    const text = String(value);
+    const parsed = text.includes('T') ? text : `${text.replace(' ', 'T')}Z`;
+    const date = new Date(parsed);
+    if (Number.isNaN(date.getTime())) return text;
+    const seconds = Math.max(0, Math.round((Date.now() - date.getTime()) / 1000));
+    if (seconds < 90) return 'just now';
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 90) return `${minutes}m ago`;
+    const hours = Math.round(minutes / 60);
+    if (hours < 36) return `${hours}h ago`;
+    return `${Math.round(hours / 24)}d ago`;
+}
+
+// Derive a profile URL only where the platform pattern is unambiguous. A bare
+// LinkedIn slug may be a person or a company page, and a Facebook handle may be
+// a display name rather than a page vanity, so both stay unlinked unless the
+// operator stored an explicit URL. An explicit URL must be http(s): a stored
+// `javascript:` value would otherwise become a live href.
+function brandProfileUrl(platform, handle) {
+    const raw = String((handle && handle.username) || '').trim();
+    const explicit = String((handle && handle.profile_url) || '').trim();
+    if (/^https?:\/\//i.test(explicit)) return explicit;
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (platform === 'mastodon') {
+        const match = raw.match(/^@?([^@]+)@([^@]+)$/);
+        return match ? `https://${match[2]}/@${match[1]}` : null;
+    }
+    if (platform === 'x') return `https://x.com/${raw.replace(/^@/, '')}`;
+    if (platform === 'threads') return `https://www.threads.net/@${raw.replace(/^@/, '')}`;
+    if (platform === 'bluesky') return `https://bsky.app/profile/${raw.replace(/^@/, '')}`;
+    return null;
+}
+
+const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"]';
+
+function isEditing() {
+    const element = document.activeElement;
+    return Boolean(element && element.matches(EDITABLE_SELECTOR));
 }
 
 function statusChip(status) {
@@ -493,24 +535,29 @@ function platformPublishToggle(idea, platform, targeted) {
     const wrap = document.createElement('label');
     wrap.className = 'platform-toggle';
     if (!targeted) wrap.classList.add('untargeted');
+    if (draft) wrap.classList.add('has-draft');
+    if (draft && !approved && !paused) wrap.classList.add('draft-ready');
     wrap.title = !targeted
-        ? `${name}: not targeted for this idea. The icon stays visible as a comparison slot.`
+        ? `${name}: not targeted for this idea. Check to add the target and generate its first draft.`
         : !draft
-            ? `${name}: no draft yet. Generate drafts before enabling publishing.`
+            ? `${name}: targeted, no draft yet. Check to generate its first draft.`
             : paused
                 ? `${name}: paused. Check to resume and publish.`
                 : approved
                     ? `${name}: publishing enabled. Uncheck to revoke approval.`
-                    : `${name}: draft only. Check to approve for publishing.`;
+                    : `${name}: draft ready. Check to approve for publishing.`;
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.checked = approved;
-    input.disabled = !draft;
     input.setAttribute(
         'aria-label',
-        `${name} publishing for ${idea.topic || idea.id}`,
+        !targeted
+            ? `Add ${name} target and generate its first draft for ${idea.topic || idea.id}`
+            : !draft
+                ? `Generate ${name} draft for ${idea.topic || idea.id}`
+                : `${name} publishing for ${idea.topic || idea.id}`,
     );
-    input.addEventListener('change', () => setPlatformPublish(idea, platform, input));
+    input.addEventListener('change', () => setPlatformPublish(idea, platform, input, targeted));
     wrap.append(input, platformIcon(platform));
     return wrap;
 }
@@ -714,7 +761,36 @@ async function toggleIdeaPause(idea, button) {
     }
 }
 
-async function setPlatformPublish(idea, platform, input) {
+async function preparePlatformDraft(idea, platform, input, targeted) {
+    const name = PLATFORM_LABELS[platform] || platform;
+    input.checked = false;
+    input.disabled = true;
+    try {
+        const response = await fetch(
+            `/api/ideas/${encodeURIComponent(idea.id)}/platforms/${encodeURIComponent(platform)}/draft`,
+            { method: 'POST' },
+        );
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        approvalNotes.set(
+            idea.id,
+            `${name} ${targeted ? 'draft generated' : 'target added and first draft generated'}. Check it to approve publishing.`,
+        );
+        await refreshIdeaSurface();
+    } catch (err) {
+        input.disabled = false;
+        await refreshIdeaSurface();
+        alert(`Could not prepare ${name} draft: ${err.message}`);
+    }
+}
+
+async function setPlatformPublish(idea, platform, input, targeted) {
+    const drafts = Array.isArray(idea.contents) ? idea.contents : [];
+    const draft = drafts.find((item) => item.platform === platform);
+    if (!targeted || !draft) {
+        await preparePlatformDraft(idea, platform, input, targeted);
+        return;
+    }
     const enabled = input.checked;
     input.disabled = true;
     try {
@@ -831,6 +907,7 @@ let ideasPoll = null;
 
 function scheduleIdeasPoll(ideas) {
     clearTimeout(ideasPoll);
+    if (document.hidden || isEditing()) return;
     if (ideas.some((idea) => idea.status === 'publishing')) {
         ideasPoll = setTimeout(loadIdeas, 2000);
     }
@@ -838,7 +915,7 @@ function scheduleIdeasPoll(ideas) {
 
 async function loadIdeas() {
     const tbody = document.getElementById('ideas-tbody');
-    tbody.innerHTML = '';
+    const fragment = document.createDocumentFragment();
     try {
         const params = ideaQuery();
         const suffix = params.toString() ? `?${params}` : '';
@@ -851,7 +928,8 @@ async function loadIdeas() {
             cell.colSpan = 6;
             cell.textContent = 'No ideas match these filters.';
             row.appendChild(cell);
-            tbody.appendChild(row);
+            fragment.appendChild(row);
+            tbody.replaceChildren(fragment);
             return;
         }
         for (const idea of ideas) {
@@ -892,9 +970,10 @@ async function loadIdeas() {
             const updatedCell = document.createElement('td');
             updatedCell.textContent = formatWhen(idea.latest_draft_at || idea.created_at);
             row.append(topicCell, typeCell, platformsCell, draftsCell, statusCell, updatedCell);
-            tbody.appendChild(row);
-            tbody.appendChild(buildIdeaDetailRow(idea, expandedIdeas.has(idea.id)));
+            fragment.appendChild(row);
+            fragment.appendChild(buildIdeaDetailRow(idea, expandedIdeas.has(idea.id)));
         }
+        tbody.replaceChildren(fragment);
         scheduleIdeasPoll(ideas);
     } catch (err) {
         const row = document.createElement('tr');
@@ -902,7 +981,8 @@ async function loadIdeas() {
         cell.colSpan = 6;
         cell.textContent = `Error: ${err.message}`;
         row.appendChild(cell);
-        tbody.appendChild(row);
+        fragment.appendChild(row);
+        tbody.replaceChildren(fragment);
     }
 }
 
@@ -992,6 +1072,7 @@ async function loadContents() {
             const source = document.createElement('span');
             source.className = 'muted-id';
             source.textContent = `${draft.provider}/${draft.model}`;
+            source.title = source.textContent;
             specCell.append(spec, source);
 
             const actionsCell = document.createElement('td');
@@ -1358,7 +1439,8 @@ async function loadBrandPlatforms() {
         const rows = await response.json();
         brandPlatformsCache = rows
             .filter((row) => row.connectable !== false)
-            .map((row) => row.platform);
+            .map((row) => row.platform)
+            .sort((a, b) => PLATFORM_ORDER.indexOf(a) - PLATFORM_ORDER.indexOf(b));
     } catch (err) {
         brandPlatformsCache = [];
     }
@@ -1528,10 +1610,36 @@ async function renameBrand(brand, button) {
 function buildBrandHead(platforms) {
     const head = document.getElementById('brand-head-row');
     head.innerHTML = '';
-    for (const label of ['Brand', ...platforms, 'Checked', 'Actions']) {
+    const columns = [
+        { label: 'Brand' },
+        ...platforms.map((platform) => ({ label: platform, platform })),
+        { label: 'Checked' },
+        { label: 'Actions' },
+    ];
+    const widths = [
+        '11%',
+        ...platforms.map((platform) => (platform === 'facebook_pages' ? '15%' : '10.2%')),
+        '8%',
+        '15%',
+    ];
+    const table = head.closest('table');
+    let colgroup = table.querySelector('colgroup');
+    if (!colgroup) {
+        colgroup = document.createElement('colgroup');
+        table.prepend(colgroup);
+    }
+    colgroup.innerHTML = '';
+    for (const width of widths) {
+        const col = document.createElement('col');
+        col.style.width = width;
+        colgroup.appendChild(col);
+    }
+    for (const column of columns) {
         const th = document.createElement('th');
         th.scope = 'col';
-        th.textContent = label;
+        th.title = column.label;
+        if (column.platform) th.appendChild(platformIcon(column.platform));
+        th.appendChild(document.createTextNode(column.label));
         head.appendChild(th);
     }
 }
@@ -1548,15 +1656,30 @@ async function loadBrands() {
             brandRequest('/api/brands/coverage'),
         ]);
         const gaps = coverage.filter((entry) => (entry.missing || []).length);
-        document.getElementById('brand-coverage').textContent = gaps.length
-            ? `Missing handles — ${gaps.map((entry) => `${entry.key}: ${entry.missing.join(', ')}`).join(' · ')}`
-            : 'Every active brand has a handle on every connectable platform.';
+        document.getElementById('brand-coverage').textContent = !brands.length
+            ? 'No active brands yet.'
+            : gaps.length
+                ? `Missing handles — ${gaps.map((entry) => `${entry.key}: ${entry.missing.join(', ')}`).join(' · ')}`
+                : 'Every active brand has a handle on every connectable platform.';
         if (!brands.length) {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
             cell.colSpan = platforms.length + 3;
-            cell.className = 'muted';
-            cell.textContent = 'No brands yet. Add one above.';
+            cell.className = 'empty-state';
+            const title = document.createElement('strong');
+            title.textContent = 'No brands yet.';
+            const copy = document.createElement('p');
+            copy.className = 'muted';
+            copy.textContent = 'Add a key and display name above, then set each platform handle. Drafts reference the brand with {{brand:key}}; unresolved tokens block publishing.';
+            const action = document.createElement('button');
+            action.type = 'button';
+            action.textContent = 'Add the first brand';
+            action.addEventListener('click', () => {
+                const key = document.getElementById('brand-key');
+                key.focus();
+                key.scrollIntoView({ block: 'center' });
+            });
+            cell.append(title, copy, action);
             row.appendChild(cell);
             tbody.appendChild(row);
             return;
@@ -1568,7 +1691,8 @@ async function loadBrands() {
             name.textContent = brand.display_name;
             const token = document.createElement('code');
             token.className = 'muted-id';
-            token.textContent = `{{brand:${brand.key}}}`;
+            token.title = `{{brand:${brand.key}}}`;
+            token.append('{{brand:', document.createElement('wbr'), `${brand.key}}}`);
             brandCell.append(name, token);
             if (brand.archived_at) {
                 const archived = document.createElement('span');
@@ -1584,10 +1708,33 @@ async function loadBrands() {
                 cell.className = 'handle-cell';
                 const text = document.createElement('span');
                 text.className = 'handle-name';
-                text.textContent = handle ? handle.username : '—';
-                if (!handle) text.classList.add('muted');
+                if (!handle) {
+                    text.textContent = '—';
+                    text.classList.add('muted');
+                } else {
+                    const profileUrl = brandProfileUrl(platform, handle);
+                    text.title = profileUrl
+                        ? `${handle.username} — ${profileUrl}`
+                        : handle.username;
+                    if (profileUrl) {
+                        const link = document.createElement('a');
+                        link.href = profileUrl;
+                        link.target = '_blank';
+                        link.rel = 'noopener noreferrer';
+                        link.className = 'handle-link';
+                        link.textContent = handle.username;
+                        link.setAttribute(
+                            'aria-label',
+                            `${brand.key} ${platform} profile: ${handle.username}`,
+                        );
+                        text.appendChild(link);
+                    } else {
+                        text.textContent = handle.username;
+                    }
+                }
                 const button = document.createElement('button');
                 button.type = 'button';
+                button.className = 'handle-edit';
                 button.textContent = handle ? 'Edit' : 'Set';
                 button.dataset.current = handle ? handle.username : '';
                 button.dataset.platform = platform;
@@ -1606,12 +1753,13 @@ async function loadBrands() {
             chip.textContent = brand.stale ? 'stale' : 'checked';
             const when = document.createElement('div');
             when.className = 'muted-id';
-            when.textContent = brand.checked_at || 'never';
+            when.textContent = formatAge(brand.checked_at);
+            if (brand.checked_at) when.title = formatWhen(brand.checked_at);
             checkedCell.append(chip, when);
 
             const actionsCell = document.createElement('td');
             const actions = document.createElement('div');
-            actions.className = 'row-actions';
+            actions.className = 'row-actions brand-actions';
             const renameButton = document.createElement('button');
             renameButton.type = 'button';
             renameButton.textContent = 'Rename';
@@ -1620,7 +1768,7 @@ async function loadBrands() {
             actions.appendChild(renameButton);
             const recheckButton = document.createElement('button');
             recheckButton.type = 'button';
-            recheckButton.textContent = 'Mark checked';
+            recheckButton.textContent = 'Check';
             recheckButton.setAttribute('aria-label', `Mark ${brand.key} handles checked now`);
             recheckButton.addEventListener('click', () => brandAction(brand.key, 'recheck', recheckButton));
             actions.appendChild(recheckButton);
@@ -1660,12 +1808,22 @@ for (const button of document.querySelectorAll('[data-picker-target]')) {
 updateHealth();
 loadConnections();
 refreshIdeaSurface();
-// Refresh health, connections, schedule, and idea cards every 30 seconds
-setInterval(() => {
+function refreshHealthSurface() {
+    if (document.hidden) return;
     updateHealth();
+    if (!isEditing()) loadConnections();
+}
+// Health and connections have no write path; ideas refresh on actions and
+// when the tab becomes visible, so a focused form is never replaced underneath
+// the operator.
+setInterval(refreshHealthSurface, 60000);
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    updateHealth();
+    if (isEditing()) return;
     loadConnections();
     refreshIdeaSurface();
-}, 30000);
+});
 
 document.getElementById('trigger-btn').addEventListener('click', triggerPost);
 document.getElementById('create-btn').addEventListener('click', createIdea);

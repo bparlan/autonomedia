@@ -1,8 +1,8 @@
-"""Use-case: create idea, then preview its rewrites (dry-run).
+"""Use-case: create idea, then generate its first stored drafts.
 
 The cross-feature journey: form -> POST /api/ideas -> idea_id auto-fill ->
-POST /api/ideas/{id}/preview -> per-platform rewrite preview. A break in any link
-(JS wiring, API shape, DB round-trip, rewrite generation) fails here.
+POST /api/ideas/{id}/preview -> per-platform rewrite generation. A break in any
+link (JS wiring, API shape, DB round-trip, rewrite generation) fails here.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def test_create_idea_then_preview_rewrites(
     expect(create_output).to_contain_text('"status": "pending_rewrite"')
     expect(create_output).to_contain_text('"idea_id"')
 
-    preview_region = page.get_by_role("region", name="Preview drafts form")
+    preview_region = page.get_by_role("region", name="Generate drafts form")
     expect(preview_region).to_be_visible()
     expect(preview_region.get_by_label("Idea ID", exact=True)).to_have_value(
         re.compile(r"^.+$")
@@ -44,11 +44,12 @@ def test_create_idea_then_preview_rewrites(
 
     with page.expect_response("**/api/ideas/*/preview") as post_response_info:
         preview_region.get_by_role(
-            "button", name="Preview Drafts (Dry Run) button"
+            "button", name="Generate drafts button"
         ).click()
     assert post_response_info.value.ok
 
     preview_output = page.get_by_role("log", name="Preview Output")
-    expect(preview_output).to_contain_text("Dry-run preview for idea")
+    expect(preview_output).to_contain_text("Drafts generated for idea")
+    expect(preview_output).to_contain_text("stored locally")
     expect(preview_output).to_contain_text("nothing posted online")
     expect(preview_output).to_contain_text("mastodon")
