@@ -46,7 +46,9 @@ jobs:
         run: uv run python -m pytest --collect-only -q tests
 
   integration:
-    runs-on: ubuntu-latest
+    # Playwright 1.60 ships no Chromium for ubuntu-26.04, so pin the image the
+    # publish spike's real-browser tests are validated against.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
