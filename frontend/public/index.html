@@ -83,6 +83,16 @@
                         <label for="content-input">Content</label>
                         <textarea id="content-input" rows="4" placeholder="Base content to render per platform"></textarea>
                     </div>
+                    <div class="form-group">
+                        <label for="cooldown-input">Min hours between repeats</label>
+                        <input type="number" id="cooldown-input" min="0" max="8760" step="1" value="168" placeholder="168">
+                        <p class="muted">Defaults to a weekly cadence and stretches with the queue pool.</p>
+                    </div>
+                    <div class="form-group">
+                        <label for="lifetime-input">Repeat for days</label>
+                        <input type="number" id="lifetime-input" min="0" step="0.5" placeholder="evergreen">
+                        <p class="muted">Empty repeats forever. The window opens at the first published post.</p>
+                    </div>
                     <fieldset class="form-group">
                         <legend>Target platforms</legend>
                         <div class="picker-toolbar">
@@ -123,6 +133,28 @@
                     <div class="output-block">
                         <label id="preview-output-label">Generated Drafts (stored locally, nothing posted online)</label>
                         <pre id="output-pre" role="log" aria-label="Preview Output" aria-live="polite">Ready.</pre>
+                    </div>
+                </div>
+
+                <div class="card" role="region" aria-label="Idea interval policy form">
+                    <h2 id="policy-card-title">Interval Policy (/api/ideas/{idea_id}/policy)</h2>
+                    <div class="form-group">
+                        <label for="policy-idea-id">Idea ID</label>
+                        <input type="text" id="policy-idea-id" placeholder="e.g. an existing idea id">
+                    </div>
+                    <div class="form-group">
+                        <label for="policy-cooldown">Min hours between repeats</label>
+                        <input type="number" id="policy-cooldown" min="0" max="8760" step="1" value="168">
+                    </div>
+                    <div class="form-group">
+                        <label for="policy-lifetime">Repeat for days</label>
+                        <input type="number" id="policy-lifetime" min="0" step="0.5" placeholder="evergreen">
+                    </div>
+                    <p class="muted">Changing policy never touches approvals or stored drafts. A retired idea keeps its row and reason; widening the window revives it on the next tick.</p>
+                    <button id="policy-btn" class="primary" type="button" aria-label="Apply interval policy button">Apply policy</button>
+                    <div class="output-block">
+                        <label id="policy-output-label">Policy Output</label>
+                        <pre id="policy-output-pre" role="log" aria-label="Policy Output" aria-live="polite">Ready.</pre>
                     </div>
                 </div>
 

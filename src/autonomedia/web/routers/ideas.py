@@ -5,7 +5,7 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from autonomedia.content.drafts import ensure_draft
 from autonomedia.core.config import CONNECTABLE_PLATFORMS
@@ -21,6 +21,7 @@ from autonomedia.core.database import (
     async_latest_posts_for_ideas,
     async_pause_idea,
     async_resume_idea,
+    async_set_idea_policy,
     async_set_platform_publish_state,
     async_store_idea,
 )
@@ -35,6 +36,13 @@ class IdeaCreate(BaseModel):
     topic: str
     content: str
     platforms: list[str] | None = None
+    cooldown_hours: float = Field(default=168.0, ge=0, le=8760)
+    lifetime_days: float | None = Field(default=None, gt=0)
+
+
+class IdeaPolicy(BaseModel):
+    cooldown_hours: float = Field(ge=0, le=8760)
+    lifetime_days: float | None = Field(default=None, gt=0)
 
 
 class PlatformApproval(BaseModel):
@@ -68,6 +76,8 @@ async def create_idea(payload: IdeaCreate) -> dict[str, Any]:
         topic=payload.topic,
         base_content=payload.content,
         platforms=target_platforms,
+        cooldown_hours=payload.cooldown_hours,
+        lifetime_days=payload.lifetime_days,
     )
 
     logger.info(f"Created idea {idea_id} with status {PENDING_REWRITE}")
@@ -77,6 +87,8 @@ async def create_idea(payload: IdeaCreate) -> dict[str, Any]:
         "topic": payload.topic,
         "status": PENDING_REWRITE,
         "platforms": target_platforms,
+        "cooldown_hours": payload.cooldown_hours,
+        "lifetime_days": payload.lifetime_days,
     }
 
 
@@ -226,6 +238,27 @@ async def resume_idea(idea_id: str) -> dict[str, Any]:
     idea = await async_resume_idea(idea_id)
     if idea is None:
         raise HTTPException(status_code=404, detail="Idea not found")
+    return _serialize_idea(idea)
+
+
+@router.post("/{idea_id}/policy")
+async def set_policy(idea_id: str, payload: IdeaPolicy) -> dict[str, Any]:
+    """Set the repeat cadence and lifetime window for one idea.
+
+    The window opens at the idea's first published appearance; an empty
+    ``lifetime_days`` keeps it evergreen. A policy change never touches
+    approvals or stored drafts.
+    """
+    await async_init_db()
+    idea = await async_set_idea_policy(
+        idea_id, payload.cooldown_hours, payload.lifetime_days
+    )
+    if idea is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    logger.info(
+        f"Policy for {idea_id}: cooldown {payload.cooldown_hours}h, "
+        f"lifetime {payload.lifetime_days}d"
+    )
     return _serialize_idea(idea)
 
 

@@ -41,6 +41,7 @@ __all__ = [
     "async_approve_idea",
     "async_approve_latest_contents_for_idea",
     "async_add_idea_platform",
+    "async_set_idea_policy",
     "async_set_platform_publish_state",
     "async_get_content",
     "async_get_contents",
@@ -109,6 +110,7 @@ __all__ = [
     "mark_posted",
     "record_post",
     "release_claim",
+    "set_idea_policy",
     "set_verification",
     "store_idea",
     "update_idea_status",
@@ -122,7 +124,8 @@ COLUMNS_STR = (
     "id, topic, base_content, status, platforms, verification_status, "
     "created_at, cooldown_hours, type, source_idea, link_url, batch_id, "
     "hashtags, mentions, ai_rewrites, prepared_content, scheduled_at, "
-    "error_log, metadata, attempt_count, last_attempt_at, approved_at, paused_at"
+    "error_log, metadata, attempt_count, last_attempt_at, approved_at, paused_at, "
+    "lifetime_days"
 )
 
 # Retry policy shared by the scheduler loop and manual one-shot posting.
@@ -169,7 +172,7 @@ CREATE TABLE IF NOT EXISTS ideas (
     scheduled_at TIMESTAMP,
     attempt_count INTEGER DEFAULT 0,
     last_attempt_at TIMESTAMP,
-    execution_duration REAL,
+    lifetime_days REAL DEFAULT NULL,
     error_log TEXT,
     metadata TEXT DEFAULT '{}',
     verification_status TEXT DEFAULT '{}',
@@ -305,22 +308,58 @@ def store_idea(
     base_content: str,
     platforms: list[str],
     cooldown_hours: float = 168.0,
+    lifetime_days: float | None = None,
 ) -> str:
-    """Store a new idea and return its ID."""
+    """Store a new idea and return its ID.
+
+    ``lifetime_days`` is the repeat window measured from the idea's first
+    published appearance; ``None`` means evergreen.
+    """
     idea_id = str(uuid.uuid4())
     with _db_lock:
         conn = get_pool()
         conn.execute(
             f"""
             INSERT INTO ideas (
-                id, topic, base_content, platforms, cooldown_hours, type, status
+                id, topic, base_content, platforms, cooldown_hours,
+                lifetime_days, type, status
             )
-            VALUES (?, ?, ?, ?, ?, 'idea', {PENDING_REWRITE!r})
+            VALUES (?, ?, ?, ?, ?, ?, 'idea', {PENDING_REWRITE!r})
             """,
-            (idea_id, topic, base_content, json.dumps(platforms), cooldown_hours),
+            (
+                idea_id,
+                topic,
+                base_content,
+                json.dumps(platforms),
+                cooldown_hours,
+                lifetime_days,
+            ),
         )
         conn.commit()
     return idea_id
+
+
+def set_idea_policy(
+    idea_id: str,
+    cooldown_hours: float,
+    lifetime_days: float | None,
+) -> dict[str, Any] | None:
+    """Set one idea's repeat cadence and lifetime window.
+
+    The policy is forward-looking: approved drafts keep their approvals and
+    published history is untouched. Returns the updated idea, or ``None`` when
+    the idea does not exist.
+    """
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute(
+            "UPDATE ideas SET cooldown_hours = ?, lifetime_days = ? WHERE id = ?",
+            (cooldown_hours, lifetime_days, idea_id),
+        )
+        conn.commit()
+        if cursor.rowcount == 0:
+            return None
+    return get_idea(idea_id)
 
 
 def upsert_imported_idea(
@@ -1644,9 +1683,10 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
                 """
                 SELECT c.id, c.idea_id, c.platform, c.spec_id, c.body,
                        c.approved_at, c.paused_at, i.topic AS idea_topic,
-                       i.link_url, i.cooldown_hours,
+                       i.link_url, i.cooldown_hours, i.lifetime_days,
                        i.paused_at AS idea_paused_at,
                        conn.paused_at AS platform_paused_at,
+                       fp.first_published_at AS idea_first_published_at,
                        (SELECT COUNT(*) FROM post_history p
                         WHERE p.content_id = c.id AND p.status = 'published')
                            AS published_count,
@@ -1659,6 +1699,12 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
                 FROM contents c
                 JOIN ideas i ON i.id = c.idea_id
                 LEFT JOIN connections conn ON conn.platform = c.platform
+                LEFT JOIN (
+                    SELECT idea_id, MIN(last_posted_at) AS first_published_at
+                    FROM post_history
+                    WHERE status = 'published' AND last_posted_at IS NOT NULL
+                    GROUP BY idea_id
+                ) fp ON fp.idea_id = c.idea_id
                 WHERE c.approved_at IS NOT NULL
                 ORDER BY c.platform, c.idea_id, c.spec_id
                 """
@@ -1950,6 +1996,7 @@ async_store_idea = _to_async(store_idea)
 async_get_idea = _to_async(get_idea)
 async_update_idea_status = _to_async(update_idea_status)
 async_set_verification = _to_async(set_verification)
+async_set_idea_policy = _to_async(set_idea_policy)
 async_approve_idea = _to_async(approve_idea)
 async_add_idea_platform = _to_async(add_idea_platform)
 async_set_platform_publish_state = _to_async(set_platform_publish_state)
@@ -2045,10 +2092,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "ideas": [
             "attempt_count INTEGER DEFAULT 0",
             "last_attempt_at TIMESTAMP",
-            "execution_duration REAL",
-            "last_posted_at TIMESTAMP",
-            "duration_days INTEGER DEFAULT NULL",
-            "post_count INTEGER DEFAULT 0",
+            "lifetime_days REAL DEFAULT NULL",
             "approved_at TIMESTAMP",
             "paused_at TIMESTAMP",
         ],
@@ -2073,6 +2117,13 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             col_name = col_def.split()[0]
             if col_name not in existing:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_def}")
+    # Pacing history lives in post_history; these four ideas columns were
+    # written and read by nobody, and the additive list must not resurrect
+    # them on a legacy file that still carries them.
+    ideas_columns = {row[1] for row in conn.execute("PRAGMA table_info(ideas)")}
+    for dead in ("last_posted_at", "execution_duration", "duration_days", "post_count"):
+        if dead in ideas_columns:
+            conn.execute(f"ALTER TABLE ideas DROP COLUMN {dead}")
     # Columns must exist before the legacy rebuild: it copies them.
     _rebuild_post_history_without_unique(conn)
     # The old unique index made a content repeat physically impossible. The

@@ -2,15 +2,14 @@ import sqlite3
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    """Add duration/cooldown fields to ideas if missing (idempotent)."""
+    """Add the idea-level pacing columns if missing (idempotent)."""
     cursor = conn.cursor()
     cursor.execute("PRAGMA table_info(ideas);")
     existing_columns = {row[1] for row in cursor.fetchall()}
 
     new_columns = {
-        "last_posted_at": "TIMESTAMP",
-        "duration_days": "INTEGER DEFAULT NULL",
-        "post_count": "INTEGER DEFAULT 0",
+        "cooldown_hours": "REAL DEFAULT 168",
+        "lifetime_days": "REAL DEFAULT NULL",
     }
 
     for col_name, col_type in new_columns.items():

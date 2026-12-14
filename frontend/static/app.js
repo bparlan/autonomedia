@@ -285,6 +285,12 @@ async function createIdea() {
         return;
     }
 
+    const payload = { topic, content, platforms };
+    const cooldownRaw = document.getElementById('cooldown-input').value.trim();
+    const lifetimeRaw = document.getElementById('lifetime-input').value.trim();
+    if (cooldownRaw !== '') payload.cooldown_hours = Number(cooldownRaw);
+    if (lifetimeRaw !== '') payload.lifetime_days = Number(lifetimeRaw);
+
     createBtn.disabled = true;
     createOutputPre.textContent = `Creating idea "${topic}"...`;
 
@@ -292,12 +298,13 @@ async function createIdea() {
         const response = await fetch('/api/ideas', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ topic, content, platforms })
+            body: JSON.stringify(payload)
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
         createOutputPre.textContent = JSON.stringify(result, null, 2);
         document.getElementById('idea-id-input').value = result.idea_id;
+        document.getElementById('policy-idea-id').value = result.idea_id;
         updateHealth();
         loadIdeas();
         loadContents();
@@ -305,6 +312,46 @@ async function createIdea() {
         createOutputPre.textContent = `Error: ${err.message}`;
     } finally {
         createBtn.disabled = false;
+    }
+}
+
+async function applyPolicy() {
+    const ideaId = document.getElementById('policy-idea-id').value.trim();
+    const outputPre = document.getElementById('policy-output-pre');
+    const button = document.getElementById('policy-btn');
+    if (!ideaId) {
+        alert('Enter the idea id whose policy you want to change');
+        return;
+    }
+    const cooldownRaw = document.getElementById('policy-cooldown').value.trim();
+    if (cooldownRaw === '') {
+        alert('Enter the minimum hours between repeats');
+        return;
+    }
+    const payload = { cooldown_hours: Number(cooldownRaw) };
+    const lifetimeRaw = document.getElementById('policy-lifetime').value.trim();
+    if (lifetimeRaw !== '') payload.lifetime_days = Number(lifetimeRaw);
+
+    button.disabled = true;
+    outputPre.textContent = `Applying policy to ${ideaId}...`;
+
+    try {
+        const response = await fetch(
+            `/api/ideas/${encodeURIComponent(ideaId)}/policy`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            }
+        );
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        outputPre.textContent = JSON.stringify(result, null, 2);
+        loadIdeas();
+    } catch (err) {
+        outputPre.textContent = `Error: ${err.message}`;
+    } finally {
+        button.disabled = false;
     }
 }
 
@@ -836,6 +883,10 @@ function buildIdeaDetailRow(idea, expanded) {
     metaEntry(meta, 'Type', idea.type || 'idea');
     metaEntry(meta, 'Topic', idea.topic || '(untitled)');
     if (idea.batch_id) metaEntry(meta, 'Batch', idea.batch_id);
+    const cadenceHours = idea.cooldown_hours == null ? 168 : Number(idea.cooldown_hours);
+    const cadenceWindow =
+        idea.lifetime_days == null ? 'evergreen' : `${idea.lifetime_days} d`;
+    metaEntry(meta, 'Cadence', `every ${cadenceHours} h, ${cadenceWindow}`);
     if (idea.link_url) {
         if (/^https?:\/\//i.test(idea.link_url)) {
             const link = document.createElement('a');
@@ -1283,6 +1334,7 @@ async function loadScheduler() {
             const stateCell = document.createElement('td');
             const state = statusChip(entry.eligible ? 'eligible' : 'blocked');
             stateCell.appendChild(state);
+            if (entry.retired) stateCell.appendChild(statusChip('retired'));
             if (entry.content_paused) stateCell.appendChild(statusChip('paused'));
             if (entry.idea_paused) stateCell.appendChild(statusChip('idea paused'));
             const dueCell = document.createElement('td');
@@ -1827,6 +1879,7 @@ document.addEventListener('visibilitychange', () => {
 
 document.getElementById('trigger-btn').addEventListener('click', triggerPost);
 document.getElementById('create-btn').addEventListener('click', createIdea);
+document.getElementById('policy-btn').addEventListener('click', applyPolicy);
 document.getElementById('refresh-ideas-btn')?.addEventListener('click', loadIdeas);
 document.getElementById('refresh-contents-btn')?.addEventListener('click', loadContents);
 document.getElementById('brand-add-btn')?.addEventListener('click', addBrand);

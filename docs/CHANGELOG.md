@@ -1,6 +1,19 @@
 ## [Unreleased]
 
 ### Added
+- Per-idea repeat policy: `ideas.cooldown_hours` (minimum hours between repeats) and
+  `ideas.lifetime_days` (repeat window, empty = evergreen). `POST /api/ideas` accepts both,
+  and `POST /api/ideas/{id}/policy` changes them for an existing idea without touching its
+  approvals or stored drafts. The window opens at the idea's first published post, so a
+  draft waiting for review cannot burn it.
+- The rail create form takes a cadence and a window; an Interval Policy card applies both
+  to an existing idea; the idea detail row shows `Cadence`; the schedule marks retired
+  content with a `retired` chip and the reason `lifetime reached`.
+
+### Changed
+- A `cooldown_hours` of `0` now means "due on the next tick" instead of silently becoming
+  a week. The pool stretch still multiplies the base cadence and clamps it at
+  `SCHED_MAX_INTERVAL_DAYS`, so an idea-level value is a floor.
 - Preview now stores the first draft for every targeted platform instead of
   returning a dry-run stub. The platform pills in the Ideas table add a target
   and store its draft, while approval stays a separate decision; a failed

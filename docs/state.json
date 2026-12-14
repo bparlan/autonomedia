@@ -1,9 +1,9 @@
 {
-  "active_milestone": null,
-  "pipeline_stage": "Closed",
-  "status": "M24 closed 2026-12-14 (v0.16.0) - docs/archive/M24-closure.md",
+  "active_milestone": "M25",
+  "pipeline_stage": "Verification",
+  "status": "M25 implemented 2026-12-14 (v0.17.0 target) - docs/milestones/M25.md; INC-22..INC-24 VERIFIED",
   "last_milestone": "M24",
   "closure_record": "docs/archive/M24-closure.md",
-  "maintenance_tip": "b743841 (11 commits after the M24 closure; see docs/CHANGELOG.md [Unreleased])",
-  "next_action": "Operator selects the next milestone from docs/ROADMAP.md or opens M25"
+  "maintenance_tip": "M25 is uncommitted work on top of b743841 (see docs/CHANGELOG.md [Unreleased])",
+  "next_action": "Operator reviews the M25 rail surface and commits; then opens the next milestone from docs/ROADMAP.md"
 }

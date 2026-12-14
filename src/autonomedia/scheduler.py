@@ -68,6 +68,7 @@ HealthProbe = Callable[..., Awaitable[list[dict[str, Any]]]]
 
 # Stable jitter keeps a large queue from firing at the same midnight instant.
 JITTER_MAX_SECONDS = 900
+DEFAULT_COOLDOWN_HOURS = 168.0
 
 SCHEDULER_MODES = ("off", "dry", "live")
 
@@ -116,8 +117,11 @@ def repeat_interval_days(
     content: dict[str, Any], pool_size: int
 ) -> float:
     """Return the repeat interval for one content at its current cycle count."""
-    cooldown_hours = float(content.get("cooldown_hours") or 168)
-    base = cooldown_hours / 24
+    # ``or`` would turn an explicit 0 into a week; 0 means due next tick.
+    cooldown_hours = content.get("cooldown_hours")
+    base = (
+        DEFAULT_COOLDOWN_HOURS if cooldown_hours is None else float(cooldown_hours)
+    ) / 24
     soft_pool = float(settings.sched_soft_pool)
     stretch = max(1.0, pool_size / soft_pool)
     cycles = max(1, int(content.get("published_count") or 0))
@@ -138,6 +142,19 @@ def next_due(content: dict[str, Any], now: datetime) -> datetime:
         days=repeat_interval_days(content, int(content["pool_size"]))
     )
     return last + interval + jitter
+
+
+def lifetime_expires_at(content: dict[str, Any]) -> datetime | None:
+    """When an idea's repeat window closes; ``None`` is evergreen.
+
+    The clock starts at the idea's first published appearance, not at
+    approval, so a draft waiting for review cannot burn its window.
+    """
+    days = content.get("lifetime_days")
+    first = _parse_timestamp(content.get("idea_first_published_at"))
+    if days is None or first is None:
+        return None
+    return first + timedelta(days=float(days))
 
 
 def _in_window(publish: dict[str, Any], now: datetime, hours: float) -> bool:
@@ -193,6 +210,8 @@ def schedule_view(
         pool_size = pools.get(platform, 0)
         enriched = {**content, "pool_size": pool_size}
         due = next_due(enriched, current)
+        expires = lifetime_expires_at(content)
+        retired = expires is not None and current >= expires
         reasons: list[str] = []
 
         if halt:
@@ -233,6 +252,8 @@ def schedule_view(
             minutes=settings.sched_global_gap_minutes
         ):
             reasons.append("global minimum gap")
+        if retired:
+            reasons.append("lifetime reached")
         if current < due:
             reasons.append("repeat not due")
         link = (content.get("link_url") or "").strip()
@@ -255,6 +276,10 @@ def schedule_view(
                 "content_paused": content["paused_at"] is not None,
                 "idea_paused": content["idea_paused_at"] is not None,
                 "next_due": due.isoformat(),
+                "cooldown_hours": content.get("cooldown_hours"),
+                "lifetime_days": content.get("lifetime_days"),
+                "expires_at": expires.isoformat() if expires else None,
+                "retired": retired,
                 "published_count": int(content["published_count"] or 0),
                 "last_published_at": content["last_published_at"],
                 "last_published_url": content["last_published_url"],
