@@ -581,7 +581,9 @@
         "docs/milestones/M25.md",
         "docs/ROADMAP.md",
         "docs/state.json",
-        "docs/verifications/V-M25-01.md"
+        "docs/verifications/V-M25-01.md",
+        "docs/archive/M25-closure.md",
+        "src/autonomedia/__init__.py"
       ],
       "test_command": "uv run python -m pytest tests/unit/test_interval_policy.py -q",
       "acceptance": [

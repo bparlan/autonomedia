@@ -1,9 +1,9 @@
 {
   "active_milestone": "M25",
-  "pipeline_stage": "Verification",
-  "status": "M25 implemented 2026-12-14 (v0.17.0 target) - docs/milestones/M25.md; INC-22..INC-24 VERIFIED",
-  "last_milestone": "M24",
-  "closure_record": "docs/archive/M24-closure.md",
-  "maintenance_tip": "M25 surface commit 8e00f66; verification evidence in docs/verifications/V-M25-01.md; version bump belongs to the closure",
-  "next_action": "Operator verifies the M25 rail surface, then closes M25 (version bump + closure record) or opens the next milestone from docs/ROADMAP.md"
+  "pipeline_stage": "Closed",
+  "status": "M25 closed 2026-12-14 (v0.17.0)",
+  "last_milestone": "M25",
+  "closure_record": "docs/archive/M25-closure.md",
+  "maintenance_tip": "v0.17.0 closes M25; evidence in docs/verifications/V-M25-01.md, behaviour in docs/CHANGELOG.md [0.17.0]",
+  "next_action": "Operator selects the next milestone from docs/ROADMAP.md, then opens its contract"
 }

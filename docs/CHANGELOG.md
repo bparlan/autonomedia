@@ -1,4 +1,8 @@
-## [Unreleased]
+## [0.17.0] - 2026-12-14
+
+The per-idea repeat policy (M25): each idea carries its own cadence and an
+optional repeat window, so campaign content stops while evergreen content keeps
+going. Pacing keeps one source of truth in `post_history`.
 
 ### Added
 - Per-idea repeat policy: `ideas.cooldown_hours` (minimum hours between repeats) and
