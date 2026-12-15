@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-webtui-theme="gruvbox-dark-medium">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,6 +7,7 @@
     <title>Autonomedia Control Dashboard</title>
     <link rel="stylesheet" href="/static/vendor/webtui/layers.css">
     <link rel="stylesheet" href="/static/vendor/webtui/base.css">
+    <link rel="stylesheet" href="/static/vendor/webtui/theme-gruvbox/gruvbox.css">
     <link rel="stylesheet" href="/static/vendor/webtui/components/typography.css">
     <link rel="stylesheet" href="/static/vendor/webtui/components/button.css">
     <link rel="stylesheet" href="/static/vendor/webtui/components/input.css">
@@ -61,7 +62,7 @@
             </nav>
 
             <div class="rail-footer">
-                <p class="rail-credit">developed by @bparlan</p>
+                <p class="rail-credit">developed by <a href="https://www.bparlan.com" target="_blank" rel="noopener noreferrer">@bparlan</a></p>
                 <div class="status-version" role="status" aria-label="Version"><span class="status-key">Version</span> <span class="status-value" id="status-version" data-tone="muted">-</span></div>
             </div>
         </aside>
@@ -74,9 +75,10 @@
             </div>
             <section id="view-ideas" class="view" role="region" aria-label="Ideas view">
                 <div class="view-head">
-                    <h2>Ideas</h2>
+                    <h2 class="page-title">Ideas</h2>
                     <button id="open-idea-dialog" class="primary" type="button">New idea</button>
                 </div>
+                <p id="ideas-summary" class="view-summary" role="status" aria-live="polite">Loading counts…</p>
                 <dialog id="idea-dialog" class="app-dialog wide" aria-labelledby="idea-dialog-title">
                     <div class="dialog-form">
                         <div class="dialog-head">
@@ -154,6 +156,57 @@
                     </div>
                 </dialog>
 
+                <div class="card" role="region" aria-label="Ideas list">
+                    <div class="filters" role="search" aria-label="Filter ideas">
+                        <div class="filter-group">
+                            <label for="ideas-search">Search</label>
+                            <input type="text" id="ideas-search" placeholder="topic, content or id">
+                        </div>
+                        <div class="filter-group">
+                            <label for="ideas-status">Status</label>
+                            <select id="ideas-status">
+                                <option value="" selected>All statuses</option>
+                                <option value="pending_rewrite">pending_rewrite</option>
+                                <option value="needs_review">needs_review</option>
+                                <option value="ready_to_post">ready_to_post</option>
+                                <option value="publishing">publishing</option>
+                                <option value="published">published</option>
+                                <option value="failed">failed</option>
+                            </select>
+                        </div>
+                        <div class="filter-group">
+                            <label for="ideas-platform">Platform</label>
+                            <select id="ideas-platform">
+                                <option value="">All platforms</option>
+                            </select>
+                        </div>
+                        <div class="filter-group">
+                            <label for="ideas-batch">Batch</label>
+                            <input type="text" id="ideas-batch" placeholder="e.g. example-csv-2026-12-13">
+                        </div>
+                        <button id="ideas-filter-btn" type="button">Apply filters</button>
+                        <button id="refresh-ideas-btn" type="button">Refresh Ideas</button>
+                    </div>
+                    <p class="muted">Coverage marks are the target toggles: solid is targeted, dashed is not, green has an approved draft, and a warning outline means no draft yet. Press a mark to add or remove that target. Generate drafts, then approve them from the row actions.</p>
+                    <div class="table-wrap">
+                        <table class="ideas-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="disclosure-col"><span class="sr-only">Details</span></th>
+                                    <th scope="col">Idea</th>
+                                    <th scope="col">Coverage</th>
+                                    <th scope="col">State</th>
+                                    <th scope="col">Updated</th>
+                                    <th scope="col">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ideas-tbody">
+                                <tr><td colspan="6">Loading...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
                 <div class="card" role="region" aria-label="Idea interval policy form">
                     <h2 id="policy-card-title">Interval Policy (/api/ideas/{idea_id}/policy)</h2>
                     <div class="form-group">
@@ -177,62 +230,12 @@
                     </div>
                 </div>
 
-                <div class="card" role="region" aria-label="Ideas list">
-                    <h2 id="ideas-card-title">Ideas</h2>
-                    <div class="filters" role="search" aria-label="Filter ideas">
-                        <div class="filter-group">
-                            <label for="ideas-search">Search</label>
-                            <input type="text" id="ideas-search" placeholder="topic, content or id">
-                        </div>
-                        <div class="filter-group">
-                            <label for="ideas-status">Status</label>
-                            <select id="ideas-status">
-                                <option value="">All statuses</option>
-                                <option value="pending_rewrite">pending_rewrite</option>
-                                <option value="needs_review">needs_review</option>
-                                <option value="ready_to_post">ready_to_post</option>
-                                <option value="publishing">publishing</option>
-                                <option value="published">published</option>
-                                <option value="failed">failed</option>
-                            </select>
-                        </div>
-                        <div class="filter-group">
-                            <label for="ideas-platform">Platform</label>
-                            <select id="ideas-platform">
-                                <option value="">All platforms</option>
-                            </select>
-                        </div>
-                        <div class="filter-group">
-                            <label for="ideas-batch">Batch</label>
-                            <input type="text" id="ideas-batch" placeholder="e.g. example-csv-2026-12-13">
-                        </div>
-                        <button id="ideas-filter-btn" type="button">Apply filters</button>
-                        <button id="refresh-ideas-btn" type="button">Refresh Ideas</button>
-                    </div>
-                    <p class="muted">Solid logos are targeted; dashed logos are not. Check a solid logo to approve its newest draft, or a dashed logo to add that target and generate its first draft. Uncheck to revoke approval. The row pause button still blocks all platforms.</p>
-                    <div class="table-wrap">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th scope="col">Topic</th>
-                                    <th scope="col">Type</th>
-                                    <th scope="col">Publishing</th>
-                                    <th scope="col">Drafts</th>
-                                    <th scope="col">Status</th>
-                                    <th scope="col">Updated</th>
-                                </tr>
-                            </thead>
-                            <tbody id="ideas-tbody">
-                                <tr><td colspan="6">Loading...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
             </section>
 
             <section id="view-contents" class="view" role="region" aria-label="Contents view" hidden>
                 <div class="card">
-                    <h2>Contents</h2>
+                    <h2 class="page-title">Contents</h2>
+                    <p id="contents-summary" class="view-summary" role="status" aria-live="polite">Loading counts…</p>
                     <p class="muted">Latest draft per idea and platform. An edit appends a new spec id; earlier drafts are never overwritten.</p>
                     <div class="filters" role="search" aria-label="Filter contents">
                         <div class="filter-group checkbox">
@@ -265,16 +268,17 @@
                         <table class="contents-table">
                             <thead>
                                 <tr>
-                                    <th scope="col">Topic</th>
+                                    <th scope="col">Idea</th>
                                     <th scope="col">Platform</th>
-                                    <th scope="col">Status</th>
-                                    <th scope="col">Draft</th>
                                     <th scope="col">Spec</th>
-                                    <th scope="col">Actions</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Chars</th>
+                                    <th scope="col">Warnings</th>
+                                    <th scope="col">Updated</th>
                                 </tr>
                             </thead>
                             <tbody id="contents-tbody">
-                                <tr><td colspan="6">Loading...</td></tr>
+                                <tr><td colspan="7">Loading...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -298,7 +302,8 @@
 
             <section id="view-brands" class="view" role="region" aria-label="Brands view" hidden>
                 <div class="card">
-                    <h2>Brands</h2>
+                    <h2 class="page-title">Brands</h2>
+                    <p id="brand-summary" class="view-summary" role="status" aria-live="polite">Loading counts…</p>
                     <p class="muted">Write <code>{{brand:key}}</code> in an idea body; the draft resolves it to the right username for the platform it is rendered for. Drafts never carry the token to a post box — an unresolved token blocks publishing.</p>
                     <div class="brand-add" role="group" aria-label="Add brand">
                         <div class="filter-group checkbox">
@@ -348,7 +353,7 @@
 
             <section id="view-platforms" class="view" role="region" aria-label="Platforms view" hidden>
                 <div class="card">
-                    <h2>Platform Accounts</h2>
+                    <h2 class="page-title">Platforms</h2>
                     <p class="muted">Sessions are established here. Sign in through the browser window that opens; the runtime never types credentials. Status is derived live from each local profile and its <code>session.json</code>. Removing a platform wipes its profile and recorded account.</p>
                     <div class="grid" id="platform-grid" aria-live="polite">
                         <p class="muted">Loading platforms…</p>
@@ -359,16 +364,16 @@
             <section id="view-scheduler" class="view" role="region" aria-label="Scheduler view" hidden>
                 <div class="card">
                     <div class="section-heading">
-                        <h2>Scheduler Runtime</h2>
+                        <h2 class="page-title">Scheduler</h2>
                         <button id="sched-refresh-btn" type="button" aria-label="Refresh scheduler">Refresh</button>
                     </div>
                     <dl class="facts">
                         <dt>Mode</dt>
                         <dd id="sched-mode">-</dd>
                         <dt>Queue</dt>
-                        <dd><span id="sched-queue-count">0</span> active approved contents</dd>
+                        <dd><span id="sched-queue-count">0</span> of <span id="sched-queue-total">0</span> contents shown</dd>
                         <dt>Eligible now</dt>
-                        <dd><span id="sched-eligible-count">0</span> ready, <span id="sched-blocked-count">0</span> blocked</dd>
+                        <dd><span id="sched-eligible-count">0</span> ready, <span id="sched-blocked-count">0</span> not eligible</dd>
                         <dt>Next eligible</dt>
                         <dd id="sched-next">nothing eligible</dd>
                         <dt>Halted</dt>
@@ -387,6 +392,7 @@
                         <button id="sched-halt-btn" type="button" class="danger" aria-label="Halt scheduling and publishing now">Halt now</button>
                         <button id="sched-clear-halt-btn" type="button" aria-label="Clear scheduler halt">Clear halt</button>
                     </div>
+                    <p class="muted"><label><input type="checkbox" id="sched-show-paused"> Show paused rows</label></p>
                     <p class="muted" id="sched-control-note">Mode changes apply to a running scheduler loop on its next tick.</p>
                     <p class="muted" id="sched-mode-note"></p>
                 </div>
@@ -394,22 +400,19 @@
                     <h2>Schedule</h2>
                     <p class="muted">The exact approved body that would post, why it will not post now, and when it becomes eligible.</p>
                     <div class="table-wrap">
-                        <table>
+                        <table class="scheduler-table">
                             <thead>
                                 <tr>
                                     <th scope="col">Idea</th>
                                     <th scope="col">Platform</th>
-                                    <th scope="col">Spec</th>
-                                    <th scope="col">Draft</th>
-                                    <th scope="col">State</th>
+                                    <th scope="col">Gate</th>
                                     <th scope="col">Next due</th>
-                                    <th scope="col">Last published</th>
-                                    <th scope="col">Blocked because</th>
+                                    <th scope="col">Draft</th>
                                     <th scope="col">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="sched-tbody">
-                                <tr><td colspan="9" class="muted">Loading schedule…</td></tr>
+                                <tr><td colspan="6" class="muted">Loading schedule…</td></tr>
                             </tbody>
                         </table>
                     </div>

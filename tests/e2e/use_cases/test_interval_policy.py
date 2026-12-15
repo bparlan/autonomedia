@@ -41,11 +41,13 @@ def _policy_output(page: Page):
 def _expand_idea(page: Page, idea_id: str) -> Locator:
     """Reload, then open the idea's detail row from the freshly rendered list."""
     page.reload()
-    topic_button = _ideas_list(page).get_by_role(
-        "button", name=TOPIC, exact=True
+    page.locator("#ideas-status").select_option("")
+    page.get_by_role("button", name="Apply filters").click()
+    disclosure = _ideas_list(page).get_by_role(
+        "button", name=f"Toggle details for {TOPIC}", exact=True
     )
-    expect(topic_button).to_be_visible()
-    topic_button.click()
+    expect(disclosure).to_be_visible()
+    disclosure.click()
     detail = page.locator(f"#idea-detail-{idea_id}")
     expect(detail).to_be_visible()
     return detail
@@ -72,12 +74,11 @@ def test_create_and_policy_update_reach_the_detail_cadence(
     assert create_response.ok, f"HTTP {create_response.status}"
     idea_id = create_response.json()["idea_id"]
 
-    create_output = page.get_by_role("log", name="Create Output")
-    create_json = _output_json(create_output)
+    create_json = create_response.json()
     assert create_json["cooldown_hours"] == 24
     assert create_json["lifetime_days"] == 7
+    expect(create_region).to_be_hidden()
     expect(page.locator("#policy-idea-id")).to_have_value(idea_id)
-    page.get_by_role("button", name="Close", exact=True).click()
 
     page.locator("#policy-cooldown").fill("48")
     page.locator("#policy-lifetime").fill("3")

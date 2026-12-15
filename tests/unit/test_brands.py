@@ -160,6 +160,59 @@ def test_handle_put_without_profile_url_keeps_the_stored_link(client):
 
 
 @pytest.mark.parametrize(
+    ("platform", "url", "expected"),
+    [
+        ("linkedin", "https://www.linkedin.com/in/bparlan/", "bparlan"),
+        ("facebook_pages", "https://www.facebook.com/parlanart", "parlanart"),
+        (
+            "mastodon",
+            "https://mastodon.social/@siyah",
+            "@siyah@mastodon.social",
+        ),
+        ("x", "https://x.com/OpenAI", "@OpenAI"),
+        ("threads", "https://www.threads.net/@bparlan", "@bparlan"),
+        (
+            "bluesky",
+            "https://bsky.app/profile/bparlan.bsky.social",
+            "bparlan.bsky.social",
+        ),
+    ],
+)
+def test_handle_put_normalizes_a_profile_url_before_storage(
+    client, platform, url, expected
+):
+    _create(client, "openai")
+
+    response = _put_handle(client, "openai", platform, url)
+
+    assert response.status_code == 200
+    assert response.json()["handles"][platform] == {
+        "username": expected,
+        "profile_url": url,
+    }
+
+
+def test_legacy_url_handle_resolves_to_a_mention(client):
+    _create(client, "openai")
+    conn = database.get_pool()
+    for platform, url in (
+        ("linkedin", "https://www.linkedin.com/in/bparlan/"),
+        ("mastodon", "https://mastodon.social/@siyah"),
+        ("x", "https://x.com/OpenAI"),
+    ):
+        conn.execute(
+            "INSERT INTO brand_handles (brand_key, platform, username, profile_url) "
+            "VALUES (?, ?, ?, ?)",
+            ("openai", platform, url, None),
+        )
+    conn.commit()
+
+    assert resolve_brands("{{brand:openai}}", "linkedin")[0] == "bparlan"
+    assert resolve_brands("{{brand:openai}}", "mastodon")[0] == "@siyah@mastodon.social"
+    assert resolve_brands("{{brand:openai}}", "x")[0] == "@OpenAI"
+
+
+@pytest.mark.parametrize(
     ("platform", "payload", "detail"),
     [
         ("myspace", {"username": "@OpenAI"}, "platform is not connectable: myspace"),

@@ -45,7 +45,10 @@ async def preview_rewrites(
             target_platforms = raw_platforms
 
     if not target_platforms:
-        target_platforms = ["linkedin", "mastodon", "x"]
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Add a target platform before generating drafts",
+        )
 
     results = {}
     for platform in target_platforms:

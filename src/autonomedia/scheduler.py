@@ -162,6 +162,32 @@ def _in_window(publish: dict[str, Any], now: datetime, hours: float) -> bool:
     return at is not None and at >= now - timedelta(hours=hours)
 
 
+_REASON_ACTIONS: tuple[tuple[str, str], ...] = (
+    ("halted:", "Clear the halt in Scheduler."),
+    ("publishing is disabled", "Set PUBLISH_ENABLED=true to allow live posting."),
+    ("compose-only", "This platform never posts automatically; compose it by hand."),
+    ("platform health is not live", "Reconnect the platform session."),
+    ("session is not connected", "Connect the platform session in Platforms."),
+    ("content paused", "Resume the draft in Contents."),
+    ("idea paused", "Resume the idea in Ideas."),
+    ("platform paused", "Resume the platform in Platforms."),
+    ("daily cap reached", "Wait for the next day's cap."),
+    ("minimum gap", "Wait for the pacing gap."),
+    ("lifetime reached", "Raise the lifetime window or retire the idea."),
+    ("repeat not due", "Wait for the next due time."),
+    ("link used within the window", "Wait for the link window or change the link."),
+)
+
+
+def _next_action(reasons: list[str]) -> str | None:
+    """Name the one operator action that clears the first blocker."""
+    for reason in reasons:
+        for prefix, action in _REASON_ACTIONS:
+            if prefix in reason:
+                return action
+    return None
+
+
 def schedule_view(
     now: datetime | None = None,
     *,
@@ -210,6 +236,7 @@ def schedule_view(
         pool_size = pools.get(platform, 0)
         enriched = {**content, "pool_size": pool_size}
         due = next_due(enriched, current)
+        next_eligible = due
         expires = lifetime_expires_at(content)
         retired = expires is not None and current >= expires
         reasons: list[str] = []
@@ -243,26 +270,56 @@ def schedule_view(
         cap = caps.get(platform)
         if cap is not None and len(today) >= cap:
             reasons.append(f"daily cap reached ({len(today)}/{cap})")
+            expiring = sorted(
+                at
+                for at in (
+                    _parse_timestamp(publish.get("last_posted_at"))
+                    for publish in today
+                )
+                if at is not None
+            )
+            if cap > 0 and len(expiring) >= cap:
+                cap_until = expiring[len(expiring) - cap] + timedelta(hours=24)
+                next_eligible = max(next_eligible, cap_until)
         last_platform = platform_last.get(platform)
-        if last_platform and current - last_platform < timedelta(
-            minutes=settings.sched_min_gap_minutes
-        ):
-            reasons.append("platform minimum gap")
-        if global_last and current - global_last < timedelta(
-            minutes=settings.sched_global_gap_minutes
-        ):
-            reasons.append("global minimum gap")
+        if last_platform:
+            gap_until = last_platform + timedelta(
+                minutes=settings.sched_min_gap_minutes
+            )
+            if current < gap_until:
+                reasons.append("platform minimum gap")
+                next_eligible = max(next_eligible, gap_until)
+        if global_last:
+            global_until = global_last + timedelta(
+                minutes=settings.sched_global_gap_minutes
+            )
+            if current < global_until:
+                reasons.append("global minimum gap")
+                next_eligible = max(next_eligible, global_until)
         if retired:
             reasons.append("lifetime reached")
         if current < due:
             reasons.append("repeat not due")
         link = (content.get("link_url") or "").strip()
-        if link and any(
-            (publish.get("link_url") or "").strip() == link
-            and _in_window(publish, current, settings.sched_link_window_hours)
-            for publish in publishes
-        ):
-            reasons.append("link used within the window")
+        if link:
+            link_times = [
+                at
+                for at in (
+                    _parse_timestamp(publish.get("last_posted_at"))
+                    for publish in publishes
+                    if (publish.get("link_url") or "").strip() == link
+                    and _in_window(
+                        publish, current, settings.sched_link_window_hours
+                    )
+                )
+                if at is not None
+            ]
+            if link_times:
+                reasons.append("link used within the window")
+                link_until = max(link_times) + timedelta(
+                    hours=settings.sched_link_window_hours
+                )
+                next_eligible = max(next_eligible, link_until)
 
         rows.append(
             {
@@ -275,7 +332,13 @@ def schedule_view(
                 "approved_at": content["approved_at"],
                 "content_paused": content["paused_at"] is not None,
                 "idea_paused": content["idea_paused_at"] is not None,
-                "next_due": due.isoformat(),
+                "platform_paused": content["platform_paused_at"] is not None,
+                "paused": (
+                    content["paused_at"] is not None
+                    or content["idea_paused_at"] is not None
+                    or content["platform_paused_at"] is not None
+                ),
+                "next_due": next_eligible.isoformat(),
                 "cooldown_hours": content.get("cooldown_hours"),
                 "lifetime_days": content.get("lifetime_days"),
                 "expires_at": expires.isoformat() if expires else None,
@@ -286,6 +349,7 @@ def schedule_view(
                 "eligible": not reasons,
                 "blocked_reason": reasons[0] if reasons else None,
                 "blocks": reasons,
+                "next_action": _next_action(reasons),
             }
         )
 

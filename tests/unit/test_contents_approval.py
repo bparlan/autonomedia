@@ -22,6 +22,11 @@ def _draft(idea_id: str, body: str) -> dict:
     return database.save_content(idea_id, "mastodon", body)
 
 
+def _listed_idea(client: TestClient, idea_id: str) -> dict:
+    rows = client.get("/api/ideas").json()
+    return next(row for row in rows if row["id"] == idea_id)
+
+
 def test_approval_names_one_row_only(client):
     idea_id = database.store_idea("Topic", "Base.", ["mastodon"])
     older = _draft(idea_id, "First text.")
@@ -140,3 +145,78 @@ def test_bulk_approval_never_approves_an_operator_edited_row(client):
     assert [row["id"] for row in body["skipped"]] == [edited["id"]]
     assert [row["id"] for row in body["approved"]] == [linkedin["id"]]
     assert database.get_content(edited["id"])["approved_at"] is None
+
+
+def test_untargeting_revokes_approval_and_repreview_needs_a_target(client):
+    created = client.post(
+        "/api/ideas",
+        json={
+            "topic": "Topic",
+            "content": "Base.",
+            "platforms": ["mastodon", "linkedin"],
+        },
+    )
+    assert created.status_code == 201
+    idea_id = created.json()["idea_id"]
+
+    preview = client.post(f"/api/ideas/{idea_id}/preview", json={})
+    assert preview.status_code == 200
+    assert set(preview.json()["results"]) == {"mastodon", "linkedin"}
+
+    approved = client.post(f"/api/ideas/{idea_id}/approve-drafts")
+    assert approved.status_code == 200
+    listed = _listed_idea(client, idea_id)
+    assert listed["status"] == "ready_to_post"
+    contents = {row["platform"]: row for row in listed["contents"]}
+    assert contents["mastodon"]["draft_status"] == "approved"
+    assert contents["linkedin"]["draft_status"] == "approved"
+    mastodon_id = contents["mastodon"]["id"]
+
+    removed_mastodon = client.put(
+        f"/api/ideas/{idea_id}/platforms/mastodon",
+        json={"targeted": False},
+    )
+    assert removed_mastodon.status_code == 200
+    assert removed_mastodon.json()["platforms"] == ["linkedin"]
+    assert removed_mastodon.json()["status"] == "ready_to_post"
+
+    listed = _listed_idea(client, idea_id)
+    contents = {row["platform"]: row for row in listed["contents"]}
+    assert contents["mastodon"]["draft_status"] == "draft"
+    assert contents["linkedin"]["draft_status"] == "approved"
+    revoked = database.get_content(mastodon_id)
+    assert revoked is not None
+    assert revoked["approved_at"] is None
+    assert revoked["paused_at"] is None
+
+    removed_linkedin = client.put(
+        f"/api/ideas/{idea_id}/platforms/linkedin",
+        json={"targeted": False},
+    )
+    assert removed_linkedin.status_code == 200
+    assert removed_linkedin.json()["platforms"] == []
+    assert removed_linkedin.json()["status"] == "needs_review"
+    still_approved = client.get("/api/contents?status=approved").json()
+    assert [row for row in still_approved if row["idea_id"] == idea_id] == []
+
+    restored = client.put(
+        f"/api/ideas/{idea_id}/platforms/mastodon",
+        json={"targeted": True},
+    )
+    assert restored.status_code == 200
+    assert restored.json()["platforms"] == ["mastodon"]
+    assert restored.json()["status"] == "needs_review"
+
+    # Re-adding a target must not resurrect approval; drop it again so the
+    # preview guard sees a genuinely target-less idea.
+    dropped_again = client.put(
+        f"/api/ideas/{idea_id}/platforms/mastodon",
+        json={"targeted": False},
+    )
+    assert dropped_again.status_code == 200
+    assert dropped_again.json()["platforms"] == []
+    assert dropped_again.json()["status"] == "needs_review"
+
+    blocked = client.post(f"/api/ideas/{idea_id}/preview", json={})
+    assert blocked.status_code == 409
+    assert "target platform" in blocked.json()["detail"].lower()

@@ -9,6 +9,11 @@ from autonomedia.browser.session import fingerprint, read_session
 
 logger = logging.getLogger("browser_provider")
 
+# A browser that stopped responding must not keep an operator request pending
+# forever. The deadline is stricter than the connect polling window so cleanup
+# reports a result instead of leaking an orphaned process silently.
+CLOSE_TIMEOUT_SECONDS = 10.0
+
 
 class BrowserProvider:
     """Launch one persistent browser context for a platform profile.
@@ -58,24 +63,65 @@ class BrowserProvider:
             f"{descriptor['user_agent']}"
         )
 
-        self.context = await self.playwright.chromium.launch_persistent_context(
-            user_data_dir=self.browser_data_dir,
-            headless=self.headless if self.headless is not None else False,
-            viewport=descriptor["viewport"],
-            user_agent=descriptor["user_agent"],
-            args=[
-                "--disable-blink-features=AutomationControlled",
-            ],
-        )
+        try:
+            self.context = await self.playwright.chromium.launch_persistent_context(
+                user_data_dir=self.browser_data_dir,
+                headless=self.headless if self.headless is not None else False,
+                viewport=descriptor["viewport"],
+                user_agent=descriptor["user_agent"],
+                args=[
+                    "--disable-blink-features=AutomationControlled",
+                ],
+            )
+        except Exception:
+            await self._stop_playwright()
+            raise
         return self.context
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         if exc_type:
-            # Note: Removed the incorrect 'user_agent=selected_user_agent' line here.
-            await self._capture_failure(exc_val)
+            try:
+                await asyncio.wait_for(
+                    self._capture_failure(exc_val), timeout=CLOSE_TIMEOUT_SECONDS
+                )
+            except TimeoutError:
+                logger.warning(
+                    "Browser failure capture timed out after %.0fs",
+                    CLOSE_TIMEOUT_SECONDS,
+                )
+            except Exception:
+                logger.exception("Failed to capture browser failure artifacts")
 
-        await self.context.close()
-        await self.playwright.stop()
+        if self.context is not None:
+            try:
+                await asyncio.wait_for(
+                    self.context.close(), timeout=CLOSE_TIMEOUT_SECONDS
+                )
+            except TimeoutError:
+                logger.warning(
+                    "Browser context close timed out after %.0fs; "
+                    "leaving the process to the OS",
+                    CLOSE_TIMEOUT_SECONDS,
+                )
+            except Exception:
+                logger.exception("Failed to close browser context")
+
+        await self._stop_playwright()
+
+    async def _stop_playwright(self) -> None:
+        if self.playwright is None:
+            return
+        try:
+            await asyncio.wait_for(
+                self.playwright.stop(), timeout=CLOSE_TIMEOUT_SECONDS
+            )
+        except TimeoutError:
+            logger.warning(
+                "Playwright stop timed out after %.0fs; leaving the process to the OS",
+                CLOSE_TIMEOUT_SECONDS,
+            )
+        except Exception:
+            logger.exception("Failed to stop Playwright")
 
     async def _capture_failure(self, exception):
         """Captures screenshots and logs on failure."""

@@ -421,7 +421,10 @@ async def test_connect_records_green_session_and_connection(
     assert record["handle"] == "@operator"
     assert record["verified_at"] == now.isoformat()
     assert factory_calls == [(str(profile_dir), f"connect-{platform}")]
-    assert page.goto_calls == [settings.platform_url(platform)]
+    expected_url = connect_module.CONNECT_URLS.get(
+        platform, settings.platform_url(platform)
+    )
+    assert page.goto_calls == [expected_url]
     assert context.new_page_calls == (0 if has_existing_page else 1)
 
     # The on-disk session, the live derivation and the stored row agree.

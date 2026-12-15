@@ -28,6 +28,13 @@ from autonomedia.core.status import UNINITIALIZED
 
 ProviderFactory = Callable[..., Any]
 
+# Connect opens the sign-in surface directly where the platform's home page is
+# an onboarding funnel. X serves its sign-in form at this route; its home page
+# drops a signed-out browser into the new-account knowledge check instead.
+CONNECT_URLS: dict[str, str] = {
+    "x": "https://x.com/i/flow/login",
+}
+
 # Cookies each platform only sets once the operator really is signed in.
 # Declared with the rest of the platform in ``core.config.platforms``.
 SESSION_COOKIES: dict[str, tuple[str, ...]] = {
@@ -138,7 +145,7 @@ async def connect(
     deadline = time.monotonic() + wait_seconds
     async with factory(str(profile_dir), task_id=f"connect-{platform}") as context:
         page = context.pages[0] if context.pages else await context.new_page()
-        platform_url = settings.platform_url(platform)
+        platform_url = CONNECT_URLS.get(platform, settings.platform_url(platform))
         await page.goto(platform_url)
         while not await session_present(context, platform, page, platform_url):
             if time.monotonic() >= deadline:
@@ -186,6 +193,7 @@ def revoke(platform: str, profile_dir: str | Path | None = None) -> dict[str, An
 
 __all__ = [
     "BLUESKY_SUB_KEY",
+    "CONNECT_URLS",
     "SESSION_COOKIES",
     "ConnectTimeoutError",
     "bluesky_signed_in",

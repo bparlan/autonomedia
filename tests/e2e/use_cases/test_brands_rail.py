@@ -8,6 +8,8 @@ assert what the rail actually displays.
 
 from __future__ import annotations
 
+import sqlite3
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -117,6 +119,88 @@ def test_brand_table_has_one_column_per_connectable_platform_and_a_stale_chip(
     expect(fresh_row).not_to_contain_text("never")
 
 
+def test_handle_links_show_the_handle_and_not_the_profile_url(
+    page: Page, dashboard_base_url: str
+) -> None:
+    key = "e2e-brands-labels"
+    _create_brand(page, dashboard_base_url, key, "E2E Handle Labels")
+    handles = {
+        "linkedin": "https://www.linkedin.com/in/bparlan/",
+        "mastodon": "https://mastodon.social/@siyah",
+        "x": "https://x.com/OpenAI",
+    }
+    for platform, url in handles.items():
+        _payload(
+            page.request.put(
+                f"{dashboard_base_url}/api/brands/{key}/handles/{platform}",
+                data={"username": url},
+            )
+        )
+
+    page.goto(f"{dashboard_base_url}/")
+    _nav(page).get_by_role("button", name="Brands", exact=True).click()
+    row = _brand_row(_brands_view(page), key)
+    cells = row.locator("td.handle-cell")
+
+    expectations = {
+        "linkedin": ("bparlan", "https://www.linkedin.com/in/bparlan/"),
+        "mastodon": (
+            "@siyah",
+            "https://mastodon.social/@siyah",
+        ),
+        "x": ("@OpenAI", "https://x.com/OpenAI"),
+    }
+    for platform, (label, href) in expectations.items():
+        cell = cells.nth(CONNECTABLE_PLATFORMS.index(platform))
+        link = cell.get_by_role("link")
+        expect(link).to_have_text(label)
+        expect(link).to_have_attribute("href", href)
+        expect(link).to_have_attribute(
+            "aria-label", f"{key} {platform} profile: {label}"
+        )
+        expect(cell.locator(".handle-name")).to_have_attribute("title", label)
+        expect(link).not_to_have_text("https://")
+
+
+def test_editing_a_legacy_url_handle_keeps_its_profile_link(
+    page: Page, dashboard_base_url: str, dashboard_db_path: Path
+) -> None:
+    key = "e2e-brands-legacy-edit"
+    legacy_url = "https://www.linkedin.com/in/bparlan/"
+    _create_brand(page, dashboard_base_url, key, "E2E Legacy Handle Edit")
+    # Databases written before URL normalization stored the raw URL in
+    # username and left profile_url empty. Reproduce that row directly.
+    with sqlite3.connect(dashboard_db_path) as conn:
+        conn.execute(
+            "INSERT INTO brand_handles (brand_key, platform, username, profile_url) "
+            "VALUES (?, ?, ?, NULL)",
+            (key, "linkedin", legacy_url),
+        )
+
+    page.goto(f"{dashboard_base_url}/")
+    _nav(page).get_by_role("button", name="Brands", exact=True).click()
+    row = _brand_row(_brands_view(page), key)
+    cell = row.locator("td.handle-cell").nth(CONNECTABLE_PLATFORMS.index("linkedin"))
+    link = cell.get_by_role("link")
+    expect(link).to_have_text("bparlan")
+    expect(link).to_have_attribute("href", legacy_url)
+
+    row.get_by_role("button", name=f"Edit {key} linkedin handle", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    dialog.get_by_label("Username").fill("bparlan")
+    dialog.get_by_role("button", name="Save handle", exact=True).click()
+    expect(page.locator("#brand-status")).to_contain_text(f"Saved {key}")
+
+    page.reload()
+    _nav(page).get_by_role("button", name="Brands", exact=True).click()
+    row = _brand_row(_brands_view(page), key)
+    cell = row.locator("td.handle-cell").nth(CONNECTABLE_PLATFORMS.index("linkedin"))
+    link = cell.get_by_role("link")
+    expect(link).to_have_text("bparlan")
+    expect(link).to_have_attribute("href", legacy_url)
+
+
 def test_archiving_removes_a_brand_until_include_archived_is_toggled(
     page: Page, dashboard_base_url: str
 ) -> None:
@@ -204,15 +288,22 @@ def test_handle_edit_keeps_stored_draft_text_until_an_explicit_rerender(
     contents_view = page.get_by_role("region", name="Contents view")
     row = contents_view.get_by_role("row").filter(has_text=idea_id)
     expect(row).to_be_visible()
-    expect(row).to_contain_text(second_body)
     expect(row).not_to_contain_text(new_handle)
+    toggle = row.locator("[data-content-toggle]")
+    detail_id = toggle.get_attribute("aria-controls")
+    assert detail_id
+    toggle.click()
+    detail = contents_view.locator(f"#{detail_id}")
+    expect(detail).to_be_visible()
+    expect(detail).to_contain_text(second_body)
+    expect(detail).not_to_contain_text(new_handle)
 
-    row.get_by_role(
+    detail.get_by_role(
         "button",
         name=f"List stored versions for the mastodon draft of {idea_id}",
         exact=True,
     ).click()
-    versions = row.locator(".variant-list")
+    versions = detail.locator(".variant-list")
     expect(versions).to_be_visible()
     for spec_id, body in before:
         expect(versions).to_contain_text(spec_id)

@@ -18,6 +18,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
+from autonomedia.content.brands import unresolved_warnings
 from autonomedia.core.platform.base import PlatformHandler
 from autonomedia.platforms.bluesky.task_handler import BlueskyHandler
 from autonomedia.platforms.facebook_pages.task_handler import FacebookPagesHandler
@@ -182,6 +183,21 @@ def draft_limit(platform: str) -> int:
     return handler.CHARACTER_LIMITS[_LIMIT_KEYS[platform]]
 
 
+def decorate_draft(row: dict[str, Any]) -> dict[str, Any]:
+    """Add the length budget and unresolved-brand warnings a rail row needs."""
+    body = row.get("body") or ""
+    try:
+        limit: int | None = draft_limit(row["platform"])
+    except ValueError:
+        limit = None
+    return {
+        **row,
+        "chars": len(body),
+        "limit": limit,
+        "warnings": unresolved_warnings(body),
+    }
+
+
 def idea_envelope(idea: dict[str, Any]) -> dict[str, Any]:
     """The renderer/prompt envelope stored on one idea row."""
     return {
@@ -213,6 +229,7 @@ __all__ = [
     "DISCLOSURE_TYPES",
     "MODEL",
     "PROVIDER",
+    "decorate_draft",
     "draft_limit",
     "idea_envelope",
     "render_draft",

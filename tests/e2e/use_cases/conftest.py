@@ -53,6 +53,9 @@ def dashboard_base_url() -> Iterator[str]:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(REPO_ROOT / "src")
     env["AUTONOMEDIA_DB_PATH"] = str(db_path)
+    # The session-scoped server starts before function-scoped autouse fixtures,
+    # so tests/conftest.py's LLM kill switch never reaches this subprocess.
+    env["AUTONOMEDIA_LLM"] = "off"
     # Log to a file, never a pipe: uvicorn's access log would fill an unread
     # pipe and block the server mid-suite.
     log_path = REPO_ROOT / "runtime" / "tmp" / "e2e-uvicorn.log"
@@ -89,3 +92,10 @@ def dashboard_base_url() -> Iterator[str]:
         log_file.close()
         for suffix in ("", "-wal", "-shm"):
             Path(f"{db_path}{suffix}").unlink(missing_ok=True)
+
+
+@pytest.fixture(scope="session")
+def dashboard_db_path(dashboard_base_url: str) -> Path:
+    """The SQLite file the session server writes to."""
+    port = int(dashboard_base_url.rsplit(":", 1)[1])
+    return REPO_ROOT / "runtime" / "tmp" / f"e2e-{port}.db"

@@ -8,18 +8,22 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from autonomedia.content.drafts import ensure_draft
+from autonomedia.content.render import decorate_draft
 from autonomedia.core.config import CONNECTABLE_PLATFORMS
 from autonomedia.core.database import (
     async_add_idea_platform,
     async_approve_idea,
     async_approve_latest_contents_for_idea,
+    async_delete_idea,
     async_get_idea,
     async_get_ideas_by_status,
     async_get_post_history,
+    async_idea_summary,
     async_init_db,
     async_latest_contents_for_ideas,
     async_latest_posts_for_ideas,
     async_pause_idea,
+    async_remove_idea_platform,
     async_resume_idea,
     async_set_idea_policy,
     async_set_platform_publish_state,
@@ -52,6 +56,10 @@ class PlatformApproval(BaseModel):
 
 class PlatformPublishState(BaseModel):
     enabled: bool
+
+
+class PlatformTarget(BaseModel):
+    targeted: bool
 
 
 def _serialize_idea(idea: dict[str, Any]) -> dict[str, Any]:
@@ -124,10 +132,19 @@ async def list_ideas(
         {
             **_serialize_idea(idea),
             "latest_posts": latest.get(idea["id"], {}),
-            "contents": contents.get(idea["id"], []),
+            "contents": [
+                decorate_draft(row) for row in contents.get(idea["id"], [])
+            ],
         }
         for idea in ideas
     ]
+
+
+@router.get("/summary")
+async def summary() -> dict[str, int]:
+    """Header counts for the Ideas and Contents surfaces."""
+    await async_init_db()
+    return await async_idea_summary()
 
 
 @router.get("/{idea_id}/posts")
@@ -239,6 +256,40 @@ async def resume_idea(idea_id: str) -> dict[str, Any]:
     if idea is None:
         raise HTTPException(status_code=404, detail="Idea not found")
     return _serialize_idea(idea)
+
+
+@router.put("/{idea_id}/platforms/{platform}")
+async def set_platform_target(
+    idea_id: str, platform: str, payload: PlatformTarget
+) -> dict[str, Any]:
+    """Add or remove a platform target without generating or approving."""
+    await async_init_db()
+    platform = platform.lower()
+    if platform not in CONNECTABLE_PLATFORMS:
+        raise HTTPException(
+            status_code=422, detail=f"unknown platform: {platform}"
+        )
+    if payload.targeted:
+        idea = await async_add_idea_platform(idea_id, platform)
+    else:
+        idea = await async_remove_idea_platform(idea_id, platform)
+    if idea is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    return _serialize_idea(idea)
+
+
+@router.delete("/{idea_id}")
+async def delete_idea(idea_id: str) -> dict[str, Any]:
+    """Delete one idea with its drafts and posting history."""
+    await async_init_db()
+    removed = await async_delete_idea(idea_id)
+    if removed is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    logger.info(
+        f"Deleted idea {idea_id}: {removed['contents']} drafts, "
+        f"{removed['post_history']} posts"
+    )
+    return {"idea_id": idea_id, **removed}
 
 
 @router.post("/{idea_id}/policy")

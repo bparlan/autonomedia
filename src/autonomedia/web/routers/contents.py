@@ -5,9 +5,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from autonomedia.content.brands import unresolved_warnings
 from autonomedia.content.drafts import rerender_draft
-from autonomedia.content.render import draft_limit
+from autonomedia.content.render import decorate_draft
 from autonomedia.core.config import PLATFORMS
 from autonomedia.core.database import (
     async_approve_content,
@@ -25,21 +24,6 @@ router = APIRouter(prefix="/contents", tags=["contents"])
 
 class ContentEdit(BaseModel):
     body: str
-
-
-def _decorate(row: dict[str, Any]) -> dict[str, Any]:
-    """Add the length budget and unresolved-brand warnings a rail row needs."""
-    body = row.get("body") or ""
-    try:
-        limit: int | None = draft_limit(row["platform"])
-    except ValueError:
-        limit = None
-    return {
-        **row,
-        "chars": len(body),
-        "limit": limit,
-        "warnings": unresolved_warnings(body),
-    }
 
 
 @router.get("")
@@ -64,7 +48,7 @@ async def list_contents(
             limit=limit,
             offset=offset,
         )
-    return [_decorate(row) for row in rows]
+    return [decorate_draft(row) for row in rows]
 
 
 @router.put("/{idea_id}/{platform}")
@@ -82,7 +66,7 @@ async def edit_content(
     row = await async_save_content(
         idea_id, platform, body, provider="operator", model="operator"
     )
-    return _decorate(row)
+    return decorate_draft(row)
 
 
 @router.get("/{idea_id}/{platform}/variants")
@@ -91,7 +75,7 @@ async def list_variants(idea_id: str, platform: str) -> list[dict[str, Any]]:
     if platform not in PLATFORMS:
         raise HTTPException(status_code=404, detail=f"unknown platform: {platform}")
     return [
-        _decorate(row)
+        decorate_draft(row)
         for row in await async_get_content_variants(idea_id, platform)
     ]
 

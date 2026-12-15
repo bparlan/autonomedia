@@ -311,9 +311,14 @@ async function createIdea() {
         document.getElementById('idea-id-input').value = result.idea_id;
         document.getElementById('policy-idea-id').value = result.idea_id;
         document.getElementById('drafts-details').open = true;
+        createdIdeaToReveal = result.idea_id;
+        document.getElementById('ideas-search').value = '';
+        document.getElementById('ideas-status').value = '';
+        document.getElementById('ideas-platform').value = '';
+        document.getElementById('ideas-batch').value = '';
         updateHealth();
-        loadIdeas();
-        loadContents();
+        await Promise.all([loadIdeas(), loadContents()]);
+        closeIdeaDialog();
     } catch (err) {
         createOutputPre.textContent = `Error: ${err.message}`;
     } finally {
@@ -456,20 +461,32 @@ function switchView(viewName) {
     }
 }
 
-function formatWhen(value) {
-    if (!value) return '—';
+function parseWhen(value) {
     const text = String(value);
     const parsed = text.includes('T') ? text : `${text.replace(' ', 'T')}Z`;
-    const date = new Date(parsed);
-    return Number.isNaN(date.getTime()) ? text : date.toLocaleString();
+    return new Date(parsed);
+}
+
+function formatWhen(value) {
+    if (!value) return '—';
+    const date = parseWhen(value);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+}
+
+function formatWhenParts(value) {
+    if (!value) return null;
+    const date = parseWhen(value);
+    if (Number.isNaN(date.getTime())) return null;
+    return {
+        date: date.toLocaleDateString(),
+        time: date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
 }
 
 function formatAge(value) {
     if (!value) return 'never';
-    const text = String(value);
-    const parsed = text.includes('T') ? text : `${text.replace(' ', 'T')}Z`;
-    const date = new Date(parsed);
-    if (Number.isNaN(date.getTime())) return text;
+    const date = parseWhen(value);
+    if (Number.isNaN(date.getTime())) return String(value);
     const seconds = Math.max(0, Math.round((Date.now() - date.getTime()) / 1000));
     if (seconds < 90) return 'just now';
     const minutes = Math.round(seconds / 60);
@@ -499,6 +516,51 @@ function brandProfileUrl(platform, handle) {
     return null;
 }
 
+// Show the handle, not the profile URL, even when an old row stored a URL as
+// its username. LinkedIn/Facebook URLs keep the slug in the path; Mastodon
+// shows the local username while the link still points at the full profile.
+function brandHandleLabel(platform, handle) {
+    const raw = String((handle && handle.username) || '').trim();
+    if (!raw) return '';
+    if (!/^https?:\/\//i.test(raw)) {
+        if (platform === 'mastodon') {
+            const match = raw.match(/^@?([^@\s]+)@[^@\s]+$/);
+            if (match) return `@${match[1]}`;
+        }
+        return raw;
+    }
+    let parsed;
+    try {
+        parsed = new URL(raw);
+    } catch {
+        return raw;
+    }
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    if (platform === 'mastodon') {
+        const account = parts.find((part) => part.startsWith('@'));
+        return account ? `@${account.slice(1).split('@')[0]}` : (parts.at(-1) || raw);
+    }
+    if (platform === 'linkedin') {
+        for (const marker of ['in', 'company', 'school', 'showcase']) {
+            const index = parts.indexOf(marker);
+            if (index >= 0 && parts[index + 1]) return parts[index + 1];
+        }
+        return parts.at(-1) || raw;
+    }
+    if (platform === 'facebook_pages') {
+        return parts[0] === 'pages' && parts[1] ? parts[1] : (parts.at(-1) || raw);
+    }
+    if (platform === 'x' || platform === 'threads') {
+        const slug = parts.at(-1);
+        return slug ? `@${slug.replace(/^@/, '')}` : raw;
+    }
+    if (platform === 'bluesky') {
+        if (parts[0] === 'profile' && parts[1]) return parts[1];
+        return parsed.hostname || parts.at(-1) || raw;
+    }
+    return parts.at(-1) || raw;
+}
+
 const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"]';
 
 function isEditing() {
@@ -506,10 +568,10 @@ function isEditing() {
     return Boolean(element && element.matches(EDITABLE_SELECTOR));
 }
 
-function statusChip(status) {
+function statusChip(status, label = status) {
     const chip = document.createElement('span');
     chip.className = `chip ${status || 'unknown'}`;
-    chip.textContent = status || 'unknown';
+    chip.textContent = label || status || 'unknown';
     return chip;
 }
 
@@ -588,39 +650,28 @@ function setPlatformPicker(containerId, checked) {
     updatePlatformCount(containerId);
 }
 
-function platformPublishToggle(idea, platform, targeted) {
+// Coverage marks are pure target toggles: no draft generation, no approval.
+function platformMark(idea, platform, targeted) {
     const drafts = Array.isArray(idea.contents) ? idea.contents : [];
     const draft = drafts.find((item) => item.platform === platform);
-    const approved = Boolean(draft && draft.draft_status === 'approved');
-    const paused = Boolean(draft && draft.draft_status === 'paused');
     const name = PLATFORM_LABELS[platform] || platform;
-    const wrap = document.createElement('label');
-    wrap.className = 'platform-toggle';
-    if (!targeted) wrap.classList.add('untargeted');
+    const state = !draft ? 'no draft yet' : draft.draft_status;
+    const wrap = document.createElement('button');
+    wrap.type = 'button';
+    wrap.className = 'platform-mark';
+    wrap.classList.add(targeted ? 'targeted' : 'untargeted');
     if (draft) wrap.classList.add('has-draft');
-    if (draft && !approved && !paused) wrap.classList.add('draft-ready');
-    wrap.title = !targeted
-        ? `${name}: not targeted for this idea. Check to add the target and generate its first draft.`
-        : !draft
-            ? `${name}: targeted, no draft yet. Check to generate its first draft.`
-            : paused
-                ? `${name}: paused. Check to resume and publish.`
-                : approved
-                    ? `${name}: publishing enabled. Uncheck to revoke approval.`
-                    : `${name}: draft ready. Check to approve for publishing.`;
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.checked = approved;
-    input.setAttribute(
-        'aria-label',
-        !targeted
-            ? `Add ${name} target and generate its first draft for ${idea.topic || idea.id}`
-            : !draft
-                ? `Generate ${name} draft for ${idea.topic || idea.id}`
-                : `${name} publishing for ${idea.topic || idea.id}`,
-    );
-    input.addEventListener('change', () => setPlatformPublish(idea, platform, input, targeted));
-    wrap.append(input, platformIcon(platform));
+    else if (targeted) wrap.classList.add('needs-draft');
+    if (draft && ['approved', 'published'].includes(draft.draft_status)) {
+        wrap.classList.add('draft-ready');
+    }
+    wrap.disabled = Boolean(idea.publishing);
+    wrap.setAttribute('aria-pressed', String(targeted));
+    wrap.setAttribute('aria-label', `${name} target for ${idea.topic || idea.id}`);
+    wrap.title = `${name}: ${targeted ? 'targeted' : 'not targeted'}, ${state}. `
+        + (targeted ? 'Press to remove the target.' : 'Press to target this platform.');
+    wrap.addEventListener('click', () => setPlatformTarget(idea, platform, wrap, targeted));
+    wrap.appendChild(platformIcon(platform));
     return wrap;
 }
 
@@ -629,9 +680,36 @@ function platformPills(idea) {
     wrap.className = 'platform-list';
     const platforms = Array.isArray(idea.platforms) ? idea.platforms : [];
     for (const platform of PLATFORM_ORDER) {
-        wrap.appendChild(platformPublishToggle(idea, platform, platforms.includes(platform)));
+        wrap.appendChild(platformMark(idea, platform, platforms.includes(platform)));
     }
     return wrap;
+}
+
+async function setPlatformTarget(idea, platform, button, targeted) {
+    const name = PLATFORM_LABELS[platform] || platform;
+    button.disabled = true;
+    try {
+        const response = await fetch(
+            `/api/ideas/${encodeURIComponent(idea.id)}/platforms/${encodeURIComponent(platform)}`,
+            {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ targeted: !targeted }),
+            },
+        );
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        approvalNotes.set(idea.id, targeted
+            ? `${name} removed. Its stored drafts stay, but any approval was cleared.`
+            : `${name} targeted. Generate drafts to fill the gap.`);
+        await refreshIdeaSurface();
+    } catch (err) {
+        button.disabled = false;
+        await noticeAction({
+            title: 'Target change failed',
+            message: `Could not change the ${name} target: ${err.message}`,
+        });
+    }
 }
 
 function metaEntry(list, label, value) {
@@ -661,8 +739,7 @@ function scheduledRow(contentId) {
 }
 
 async function refreshIdeaSurface() {
-    await loadScheduler();
-    await loadIdeas();
+    await Promise.all([loadScheduler(), loadIdeas()]);
 }
 
 const approvalNotes = new Map();
@@ -687,6 +764,16 @@ function contentCard(idea, draft) {
     const facts = document.createElement('dl');
     facts.className = 'facts';
     metaEntry(facts, 'Source', `${draft.provider}/${draft.model}`);
+    const limit = draft.limit == null ? 'no limit' : draft.limit;
+    metaEntry(facts, 'Length', `${draft.chars ?? 0}/${limit}`);
+    const warnings = Array.isArray(draft.warnings) ? draft.warnings : [];
+    metaEntry(
+        facts,
+        'Warnings',
+        warnings.length
+            ? `${warnings.length} · ${warnings.map((warning) => warning.key || warning.token).join(', ')}`
+            : 'clean',
+    );
     metaEntry(
         facts,
         'Next due',
@@ -769,7 +856,7 @@ function buildIdeaContentCards(idea) {
     if (!contents.length) {
         const empty = document.createElement('p');
         empty.className = 'muted';
-        empty.textContent = 'No drafts yet. Generate them with autonomedia-ideas generate.';
+        empty.textContent = 'No drafts yet. Use Generate drafts in this idea\'s row to create one per targeted platform.';
         section.appendChild(empty);
         return section;
     }
@@ -784,6 +871,18 @@ function buildIdeaContentCards(idea) {
 }
 
 async function approveLatestDrafts(idea, button) {
+    const skippedNames = (Array.isArray(idea.contents) ? idea.contents : [])
+        .filter((draft) => draft.provider === 'operator')
+        .map((draft) => draft.platform);
+    const skippedNote = skippedNames.length
+        ? ` Operator-edited drafts will be skipped: ${skippedNames.join(', ')}.`
+        : '';
+    const confirmed = await confirmAction({
+        title: 'Approve latest drafts',
+        message: `This approves the latest draft on every platform for idea ${idea.id}.${skippedNote}`,
+        confirmLabel: 'Approve drafts',
+    });
+    if (!confirmed) return;
     button.disabled = true;
     try {
         const response = await fetch(
@@ -823,56 +922,56 @@ async function toggleIdeaPause(idea, button) {
     }
 }
 
-async function preparePlatformDraft(idea, platform, input, targeted) {
-    const name = PLATFORM_LABELS[platform] || platform;
-    input.checked = false;
-    input.disabled = true;
+async function generateDrafts(idea, button) {
+    button.disabled = true;
     try {
         const response = await fetch(
-            `/api/ideas/${encodeURIComponent(idea.id)}/platforms/${encodeURIComponent(platform)}/draft`,
-            { method: 'POST' },
-        );
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
-        approvalNotes.set(
-            idea.id,
-            `${name} ${targeted ? 'draft generated' : 'target added and first draft generated'}. Check it to approve publishing.`,
-        );
-        await refreshIdeaSurface();
-    } catch (err) {
-        input.disabled = false;
-        await refreshIdeaSurface();
-        await noticeAction({ title: 'Draft preparation failed', message: `Could not prepare ${name} draft: ${err.message}` });
-    }
-}
-
-async function setPlatformPublish(idea, platform, input, targeted) {
-    const drafts = Array.isArray(idea.contents) ? idea.contents : [];
-    const draft = drafts.find((item) => item.platform === platform);
-    if (!targeted || !draft) {
-        await preparePlatformDraft(idea, platform, input, targeted);
-        return;
-    }
-    const enabled = input.checked;
-    input.disabled = true;
-    try {
-        const response = await fetch(
-            `/api/ideas/${encodeURIComponent(idea.id)}/platforms/${encodeURIComponent(platform)}/publish`,
+            `/api/ideas/${encodeURIComponent(idea.id)}/preview`,
             {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ enabled }),
+                body: JSON.stringify({}),
             },
         );
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
-        const name = PLATFORM_LABELS[platform] || platform;
-        approvalNotes.set(idea.id, `${name} publishing ${enabled ? 'enabled' : 'disabled'}.`);
+        const results = result.results && typeof result.results === 'object' ? result.results : {};
+        const failed = Object.values(results).filter((entry) => entry.status === 'failed').length;
+        approvalNotes.set(
+            idea.id,
+            `${Object.keys(results).length - failed} draft(s) ready, ${failed} failed. Nothing posted.`,
+        );
+        expandedIdeas.add(idea.id);
         await refreshIdeaSurface();
     } catch (err) {
-        input.checked = !enabled;
-        input.disabled = false;
-        await noticeAction({ title: 'Publishing change failed', message: `Could not change ${platform} publishing: ${err.message}` });
+        button.disabled = false;
+        await noticeAction({ title: 'Draft generation failed', message: err.message });
+    }
+}
+
+async function deleteIdea(idea, button) {
+    const drafts = Array.isArray(idea.contents) ? idea.contents : [];
+    const confirmed = await confirmAction({
+        title: 'Delete idea',
+        message: `Delete ${idea.topic || idea.id} with ${drafts.length} stored draft(s) and its posting history? This cannot be undone.`,
+        confirmLabel: 'Delete idea',
+        danger: true,
+    });
+    if (!confirmed) return;
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/ideas/${encodeURIComponent(idea.id)}`, { method: 'DELETE' });
+        if (response.ok) {
+            expandedIdeas.delete(idea.id);
+            approvalNotes.delete(idea.id);
+            await refreshIdeaSurface();
+            return;
+        }
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.detail || `HTTP ${response.status}`);
+    } catch (err) {
+        button.disabled = false;
+        await noticeAction({ title: 'Delete failed', message: err.message });
     }
 }
 
@@ -967,7 +1066,9 @@ function ideaQuery() {
 }
 
 const expandedIdeas = new Set();
+let createdIdeaToReveal = null;
 let schedulerRows = [];
+let schedulerShowPaused = false;
 
 let ideasPoll = null;
 
@@ -979,9 +1080,121 @@ function scheduleIdeasPoll(ideas) {
     }
 }
 
+async function updateIdeasSummary() {
+    const targets = [
+        document.getElementById('ideas-summary'),
+        document.getElementById('contents-summary'),
+    ].filter(Boolean);
+    if (!targets.length) return;
+    try {
+        const response = await fetch('/api/ideas/summary');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const counts = await response.json();
+        const text = `${counts.needs_review} need review · ${counts.drafts} drafts · ${counts.approved} approved`;
+        for (const target of targets) target.textContent = text;
+    } catch (err) {
+        for (const target of targets) target.textContent = 'Counts unavailable';
+    }
+}
+
+function closeIdeaDetails() {
+    expandedIdeas.clear();
+    for (const detail of document.querySelectorAll('.detail-row')) detail.hidden = true;
+    for (const button of document.querySelectorAll('[data-idea-toggle]')) {
+        button.setAttribute('aria-expanded', 'false');
+        if (button.dataset.ideaRole === 'disclosure') button.textContent = '▸';
+    }
+}
+
+function toggleIdeaDetail(idea, button) {
+    const detail = document.getElementById(`idea-detail-${idea.id}`);
+    if (!detail) return;
+    const open = detail.hidden;
+    closeIdeaDetails();
+    if (!open) return;
+    expandedIdeas.add(idea.id);
+    detail.hidden = false;
+    for (const control of document.querySelectorAll(`[data-idea-toggle="${idea.id}"]`)) {
+        control.setAttribute('aria-expanded', 'true');
+        if (control.dataset.ideaRole === 'disclosure') control.textContent = '▾';
+    }
+    button.focus();
+}
+
+function resetIdeaFilters() {
+    document.getElementById('ideas-search').value = '';
+    document.getElementById('ideas-status').value = '';
+    document.getElementById('ideas-platform').value = '';
+    document.getElementById('ideas-batch').value = '';
+    loadIdeas();
+}
+
+function ideaDisclosureCell(idea) {
+    const cell = document.createElement('td');
+    cell.className = 'disclosure-cell';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'disclosure-button';
+    button.dataset.ideaToggle = idea.id;
+    button.dataset.ideaRole = 'disclosure';
+    button.setAttribute('aria-expanded', String(expandedIdeas.has(idea.id)));
+    button.setAttribute('aria-controls', `idea-detail-${idea.id}`);
+    button.setAttribute('aria-label', `Toggle details for ${idea.topic || idea.id}`);
+    button.textContent = expandedIdeas.has(idea.id) ? '▾' : '▸';
+    button.addEventListener('click', () => toggleIdeaDetail(idea, button));
+    cell.appendChild(button);
+    return cell;
+}
+
+function ideaCoverageCell(idea) {
+    const cell = document.createElement('td');
+    cell.className = 'coverage-cell';
+    cell.appendChild(platformPills(idea));
+    return cell;
+}
+
+function ideaActionsCell(idea) {
+    const cell = document.createElement('td');
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+    const targeted = Array.isArray(idea.platforms) ? idea.platforms : [];
+    const drafts = Array.isArray(idea.contents) ? idea.contents : [];
+    const topic = idea.topic || idea.id;
+
+    const generate = document.createElement('button');
+    generate.type = 'button';
+    generate.dataset.ideaToggle = idea.id;
+    generate.dataset.ideaRole = 'generate';
+    generate.textContent = 'Generate drafts';
+    generate.disabled = Boolean(idea.publishing) || !targeted.length;
+    generate.setAttribute('aria-label', `Generate drafts for idea ${topic}`);
+    generate.addEventListener('click', () => generateDrafts(idea, generate));
+
+    const approve = document.createElement('button');
+    approve.type = 'button';
+    approve.dataset.ideaToggle = idea.id;
+    approve.dataset.ideaRole = 'approve-drafts';
+    approve.textContent = 'Approve latest drafts';
+    approve.disabled = Boolean(idea.publishing) || !drafts.length;
+    approve.setAttribute('aria-label', `Approve latest drafts for idea ${topic}`);
+    approve.addEventListener('click', () => approveLatestDrafts(idea, approve));
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Delete';
+    remove.className = 'danger';
+    remove.setAttribute('aria-label', `Delete idea ${topic}`);
+    remove.addEventListener('click', () => deleteIdea(idea, remove));
+
+    actions.append(generate, approve, remove);
+    cell.appendChild(actions);
+    return cell;
+}
+
 async function loadIdeas() {
     const tbody = document.getElementById('ideas-tbody');
     const fragment = document.createDocumentFragment();
+    updateIdeasSummary();
     try {
         const params = ideaQuery();
         const suffix = params.toString() ? `?${params}` : '';
@@ -993,15 +1206,25 @@ async function loadIdeas() {
             const cell = document.createElement('td');
             cell.colSpan = 6;
             cell.className = 'empty-state';
-            if (['q', 'status', 'platform', 'batch_id'].some((key) => params.has(key))) {
-                cell.textContent = 'No ideas match these filters.';
+            const filtered = ['q', 'status', 'platform', 'batch_id'].some((key) => params.has(key));
+            if (filtered) {
+                const message = document.createElement('p');
+                message.textContent = params.get('status') === 'needs_review'
+                    ? 'Nothing needs review. The queue is clear.'
+                    : 'No ideas match these filters.';
+                const reset = document.createElement('button');
+                reset.type = 'button';
+                reset.textContent = 'Show all ideas';
+                reset.addEventListener('click', resetIdeaFilters);
+                cell.append(message, reset);
             } else {
-                cell.textContent = 'No ideas yet. ';
+                const message = document.createElement('p');
+                message.textContent = 'No ideas yet.';
                 const add = document.createElement('button');
                 add.type = 'button';
                 add.textContent = 'Add the first idea';
                 add.addEventListener('click', () => openIdeaDialog());
-                cell.appendChild(add);
+                cell.append(message, add);
             }
             row.appendChild(cell);
             fragment.appendChild(row);
@@ -1010,42 +1233,42 @@ async function loadIdeas() {
         }
         for (const idea of ideas) {
             const row = document.createElement('tr');
-            const topicCell = document.createElement('td');
-            const topicButton = document.createElement('button');
-            topicButton.type = 'button';
-            topicButton.className = 'topic-link';
-            topicButton.textContent = idea.topic || '(untitled)';
-            topicButton.setAttribute('aria-expanded', String(expandedIdeas.has(idea.id)));
-            topicButton.setAttribute('aria-controls', `idea-detail-${idea.id}`);
-            topicButton.addEventListener('click', () => {
-                const detail = document.getElementById(`idea-detail-${idea.id}`);
-                if (!detail) return;
-                detail.hidden = !detail.hidden;
-                topicButton.setAttribute('aria-expanded', String(!detail.hidden));
-                if (detail.hidden) expandedIdeas.delete(idea.id);
-                else expandedIdeas.add(idea.id);
-            });
+            const ideaCell = document.createElement('td');
+            const topic = document.createElement('div');
+            topic.textContent = idea.topic || '(untitled)';
             const shortId = document.createElement('span');
             shortId.className = 'muted-id';
             shortId.textContent = idea.id;
             shortId.title = idea.id;
-            topicCell.append(topicButton, shortId);
+            ideaCell.append(topic, shortId);
 
-            const typeCell = document.createElement('td');
-            typeCell.textContent = idea.type || 'idea';
-            const platformsCell = document.createElement('td');
-            platformsCell.appendChild(platformPills(idea));
-            const draftsCell = document.createElement('td');
-            const total = Array.isArray(idea.platforms) ? idea.platforms.length : 0;
-            draftsCell.textContent = `${idea.draft_platforms || 0}/${total}`;
-            draftsCell.title = idea.latest_draft_at
-                ? `latest draft ${formatWhen(idea.latest_draft_at)}`
-                : 'no drafts yet';
             const statusCell = document.createElement('td');
             statusCell.appendChild(statusChip(idea.status));
+
             const updatedCell = document.createElement('td');
-            updatedCell.textContent = formatWhen(idea.latest_draft_at || idea.created_at);
-            row.append(topicCell, typeCell, platformsCell, draftsCell, statusCell, updatedCell);
+            updatedCell.className = 'updated-cell';
+            const updatedValue = idea.latest_draft_at || idea.created_at;
+            const updatedParts = formatWhenParts(updatedValue);
+            if (!updatedParts) {
+                updatedCell.textContent = '—';
+            } else {
+                const dateLine = document.createElement('span');
+                dateLine.className = 'updated-date';
+                dateLine.textContent = updatedParts.date;
+                const timeLine = document.createElement('span');
+                timeLine.className = 'updated-time';
+                timeLine.textContent = updatedParts.time;
+                updatedCell.title = formatWhen(updatedValue);
+                updatedCell.append(dateLine, timeLine);
+            }
+            row.append(
+                ideaDisclosureCell(idea),
+                ideaCell,
+                ideaCoverageCell(idea),
+                statusCell,
+                updatedCell,
+                ideaActionsCell(idea),
+            );
             fragment.appendChild(row);
             fragment.appendChild(buildIdeaDetailRow(idea, expandedIdeas.has(idea.id)));
         }
@@ -1093,9 +1316,169 @@ async function setContentState(contentId, action, button, refresh = loadContents
     }
 }
 
+let openContentId = null;
+
+function resetContentFilters() {
+    document.getElementById('contents-search').value = '';
+    document.getElementById('contents-platform').value = '';
+    document.getElementById('contents-status').value = '';
+    document.getElementById('contents-latest-only').checked = false;
+    loadContents();
+}
+
+function closeContentDetails() {
+    openContentId = null;
+    for (const detail of document.querySelectorAll('.content-detail-row')) detail.hidden = true;
+    for (const button of document.querySelectorAll('[data-content-toggle]')) {
+        button.setAttribute('aria-expanded', 'false');
+    }
+}
+
+function toggleContentDetail(draft, button) {
+    const detail = document.getElementById(`content-detail-${draft.id}`);
+    if (!detail) return;
+    const wasOpen = openContentId === draft.id;
+    closeContentDetails();
+    if (wasOpen) {
+        button.focus();
+        return;
+    }
+    openContentId = draft.id;
+    detail.hidden = false;
+    for (const control of document.querySelectorAll(`[data-content-toggle="${draft.id}"]`)) {
+        control.setAttribute('aria-expanded', 'true');
+    }
+    button.focus();
+}
+
+function contentStateAction(draft) {
+    return draft.draft_status === 'draft'
+        ? 'approve'
+        : draft.draft_status === 'paused'
+            ? 'resume'
+            : 'pause';
+}
+
+function contentActionRow(draft, bodyCell, versionsHost) {
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+    if (!draft.is_latest) {
+        const stale = document.createElement('span');
+        stale.className = 'muted';
+        stale.textContent = 'superseded by a newer spec';
+        actions.appendChild(stale);
+        return actions;
+    }
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.textContent = 'Edit';
+    editBtn.setAttribute('aria-label', `Edit draft for ${draft.idea_id} on ${draft.platform}`);
+    editBtn.addEventListener('click', () => toggleDraftEditor(bodyCell, draft));
+    actions.appendChild(editBtn);
+    const checkBtn = document.createElement('button');
+    checkBtn.type = 'button';
+    checkBtn.textContent = 'Composer check';
+    checkBtn.setAttribute(
+        'aria-label',
+        `Type the ${draft.platform} draft for ${draft.idea_id} into its composer without submitting`,
+    );
+    checkBtn.addEventListener('click', () => runComposerCheck(draft.idea_id, draft.platform, checkBtn));
+    actions.appendChild(checkBtn);
+    const rerenderBtn = document.createElement('button');
+    rerenderBtn.type = 'button';
+    rerenderBtn.textContent = 'Re-render';
+    rerenderBtn.setAttribute(
+        'aria-label',
+        `Re-resolve brand handles and rerender the ${draft.platform} draft for ${draft.idea_id}`,
+    );
+    rerenderBtn.addEventListener('click', () => rerenderDraft(draft, rerenderBtn));
+    actions.appendChild(rerenderBtn);
+    const versionsBtn = document.createElement('button');
+    versionsBtn.type = 'button';
+    versionsBtn.textContent = 'Versions';
+    versionsBtn.setAttribute(
+        'aria-label',
+        `List stored versions for the ${draft.platform} draft of ${draft.idea_id}`,
+    );
+    versionsBtn.addEventListener('click', () => toggleVariants(draft, versionsHost, versionsBtn));
+    actions.appendChild(versionsBtn);
+    const stateAction = contentStateAction(draft);
+    const stateButton = document.createElement('button');
+    stateButton.type = 'button';
+    stateButton.textContent = stateAction === 'approve'
+        ? 'Approve'
+        : stateAction === 'pause'
+            ? 'Pause'
+            : 'Resume';
+    stateButton.setAttribute(
+        'aria-label',
+        `${stateButton.textContent} ${draft.spec_id} for ${draft.idea_id} on ${draft.platform}`,
+    );
+    stateButton.addEventListener('click', () => setContentState(draft.id, stateAction, stateButton));
+    actions.appendChild(stateButton);
+    return actions;
+}
+
+function buildContentDetailRow(draft, open) {
+    const row = document.createElement('tr');
+    row.className = 'detail-row content-detail-row';
+    row.id = `content-detail-${draft.id}`;
+    row.hidden = !open;
+    const cell = document.createElement('td');
+    cell.colSpan = 7;
+    const grid = document.createElement('div');
+    grid.className = 'detail-grid';
+
+    const bodySection = document.createElement('div');
+    bodySection.className = 'content-detail-body';
+    const bodyHeading = document.createElement('h4');
+    bodyHeading.textContent = draft.is_latest ? 'Draft body' : 'Draft body (superseded)';
+    const body = document.createElement('pre');
+    body.className = 'detail-body';
+    body.textContent = draft.body;
+    const limit = draft.limit == null ? 'no limit' : draft.limit;
+    const meta = document.createElement('p');
+    meta.className = 'attempt-note';
+    meta.textContent = `${draft.chars}/${limit} chars · ${draft.provider}/${draft.model}`;
+    bodySection.append(bodyHeading, body, meta);
+    const warnings = Array.isArray(draft.warnings) ? draft.warnings : [];
+    if (warnings.length) {
+        meta.classList.add('failed');
+        const heading = document.createElement('h5');
+        heading.textContent = `${warnings.length} unresolved brand handle${warnings.length === 1 ? '' : 's'}`;
+        const list = document.createElement('ul');
+        list.className = 'warning-list';
+        for (const warning of warnings) {
+            const item = document.createElement('li');
+            const token = warning.key || warning.token || 'brand handle';
+            item.textContent = `${token}: ${warning.reason || 'unresolved brand'}`;
+            list.appendChild(item);
+        }
+        bodySection.append(heading, list);
+    }
+
+    const actionSection = document.createElement('div');
+    const actionHeading = document.createElement('h4');
+    actionHeading.textContent = 'Actions';
+    const actionHost = document.createElement('div');
+    const versionsHost = document.createElement('div');
+    actionHost.appendChild(contentActionRow(draft, bodySection, versionsHost));
+    const note = document.createElement('p');
+    note.className = 'attempt-note';
+    note.textContent = draft.is_latest
+        ? 'Editing stores a new spec; approval applies to one exact draft only.'
+        : 'Old specs stay readable and are never approved for publishing.';
+    actionSection.append(actionHeading, actionHost, note, versionsHost);
+    grid.append(bodySection, actionSection);
+    cell.appendChild(grid);
+    row.appendChild(cell);
+    return row;
+}
+
 async function loadContents() {
     const tbody = document.getElementById('contents-tbody');
     tbody.innerHTML = '';
+    closeContentDetails();
     try {
         const params = contentsQuery();
         const suffix = params.toString() ? `?${params}` : '';
@@ -1105,8 +1488,15 @@ async function loadContents() {
         if (!rows.length) {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
-            cell.colSpan = 6;
-            cell.textContent = 'No drafts match these filters.';
+            cell.colSpan = 7;
+            cell.className = 'empty-state';
+            const message = document.createElement('p');
+            message.textContent = 'No drafts match these filters.';
+            const reset = document.createElement('button');
+            reset.type = 'button';
+            reset.textContent = 'Show all drafts';
+            reset.addEventListener('click', resetContentFilters);
+            cell.append(message, reset);
             row.appendChild(cell);
             tbody.appendChild(row);
             return;
@@ -1114,34 +1504,22 @@ async function loadContents() {
         for (const draft of rows) {
             const row = document.createElement('tr');
             const topicCell = document.createElement('td');
-            const topic = document.createElement('div');
-            topic.textContent = draft.idea_topic || draft.idea_id;
+            const topicButton = document.createElement('button');
+            topicButton.type = 'button';
+            topicButton.className = 'row-toggle';
+            topicButton.dataset.contentToggle = draft.id;
+            topicButton.setAttribute('aria-expanded', 'false');
+            topicButton.setAttribute('aria-controls', `content-detail-${draft.id}`);
+            topicButton.textContent = draft.idea_topic || draft.idea_id;
+            topicButton.addEventListener('click', () => toggleContentDetail(draft, topicButton));
             const ideaId = document.createElement('span');
             ideaId.className = 'muted-id';
             ideaId.textContent = draft.idea_id;
             ideaId.title = draft.idea_id;
-            topicCell.append(topic, ideaId);
+            topicCell.append(topicButton, ideaId);
+
             const platformCell = document.createElement('td');
-            platformCell.textContent = draft.platform;
-            const statusCell = document.createElement('td');
-            statusCell.appendChild(statusChip(draft.draft_status));
-
-            const bodyCell = document.createElement('td');
-            const body = document.createElement('div');
-            body.className = 'draft-body';
-            body.textContent = draft.body;
-            bodyCell.appendChild(body);
-            const badges = document.createElement('div');
-            badges.className = 'attempt-note';
-            const limit = draft.limit == null ? 'no limit' : draft.limit;
-            badges.textContent = `${draft.chars}/${limit} chars`;
-            if (Array.isArray(draft.warnings) && draft.warnings.length) {
-                badges.classList.add('failed');
-                const keys = draft.warnings.map((warning) => warning.key || warning.token).join(', ');
-                badges.textContent += ` · unresolved: ${keys}`;
-            }
-            bodyCell.appendChild(badges);
-
+            platformCell.textContent = PLATFORM_LABELS[draft.platform] || draft.platform;
             const specCell = document.createElement('td');
             const spec = document.createElement('div');
             spec.textContent = draft.spec_id;
@@ -1150,77 +1528,65 @@ async function loadContents() {
             source.textContent = `${draft.provider}/${draft.model}`;
             source.title = source.textContent;
             specCell.append(spec, source);
-
-            const actionsCell = document.createElement('td');
-            const actions = document.createElement('div');
-            actions.className = 'row-actions';
-            if (draft.is_latest) {
-                const editBtn = document.createElement('button');
-                editBtn.type = 'button';
-                editBtn.textContent = 'Edit';
-                editBtn.setAttribute('aria-label', `Edit draft for ${draft.idea_id} on ${draft.platform}`);
-                editBtn.addEventListener('click', () => toggleDraftEditor(bodyCell, draft));
-                actions.appendChild(editBtn);
-                const checkBtn = document.createElement('button');
-                checkBtn.type = 'button';
-                checkBtn.textContent = 'Composer check';
-                checkBtn.setAttribute(
-                    'aria-label',
-                    `Type the ${draft.platform} draft for ${draft.idea_id} into its composer without submitting`,
-                );
-                checkBtn.addEventListener('click', () => runComposerCheck(draft.idea_id, draft.platform, checkBtn));
-                actions.appendChild(checkBtn);
-                const rerenderBtn = document.createElement('button');
-                rerenderBtn.type = 'button';
-                rerenderBtn.textContent = 'Re-render';
-                rerenderBtn.setAttribute(
-                    'aria-label',
-                    `Re-resolve brand handles and rerender the ${draft.platform} draft for ${draft.idea_id}`,
-                );
-                rerenderBtn.addEventListener('click', () => rerenderDraft(draft, rerenderBtn));
-                actions.appendChild(rerenderBtn);
-                const versionsBtn = document.createElement('button');
-                versionsBtn.type = 'button';
-                versionsBtn.textContent = 'Versions';
-                versionsBtn.setAttribute(
-                    'aria-label',
-                    `List stored versions for the ${draft.platform} draft of ${draft.idea_id}`,
-                );
-                versionsBtn.addEventListener('click', () => toggleVariants(draft, bodyCell, versionsBtn));
-                actions.appendChild(versionsBtn);
-            } else {
+            const statusCell = document.createElement('td');
+            statusCell.appendChild(statusChip(draft.draft_status));
+            if (!draft.is_latest) {
                 const stale = document.createElement('span');
-                stale.className = 'muted';
+                stale.className = 'muted-id';
                 stale.textContent = 'superseded';
-                actions.appendChild(stale);
+                statusCell.appendChild(stale);
             }
-            const stateAction = draft.draft_status === 'draft'
-                ? 'approve'
-                : draft.draft_status === 'paused'
-                    ? 'resume'
-                    : 'pause';
-            const stateButton = document.createElement('button');
-            stateButton.type = 'button';
-            stateButton.textContent = stateAction === 'approve'
-                ? 'Approve'
-                : stateAction === 'pause'
-                    ? 'Pause'
-                    : 'Resume';
-            stateButton.setAttribute(
-                'aria-label',
-                `${stateButton.textContent} ${draft.spec_id} for ${draft.idea_id} on ${draft.platform}`,
-            );
-            stateButton.addEventListener('click', () => setContentState(draft.id, stateAction, stateButton));
-            actions.appendChild(stateButton);
-            actionsCell.appendChild(actions);
-
-            row.append(topicCell, platformCell, statusCell, bodyCell, specCell, actionsCell);
+            const charsCell = document.createElement('td');
+            charsCell.className = 'nowrap';
+            const limit = draft.limit == null ? 'no limit' : draft.limit;
+            charsCell.textContent = `${draft.chars}/${limit}`;
+            const warningsCell = document.createElement('td');
+            const warningCount = Array.isArray(draft.warnings) ? draft.warnings.length : 0;
+            if (warningCount) {
+                warningsCell.className = 'warning-cell';
+                const count = document.createElement('span');
+                count.textContent = `${warningCount} warning${warningCount === 1 ? '' : 's'}`;
+                const warningText = draft.warnings
+                    .map((warning) => `${warning.key || warning.token}: ${warning.reason || 'unresolved brand'}`)
+                    .join('\n');
+                const details = document.createElement('span');
+                details.className = 'sr-only';
+                details.textContent = `: ${warningText.replace(/\n/g, '; ')}`;
+                warningsCell.title = warningText;
+                warningsCell.append(count, details);
+            } else {
+                warningsCell.textContent = 'clean';
+                warningsCell.title = 'No missing brand handles';
+            }
+            const updatedCell = document.createElement('td');
+            updatedCell.className = 'updated-cell';
+            const updatedParts = formatWhenParts(draft.created_at);
+            if (!updatedParts) {
+                updatedCell.textContent = '—';
+            } else {
+                const dateLine = document.createElement('span');
+                dateLine.className = 'updated-date';
+                dateLine.textContent = updatedParts.date;
+                const timeLine = document.createElement('span');
+                timeLine.className = 'updated-time';
+                timeLine.textContent = updatedParts.time;
+                updatedCell.title = formatWhen(draft.created_at);
+                updatedCell.append(dateLine, timeLine);
+            }
+            row.className = 'content-row';
+            row.addEventListener('click', (event) => {
+                if (event.target.closest('button, a, input, select, textarea, label, summary')) return;
+                if (String(window.getSelection() || '').trim()) return;
+                toggleContentDetail(draft, topicButton);
+            });
+            row.append(topicCell, platformCell, specCell, statusCell, charsCell, warningsCell, updatedCell);
             tbody.appendChild(row);
+            tbody.appendChild(buildContentDetailRow(draft, false));
         }
     } catch (err) {
         const row = document.createElement('tr');
         const cell = document.createElement('td');
-        cell.colSpan = 6;
+        cell.colSpan = 7;
         cell.textContent = `Error: ${err.message}`;
         row.appendChild(cell);
         tbody.appendChild(row);
@@ -1266,6 +1632,15 @@ function scheduleActionCell(row) {
     const cell = document.createElement('td');
     const actions = document.createElement('div');
     actions.className = 'row-actions';
+    if (row.last_published_url) {
+        const link = document.createElement('a');
+        link.href = row.last_published_url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'Last post';
+        link.className = 'action-link';
+        actions.appendChild(link);
+    }
     if (row.idea_paused) {
         const note = document.createElement('span');
         note.className = 'muted';
@@ -1292,6 +1667,137 @@ function scheduleActionCell(row) {
     return cell;
 }
 
+const SCHEDULER_TIMING_REASONS = [
+    'platform minimum gap',
+    'global minimum gap',
+    'daily cap reached',
+    'repeat not due',
+    'link used within the window',
+];
+
+function schedulerGateState(entry) {
+    if (entry.eligible) return { status: 'eligible', label: 'eligible' };
+    const reasons = schedulerReasons(entry);
+    const timingOnly = reasons.length > 0 && reasons.every((reason) =>
+        SCHEDULER_TIMING_REASONS.some((prefix) => reason.includes(prefix)),
+    );
+    return timingOnly
+        ? { status: 'waiting', label: 'waiting' }
+        : { status: 'blocked', label: 'blocked' };
+}
+
+function schedulerGateCell(entry) {
+    const cell = document.createElement('td');
+    const gate = schedulerGateState(entry);
+    cell.appendChild(statusChip(gate.status, gate.label));
+    if (entry.retired) cell.appendChild(statusChip('retired'));
+    if (entry.content_paused) cell.appendChild(statusChip('paused'));
+    if (entry.idea_paused) cell.appendChild(statusChip('idea_paused', 'idea paused'));
+    if (entry.platform_paused) cell.appendChild(statusChip('platform_paused', 'platform paused'));
+    const reasons = Array.isArray(entry.blocks) && entry.blocks.length
+        ? entry.blocks
+        : entry.blocked_reason
+            ? [entry.blocked_reason]
+            : [];
+    if (reasons.length) {
+        const reason = document.createElement('span');
+        reason.className = 'gate-reason';
+        const extra = reasons.length - 1;
+        reason.textContent = `${reasons[0]}${extra > 0 ? ` +${extra}` : ''}`;
+        if (extra > 0) {
+            const fullReasons = document.createElement('span');
+            fullReasons.className = 'sr-only';
+            fullReasons.textContent = `: ${reasons.join('; ')}`;
+            reason.appendChild(fullReasons);
+        }
+        cell.appendChild(reason);
+    }
+    if (!entry.eligible && entry.next_action) {
+        const next = document.createElement('span');
+        next.className = 'gate-next muted';
+        next.textContent = `Next: ${entry.next_action}`;
+        cell.appendChild(next);
+    }
+    return cell;
+}
+
+function schedulerReasons(entry) {
+    if (Array.isArray(entry.blocks) && entry.blocks.length) return entry.blocks;
+    return entry.blocked_reason ? [entry.blocked_reason] : [];
+}
+
+function closeSchedulerDetails() {
+    for (const detail of document.querySelectorAll('.scheduler-detail-row')) detail.hidden = true;
+    for (const button of document.querySelectorAll('[data-scheduler-toggle]')) {
+        button.setAttribute('aria-expanded', 'false');
+    }
+}
+
+function toggleSchedulerDetail(index, button) {
+    const detail = document.getElementById(`scheduler-detail-${index}`);
+    if (!detail) return;
+    const wasOpen = !detail.hidden;
+    closeSchedulerDetails();
+    if (wasOpen) {
+        button.focus();
+        return;
+    }
+    detail.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    button.focus();
+}
+
+function schedulerDetailRow(entry, index) {
+    const row = document.createElement('tr');
+    row.className = 'detail-row scheduler-detail-row';
+    row.id = `scheduler-detail-${index}`;
+    row.hidden = true;
+    const cell = document.createElement('td');
+    cell.colSpan = 6;
+    const grid = document.createElement('div');
+    grid.className = 'detail-grid';
+
+    const blockers = document.createElement('div');
+    const blockersHeading = document.createElement('h4');
+    blockersHeading.textContent = 'Blockers';
+    blockers.appendChild(blockersHeading);
+    const reasons = schedulerReasons(entry);
+    if (reasons.length) {
+        const list = document.createElement('ul');
+        list.className = 'blocker-list';
+        for (const reason of reasons) {
+            const item = document.createElement('li');
+            item.textContent = reason;
+            list.appendChild(item);
+        }
+        blockers.appendChild(list);
+    } else {
+        const clear = document.createElement('p');
+        clear.className = 'muted';
+        clear.textContent = 'No blockers; eligible now.';
+        blockers.appendChild(clear);
+    }
+
+    const draftSection = document.createElement('div');
+    const draftHeading = document.createElement('h4');
+    draftHeading.textContent = 'Approved draft';
+    const draft = document.createElement('pre');
+    draft.className = 'detail-body';
+    draft.textContent = entry.body || '(empty draft)';
+    draftSection.append(draftHeading, draft);
+
+    grid.append(blockers, draftSection);
+    if (entry.next_action) {
+        const next = document.createElement('p');
+        next.className = 'muted';
+        next.textContent = `Next: ${entry.next_action}`;
+        blockers.appendChild(next);
+    }
+    cell.appendChild(grid);
+    row.appendChild(cell);
+    return row;
+}
+
 async function loadScheduler() {
     const tbody = document.getElementById('sched-tbody');
     try {
@@ -1303,13 +1809,18 @@ async function loadScheduler() {
         renderHalt(data);
         renderSchedulerControls(data);
         document.getElementById('sched-mode').textContent = data.mode || 'off';
-        document.getElementById('sched-queue-count').textContent = String(schedulerRows.length);
-        const eligibleCount = schedulerRows.filter((row) => row.eligible).length;
+        const visibleRows = schedulerShowPaused
+            ? schedulerRows
+            : schedulerRows.filter((row) => !row.paused);
+        const hiddenPaused = schedulerRows.length - visibleRows.length;
+        document.getElementById('sched-queue-count').textContent = String(visibleRows.length);
+        document.getElementById('sched-queue-total').textContent = String(schedulerRows.length);
+        const eligibleCount = visibleRows.filter((row) => row.eligible).length;
         document.getElementById('sched-eligible-count').textContent = String(eligibleCount);
         document.getElementById('sched-blocked-count').textContent =
-            String(schedulerRows.length - eligibleCount);
+            String(visibleRows.length - eligibleCount);
         document.getElementById('sched-halted').textContent = data.halted ? 'yes' : 'no';
-        const eligible = schedulerRows.find((row) => row.eligible);
+        const eligible = visibleRows.find((row) => row.eligible);
         document.getElementById('sched-next').textContent = eligible
             ? `${eligible.idea_topic || eligible.idea_id} on ${eligible.platform} now`
             : 'nothing eligible';
@@ -1320,22 +1831,33 @@ async function loadScheduler() {
                 ? 'Dry mode logs the chosen content every tick and publishes nothing.'
                 : 'Live mode publishes at most one eligible content per tick.';
 
-        if (!schedulerRows.length) {
+        if (!visibleRows.length) {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
-            cell.colSpan = 9;
+            cell.colSpan = 6;
             cell.className = 'muted';
-            cell.textContent = 'No approved drafts. Approve a draft in Ideas or Contents first.';
+            cell.textContent = schedulerRows.length
+                ? `${hiddenPaused} paused content(s) hidden. Tick Show paused to review them.`
+                : 'No approved drafts. Approve a draft in Ideas or Contents first.';
             row.appendChild(cell);
             tbody.replaceChildren(row);
             return;
         }
 
-        tbody.replaceChildren(...schedulerRows.map((entry) => {
+        const fragment = document.createDocumentFragment();
+        visibleRows.forEach((entry, index) => {
             const row = document.createElement('tr');
+            row.className = 'scheduler-row';
             const topicCell = document.createElement('td');
-            const topic = document.createElement('div');
+            const topic = document.createElement('button');
+            topic.type = 'button';
+            topic.className = 'row-toggle scheduler-toggle';
+            topic.dataset.schedulerToggle = String(index);
+            topic.setAttribute('aria-expanded', 'false');
+            topic.setAttribute('aria-controls', `scheduler-detail-${index}`);
+            topic.setAttribute('aria-label', `Show blockers and full draft for ${entry.idea_topic || entry.idea_id} on ${entry.platform}`);
             topic.textContent = entry.idea_topic || entry.idea_id;
+            topic.addEventListener('click', () => toggleSchedulerDetail(index, topic));
             const ideaId = document.createElement('span');
             ideaId.className = 'muted-id';
             ideaId.textContent = entry.idea_id;
@@ -1349,57 +1871,44 @@ async function loadScheduler() {
                 document.createTextNode(PLATFORM_LABELS[entry.platform] || entry.platform),
             );
             platformCell.appendChild(platformWrap);
-            const specCell = document.createElement('td');
-            specCell.textContent = entry.spec_id;
+            const dueCell = document.createElement('td');
+            const dueParts = entry.eligible ? null : formatWhenParts(entry.next_due);
+            if (dueParts) {
+                const dateLine = document.createElement('span');
+                dateLine.className = 'updated-date';
+                dateLine.textContent = dueParts.date;
+                const timeLine = document.createElement('span');
+                timeLine.className = 'updated-time';
+                timeLine.textContent = dueParts.time;
+                dueCell.append(dateLine, timeLine);
+                dueCell.title = formatWhen(entry.next_due);
+            } else {
+                dueCell.textContent = entry.eligible ? 'now' : '—';
+            }
+            if (entry.last_published_at) {
+                dueCell.title = `${dueCell.title ? `${dueCell.title}\n` : ''}last published ${formatWhen(entry.last_published_at)}`;
+            }
             const draftCell = document.createElement('td');
             const draftBody = document.createElement('div');
             draftBody.className = 'draft-body schedule-draft';
             draftBody.textContent = entry.body || '(empty draft)';
+            draftBody.title = entry.body || '(empty draft)';
             draftCell.appendChild(draftBody);
-            const stateCell = document.createElement('td');
-            const state = statusChip(entry.eligible ? 'eligible' : 'blocked');
-            stateCell.appendChild(state);
-            if (entry.retired) stateCell.appendChild(statusChip('retired'));
-            if (entry.content_paused) stateCell.appendChild(statusChip('paused'));
-            if (entry.idea_paused) stateCell.appendChild(statusChip('idea paused'));
-            const dueCell = document.createElement('td');
-            dueCell.textContent = entry.eligible ? 'now' : formatWhen(entry.next_due);
-            const publishedCell = document.createElement('td');
-            if (entry.last_published_at) {
-                publishedCell.append(formatWhen(entry.last_published_at));
-                if (entry.last_published_url) {
-                    const link = document.createElement('a');
-                    link.href = entry.last_published_url;
-                    link.target = '_blank';
-                    link.rel = 'noopener noreferrer';
-                    link.textContent = ' open';
-                    publishedCell.appendChild(link);
-                }
-            } else {
-                publishedCell.textContent = 'never';
-            }
-            const blockedCell = document.createElement('td');
-            blockedCell.textContent = entry.blocked_reason || 'nothing; eligible now';
-            if (Array.isArray(entry.blocks) && entry.blocks.length > 1) {
-                blockedCell.title = entry.blocks.join('\n');
-            }
             row.append(
                 topicCell,
                 platformCell,
-                specCell,
-                draftCell,
-                stateCell,
+                schedulerGateCell(entry),
                 dueCell,
-                publishedCell,
-                blockedCell,
+                draftCell,
                 scheduleActionCell(entry),
             );
-            return row;
-        }));
+            fragment.append(row, schedulerDetailRow(entry, index));
+        });
+        tbody.replaceChildren(fragment);
     } catch (err) {
         const row = document.createElement('tr');
         const cell = document.createElement('td');
-        cell.colSpan = 9;
+        cell.colSpan = 6;
         cell.textContent = `Error: ${err.message}`;
         row.appendChild(cell);
         tbody.replaceChildren(row);
@@ -1601,12 +2110,15 @@ async function saveBrandHandle(key, platform, button) {
     }
     button.disabled = true;
     try {
+        const profileUrl = (button.dataset.profileUrl || '').trim();
+        const payload = { username: trimmed };
+        if (profileUrl) payload.profile_url = profileUrl;
         await brandRequest(
             `/api/brands/${encodeURIComponent(key)}/handles/${encodeURIComponent(platform)}`,
             {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username: trimmed }),
+                body: JSON.stringify(payload),
             },
         );
         setBrandStatus(`Saved ${key} on ${platform}.`);
@@ -1723,10 +2235,10 @@ function buildBrandHead(platforms) {
         { label: 'Actions' },
     ];
     const widths = [
-        '11%',
-        ...platforms.map((platform) => (platform === 'facebook_pages' ? '15%' : '10.2%')),
+        '10%',
+        ...platforms.map((platform) => (platform === 'facebook_pages' ? '13%' : '9.4%')),
         '8%',
-        '15%',
+        '20%',
     ];
     const table = head.closest('table');
     let colgroup = table.querySelector('colgroup');
@@ -1762,11 +2274,17 @@ async function loadBrands() {
             brandRequest('/api/brands/coverage'),
         ]);
         const gaps = coverage.filter((entry) => (entry.missing || []).length);
-        document.getElementById('brand-coverage').textContent = !brands.length
+        const missing = gaps.reduce((total, entry) => total + entry.missing.length, 0);
+        const handles = brands.reduce((total, brand) => total + Object.keys(brand.handles || {}).length, 0);
+        document.getElementById('brand-summary').textContent = `${brands.length} brands · ${handles} handles${missing ? ` · ${missing} missing` : ''}`;
+        const coverageText = !brands.length
             ? 'No active brands yet.'
             : gaps.length
                 ? `Missing handles — ${gaps.map((entry) => `${entry.key}: ${entry.missing.join(', ')}`).join(' · ')}`
                 : 'Every active brand has a handle on every connectable platform.';
+        const coverageLine = document.getElementById('brand-coverage');
+        coverageLine.textContent = coverageText;
+        coverageLine.title = coverageText;
         if (!brands.length) {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
@@ -1810,28 +2328,27 @@ async function loadBrands() {
                 cell.className = 'handle-cell';
                 const text = document.createElement('span');
                 text.className = 'handle-name';
+                const profileUrl = handle ? brandProfileUrl(platform, handle) : null;
                 if (!handle) {
                     text.textContent = '—';
                     text.classList.add('muted');
                 } else {
-                    const profileUrl = brandProfileUrl(platform, handle);
-                    text.title = profileUrl
-                        ? `${handle.username} — ${profileUrl}`
-                        : handle.username;
+                    const label = brandHandleLabel(platform, handle);
+                    text.title = label;
                     if (profileUrl) {
                         const link = document.createElement('a');
                         link.href = profileUrl;
                         link.target = '_blank';
                         link.rel = 'noopener noreferrer';
                         link.className = 'handle-link';
-                        link.textContent = handle.username;
+                        link.textContent = label;
                         link.setAttribute(
                             'aria-label',
-                            `${brand.key} ${platform} profile: ${handle.username}`,
+                            `${brand.key} ${platform} profile: ${label}`,
                         );
                         text.appendChild(link);
                     } else {
-                        text.textContent = handle.username;
+                        text.textContent = label;
                     }
                 }
                 const button = document.createElement('button');
@@ -1839,6 +2356,7 @@ async function loadBrands() {
                 button.className = 'handle-edit';
                 button.textContent = handle ? 'Edit' : 'Set';
                 button.dataset.current = handle ? handle.username : '';
+                button.dataset.profileUrl = profileUrl || '';
                 button.dataset.platform = platform;
                 button.setAttribute(
                     'aria-label',
@@ -1945,6 +2463,16 @@ function closeIdeaDialog() {
 
 document.getElementById('open-idea-dialog')?.addEventListener('click', () => openIdeaDialog());
 document.getElementById('close-idea-dialog')?.addEventListener('click', closeIdeaDialog);
+document.getElementById('idea-dialog')?.addEventListener('close', () => {
+    if (!createdIdeaToReveal) return;
+    const ideaId = createdIdeaToReveal;
+    createdIdeaToReveal = null;
+    const rowButton = [...document.querySelectorAll('[data-idea-role="disclosure"]')]
+        .find((button) => button.dataset.ideaToggle === ideaId);
+    if (!rowButton) return;
+    rowButton.scrollIntoView({ block: 'center' });
+    toggleIdeaDetail({ id: ideaId }, rowButton);
+});
 document.getElementById('refresh-ideas-btn')?.addEventListener('click', loadIdeas);
 document.getElementById('refresh-contents-btn')?.addEventListener('click', loadContents);
 document.getElementById('open-brand-dialog')?.addEventListener('click', openBrandDialog);
@@ -1958,6 +2486,10 @@ document.getElementById('brand-cancel-btn')?.addEventListener('click', () => {
 document.getElementById('brand-refresh-btn')?.addEventListener('click', loadBrands);
 document.getElementById('brand-include-archived')?.addEventListener('change', loadBrands);
 document.getElementById('sched-refresh-btn')?.addEventListener('click', loadScheduler);
+document.getElementById('sched-show-paused')?.addEventListener('change', (event) => {
+    schedulerShowPaused = event.target.checked;
+    loadScheduler();
+});
 document.getElementById('ideas-filter-btn').addEventListener('click', loadIdeas);
 document.getElementById('contents-filter-btn').addEventListener('click', loadContents);
 for (const id of ['ideas-search', 'ideas-batch', 'contents-search']) {

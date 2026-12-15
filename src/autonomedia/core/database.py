@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from autonomedia.browser.session import connection_status
+from autonomedia.core.brand_handles import canonical_handle, split_handle
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORMS, settings
 from autonomedia.core.status import (
     ATTEMPTING,
@@ -37,16 +38,21 @@ __all__ = [
     "approve_idea",
     "approve_latest_contents_for_idea",
     "add_idea_platform",
+    "remove_idea_platform",
+    "delete_idea",
     "async_approve_content",
     "async_approve_idea",
     "async_approve_latest_contents_for_idea",
     "async_add_idea_platform",
+    "async_remove_idea_platform",
+    "async_delete_idea",
     "async_set_idea_policy",
     "async_set_platform_publish_state",
     "async_get_content",
     "async_get_contents",
     "async_get_idea",
     "async_get_ideas_by_status",
+    "async_idea_summary",
     "async_get_post_history",
     "async_get_ready_ideas",
     "async_init_db",
@@ -79,6 +85,7 @@ __all__ = [
     "async_update_idea_status",
     "get_idea",
     "get_ideas_by_status",
+    "idea_summary",
     "pause_content",
     "resume_content",
     "upsert_imported_idea",
@@ -479,12 +486,32 @@ def get_ideas_by_status(
                 WHERE c.idea_id = i.id) AS latest_draft_at
         FROM ideas i
         {where}
-        ORDER BY i.created_at DESC, i.id DESC
+        ORDER BY COALESCE(latest_draft_at, i.created_at) DESC, i.id DESC
         {limit_sql}
     """
     with _db_lock:
         rows = get_pool().execute(sql, params).fetchall()
         return [dict(row) for row in rows]
+
+
+def idea_summary() -> dict[str, int]:
+    """Counts the Ideas and Contents headers show.
+
+    ``needs_review`` is the operator review queue, ``drafts`` every stored
+    spec row, and ``approved`` every draft that carries an approval.
+    """
+    with _db_lock:
+        row = get_pool().execute(
+            """
+            SELECT
+                (SELECT COUNT(*) FROM ideas WHERE status = ?) AS needs_review,
+                (SELECT COUNT(*) FROM contents) AS drafts,
+                (SELECT COUNT(*) FROM contents
+                 WHERE approved_at IS NOT NULL) AS approved
+            """,
+            (NEEDS_REVIEW,),
+        ).fetchone()
+    return dict(row) if row else {"needs_review": 0, "drafts": 0, "approved": 0}
 
 
 def update_idea_status(
@@ -626,6 +653,66 @@ def add_idea_platform(idea_id: str, platform: str) -> dict[str, Any] | None:
         return dict(updated) if updated else None
 
 
+def remove_idea_platform(idea_id: str, platform: str) -> dict[str, Any] | None:
+    """Drop a platform target and revoke its pending publishing permission.
+
+    Idempotent. The draft row stays stored, but its approval and pause are
+    cleared so re-adding the target later cannot resurrect publishing without
+    a fresh operator approval. The idea status is re-derived in the same
+    transaction.
+    """
+    with _db_lock:
+        conn = get_pool()
+        row = conn.execute(
+            "SELECT platforms FROM ideas WHERE id = ?", (idea_id,)
+        ).fetchone()
+        if not row:
+            return None
+
+        targeted = json.loads(row["platforms"] or "[]")
+        if platform in targeted:
+            targeted.remove(platform)
+            conn.execute(
+                "UPDATE ideas SET platforms = ? WHERE id = ?",
+                (json.dumps(targeted), idea_id),
+            )
+            conn.execute(
+                "UPDATE contents SET approved_at = NULL, paused_at = NULL "
+                "WHERE idea_id = ? AND platform = ? AND approved_at IS NOT NULL",
+                (idea_id, platform),
+            )
+            _sync_idea_status(conn, idea_id)
+            conn.commit()
+        updated = conn.execute(
+            f"SELECT {COLUMNS_STR} FROM ideas WHERE id = ?", (idea_id,)
+        ).fetchone()
+        return dict(updated) if updated else None
+
+
+def delete_idea(idea_id: str) -> dict[str, int] | None:
+    """Delete one idea with its drafts and posting history.
+
+    Returns the removed row counts, or ``None`` when the idea is unknown.
+    Connections and browser profiles belong to the platform, not the idea, so
+    they survive.
+    """
+    with _db_lock:
+        conn = get_pool()
+        if conn.execute(
+            "SELECT 1 FROM ideas WHERE id = ?", (idea_id,)
+        ).fetchone() is None:
+            return None
+        posts = conn.execute(
+            "DELETE FROM post_history WHERE idea_id = ?", (idea_id,)
+        ).rowcount
+        drafts = conn.execute(
+            "DELETE FROM contents WHERE idea_id = ?", (idea_id,)
+        ).rowcount
+        conn.execute("DELETE FROM ideas WHERE id = ?", (idea_id,))
+        conn.commit()
+    return {"idea": 1, "contents": drafts, "post_history": posts}
+
+
 def _sync_idea_status(conn: sqlite3.Connection, idea_id: str) -> None:
     """Keep the idea status aligned with its stored drafts and approvals.
 
@@ -636,7 +723,8 @@ def _sync_idea_status(conn: sqlite3.Connection, idea_id: str) -> None:
     keep their own status.
     """
     row = conn.execute(
-        "SELECT status, verification_status FROM ideas WHERE id = ?", (idea_id,)
+        "SELECT status, verification_status, platforms FROM ideas WHERE id = ?",
+        (idea_id,),
     ).fetchone()
     if row is None or row["status"] not in (
         PENDING_REWRITE,
@@ -644,15 +732,17 @@ def _sync_idea_status(conn: sqlite3.Connection, idea_id: str) -> None:
         READY_TO_POST,
     ):
         return
-    has_approved = (
-        conn.execute(
-            "SELECT 1 FROM contents "
-            "WHERE idea_id = ? AND approved_at IS NOT NULL LIMIT 1",
+    targeted = set(json.loads(row["platforms"] or "[]"))
+    approved_platforms = {
+        item[0]
+        for item in conn.execute(
+            "SELECT DISTINCT platform FROM contents "
+            "WHERE idea_id = ? AND approved_at IS NOT NULL",
             (idea_id,),
-        ).fetchone()
-        is not None
-    )
-    has_verified = bool(_verified_platforms(row["verification_status"]))
+        )
+    }
+    has_approved = bool(approved_platforms & targeted)
+    has_verified = bool(_verified_platforms(row["verification_status"]) & targeted)
     has_drafts = (
         conn.execute(
             "SELECT 1 FROM contents WHERE idea_id = ? LIMIT 1", (idea_id,)
@@ -1706,6 +1796,10 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
                     GROUP BY idea_id
                 ) fp ON fp.idea_id = c.idea_id
                 WHERE c.approved_at IS NOT NULL
+                  AND EXISTS (
+                      SELECT 1 FROM json_each(i.platforms) AS t
+                      WHERE t.value = c.platform
+                  )
                 ORDER BY c.platform, c.idea_id, c.spec_id
                 """
             ).fetchall()
@@ -1853,6 +1947,8 @@ def set_brand_handle(
     brand = get_brand(key)
     if brand is None:
         return None
+    normalized, derived_url = split_handle(platform, username)
+    stored_url = (profile_url or "").strip() or derived_url
     with _db_lock:
         conn = get_pool()
         conn.execute(
@@ -1863,7 +1959,7 @@ def set_brand_handle(
                 username = excluded.username,
                 profile_url = COALESCE(excluded.profile_url, brand_handles.profile_url)
             """,
-            (brand["key"], platform, username, profile_url),
+            (brand["key"], platform, normalized, stored_url),
         )
         conn.commit()
     return get_brand(key)
@@ -1879,12 +1975,14 @@ def add_brand_handle(
     brand = get_brand(key)
     if brand is None:
         return False
+    normalized, derived_url = split_handle(platform, username)
+    stored_url = (profile_url or "").strip() or derived_url
     with _db_lock:
         conn = get_pool()
         cursor = conn.execute(
             "INSERT OR IGNORE INTO brand_handles "
             "(brand_key, platform, username, profile_url) VALUES (?, ?, ?, ?)",
-            (brand["key"], platform, username, profile_url),
+            (brand["key"], platform, normalized, stored_url),
         )
         conn.commit()
         return cursor.rowcount > 0
@@ -1945,7 +2043,9 @@ def brand_index() -> dict[str, dict[str, Any]]:
             {"key": row["key"], "handles": {}},
         )
         if row["platform"]:
-            entry["handles"][row["platform"]] = row["username"]
+            entry["handles"][row["platform"]] = canonical_handle(
+                row["platform"], row["username"]
+            )
     return index
 
 
@@ -1999,6 +2099,8 @@ async_set_verification = _to_async(set_verification)
 async_set_idea_policy = _to_async(set_idea_policy)
 async_approve_idea = _to_async(approve_idea)
 async_add_idea_platform = _to_async(add_idea_platform)
+async_remove_idea_platform = _to_async(remove_idea_platform)
+async_delete_idea = _to_async(delete_idea)
 async_set_platform_publish_state = _to_async(set_platform_publish_state)
 async_get_ready_ideas = _to_async(get_ready_ideas)
 async_record_post = _to_async(record_post)
@@ -2019,6 +2121,7 @@ async_set_runtime_flag = _to_async(set_runtime_flag)
 async_finish_publish_attempt = _to_async(finish_publish_attempt)
 async_release_claim = _to_async(release_claim)
 async_get_ideas_by_status = _to_async(get_ideas_by_status)
+async_idea_summary = _to_async(idea_summary)
 async_get_post_history = _to_async(get_post_history)
 async_latest_posts_for_ideas = _to_async(latest_posts_for_ideas)
 async_init_db = _to_async(init_db)
