@@ -1,0 +1,74 @@
+"""Use-case: the left panel shows the runtime's live state from /api/rail.
+
+The E2E server is a plain uvicorn app with no scheduler loop, so the panel
+must say the loop has not started rather than pretend it runs.
+"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from playwright.sync_api import Page, expect
+
+pytestmark = pytest.mark.e2e
+
+PLATFORMS = (
+    "Mastodon",
+    "LinkedIn",
+    "X (Twitter)",
+    "Threads",
+    "Bluesky",
+    "Facebook Pages",
+)
+
+
+def test_live_panel_shows_the_runtime(page: Page, dashboard_base_url: str) -> None:
+    page.goto(f"{dashboard_base_url}/")
+    panel = page.get_by_role("region", name="Live status")
+    expect(panel).to_be_visible()
+
+    expect(panel.get_by_test_id("live-mode")).to_have_text(
+        re.compile(r"(OFF|DRY|LIVE)")
+    )
+    expect(panel.get_by_test_id("live-scheduler")).to_have_text("not started")
+
+    signals = panel.get_by_role("list", name="Platform signals")
+    expect(signals.get_by_role("listitem")).to_have_count(len(PLATFORMS))
+    for label in PLATFORMS:
+        item = signals.get_by_role("listitem").filter(has_text=label)
+        expect(item).to_have_count(1)
+        expect(item).to_have_attribute(
+            "data-signal", re.compile(r"^(green|amber|red|grey)$")
+        )
+        expect(item).to_contain_text(re.compile(r"\d+/\d+|\d+/—"))
+
+    counts = panel.get_by_role("group", name="Counts")
+    expect(counts).to_contain_text(re.compile(r"Approval\s*\d+"))
+    expect(counts).to_contain_text(re.compile(r"Queue\s*\d+"))
+
+    activity = panel.get_by_role("list", name="Last activity")
+    expect(activity.get_by_role("listitem").first).to_be_visible()  # schema migrated
+    expect(panel.get_by_test_id("live-updated")).to_have_text(
+        re.compile(r"^Updated \d{2}:\d{2}")
+    )
+
+
+def test_live_panel_refreshes_after_a_halt(page: Page, dashboard_base_url: str) -> None:
+    page.goto(f"{dashboard_base_url}/")
+    panel = page.get_by_role("region", name="Live status")
+    expect(panel.get_by_test_id("live-scheduler")).to_be_visible()
+
+    page.request.post(
+        f"{dashboard_base_url}/api/schedule/halt", data={"reason": "e2e halt check"}
+    )
+    try:
+        page.evaluate("window.autonomediaRail.refresh()")
+        expect(panel.get_by_test_id("live-halt")).to_have_text(
+            re.compile("e2e halt check")
+        )
+        expect(
+            panel.get_by_role("list", name="Alerts").get_by_role("listitem").first
+        ).to_contain_text(re.compile("halt", re.I))
+    finally:
+        page.request.post(f"{dashboard_base_url}/api/schedule/clear-halt")

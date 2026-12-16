@@ -181,6 +181,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
         "version": __version__,
         "safe_mode": registry.safe_mode(),
         "launched_by": runtime_settings.launched_by,
+        "timezone": runtime_settings.timezone,
         "mode": {
             "value": mode_value,
             "source": "operator" if mode_source == "db" else mode_source,

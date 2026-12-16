@@ -1,0 +1,217 @@
+// frontend/static/rail.js
+//
+// The left panel's live state: one GET /api/rail every 20 s, skipped while the
+// tab is hidden and refreshed the moment it becomes visible again. The server
+// decides every signal; this module only renders what it is given.
+
+const POLL_MS = 20000;
+const SCHEDULER_LABELS = {
+    running: ['running', 'ok'],
+    stale: ['stale', 'error'],
+    stopped: ['stopped', 'warn'],
+    never: ['not started', 'muted'],
+};
+const SIGNAL_WORDS = { green: 'ready', amber: 'check', red: 'blocked', grey: 'off' };
+
+let timezone;
+let timer = null;
+let inFlight = null;
+
+function byId(id) {
+    return document.getElementById(id);
+}
+
+function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+}
+
+function formatter(options) {
+    try {
+        return new Intl.DateTimeFormat('en-GB', { ...options, timeZone: timezone || undefined });
+    } catch {
+        return new Intl.DateTimeFormat('en-GB', options); // unknown zone: browser's own
+    }
+}
+
+function clock(iso) {
+    if (!iso) return '—';
+    return formatter({ hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+}
+
+function when(iso, now) {
+    if (!iso) return '—';
+    const at = new Date(iso);
+    const sameDay = formatter({ dateStyle: 'short' }).format(at)
+        === formatter({ dateStyle: 'short' }).format(now);
+    if (sameDay) return clock(iso);
+    return `${formatter({ day: '2-digit', month: 'short' }).format(at)} ${clock(iso)}`;
+}
+
+function ago(seconds) {
+    if (seconds == null) return '';
+    if (seconds < 90) return `${seconds}s ago`;
+    if (seconds < 5400) return `${Math.round(seconds / 60)}m ago`;
+    return `${Math.round(seconds / 3600)}h ago`;
+}
+
+function renderMode(data) {
+    const node = byId('live-mode');
+    node.replaceChildren();
+    const mode = String(data.mode?.value || 'off').toUpperCase();
+    const tone = mode === 'LIVE' ? 'warn' : mode === 'DRY' ? 'ok' : 'muted';
+    const value = el('span', 'status-value', mode);
+    value.dataset.tone = tone;
+    node.append(value);
+    if (data.safe_mode) {
+        const badge = el('span', 'live-badge', 'SAFE MODE');
+        badge.title = 'AUTONOMEDIA_SAFE_MODE is set: publishing stays off';
+        node.append(' ', badge);
+    }
+    node.title = `mode from ${data.mode?.source || 'default'}; v${data.version}`
+        + (data.launched_by === 'launchd' ? '; started at login' : '; started by hand');
+}
+
+function renderScheduler(data) {
+    const scheduler = data.scheduler || {};
+    const [label, tone] = SCHEDULER_LABELS[scheduler.state] || ['unknown', 'muted'];
+    const node = byId('live-scheduler');
+    node.textContent = label;
+    node.dataset.tone = tone;
+    const detail = [];
+    if (scheduler.loop && scheduler.state !== 'never') detail.push(`loop ${scheduler.loop}`);
+    if (scheduler.age_seconds != null) detail.push(`beat ${ago(scheduler.age_seconds)}`);
+    byId('live-scheduler-detail').textContent = detail.join(' · ');
+
+    const halt = byId('live-halt');
+    halt.hidden = !scheduler.halted;
+    halt.textContent = scheduler.halted ? `Halted: ${scheduler.halted}` : '';
+}
+
+function renderNext(data, now) {
+    const node = byId('live-next');
+    node.replaceChildren();
+    const next = data.next_up;
+    if (!next) {
+        node.textContent = 'nothing approved';
+        return;
+    }
+    node.append(el('span', 'live-strong', `${next.platform} · ${when(next.at, now)}`));
+    const topic = el('span', 'live-topic', next.idea_topic || next.idea_id);
+    topic.title = next.idea_topic || '';
+    node.append(topic);
+    if (!next.eligible && next.blocked_reason) {
+        node.append(el('span', 'live-note', next.blocked_reason));
+    }
+}
+
+function renderPlatforms(data) {
+    const list = byId('live-platforms');
+    list.replaceChildren();
+    for (const item of data.platforms || []) {
+        const row = el('li', 'live-platform');
+        row.dataset.signal = item.signal;
+        row.title = `${item.label}: ${item.reason}`;
+        const dot = el('span', `signal signal--${item.signal}`);
+        dot.setAttribute('aria-hidden', 'true');
+        const name = el('span', 'live-platform-name', item.label);
+        const state = el('span', 'sr-only', ` ${SIGNAL_WORDS[item.signal] || item.signal}, ${item.reason},`);
+        const usage = el('span', 'live-usage', `${item.today}/${item.cap ?? '—'}`);
+        usage.setAttribute('aria-label', `${item.today} of ${item.cap ?? 'no'} posts today`);
+        row.append(dot, name, state, usage);
+        list.append(row);
+    }
+}
+
+function renderCounts(data) {
+    const counts = data.counts || {};
+    const node = byId('live-counts');
+    node.replaceChildren();
+    const cells = [
+        ['Approval', counts.needs_approval, (n) => (n > 0 ? 'warn' : 'ok')],
+        ['Queue', counts.approved_queue, (n) => (n > 0 ? 'neutral' : 'warn')],
+        ['Overdue', counts.recurring_overdue, (n) => (n > 0 ? 'error' : 'ok')],
+        ['Runway', counts.runway_days, (n) => (n < 7 ? 'warn' : 'ok')],
+    ];
+    for (const [label, value, toneOf] of cells) {
+        const cell = el('div', 'live-count');
+        const number = el('span', 'status-value', value == null ? '—' : String(value));
+        number.dataset.tone = value == null ? 'muted' : toneOf(value);
+        cell.append(el('span', 'live-key', label), number);
+        if (value == null) cell.title = 'arrives in a later phase';
+        node.append(cell);
+    }
+}
+
+function eventRow(event, now) {
+    const row = el('li', `live-event live-event--${event.level}`);
+    row.append(el('time', 'live-time', when(event.ts, now)));
+    const text = [event.summary];
+    if (event.platform) text.unshift(event.platform);
+    const reason = event.data?.reason || event.data?.error;
+    if (reason) text.push(`(${reason})`);
+    row.append(el('span', 'live-event-text', text.join(' · ')));
+    row.title = `${event.kind} at ${event.ts}`;
+    return row;
+}
+
+function renderEvents(data, now) {
+    const alerts = data.alerts || [];
+    byId('live-alerts-block').hidden = alerts.length === 0;
+    byId('live-alerts').replaceChildren(...alerts.slice(0, 3).map((e) => eventRow(e, now)));
+    if (alerts.length > 3) {
+        byId('live-alerts').append(el('li', 'live-note', `+${alerts.length - 3} more in 24 h`));
+    }
+    const activity = data.activity || [];
+    byId('live-activity').replaceChildren(
+        ...(activity.length ? activity.map((e) => eventRow(e, now)) : [el('li', 'live-note', 'no events yet')]),
+    );
+}
+
+function render(data) {
+    timezone = data.timezone;
+    const now = new Date(data.now);
+    renderMode(data);
+    renderScheduler(data);
+    renderNext(data, now);
+    renderPlatforms(data);
+    renderCounts(data);
+    renderEvents(data, now);
+    byId('live-updated').textContent = `Updated ${clock(data.now)}`;
+    byId('live-updated').dataset.tone = 'muted';
+}
+
+export async function refreshRail() {
+    if (!byId('rail-live')) return;
+    if (inFlight) return inFlight;
+    inFlight = (async () => {
+        try {
+            const response = await fetch('/api/rail');
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            render(await response.json());
+        } catch (err) {
+            const updated = byId('live-updated');
+            updated.textContent = `Update failed: ${err.message}`;
+            updated.dataset.tone = 'error';
+        } finally {
+            inFlight = null;
+        }
+    })();
+    return inFlight;
+}
+
+export function startRail() {
+    refreshRail();
+    if (timer === null) {
+        timer = setInterval(() => {
+            if (!document.hidden) refreshRail();
+        }, POLL_MS);
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) refreshRail();
+    });
+    // For tests and the console: refresh without waiting for the next poll.
+    window.autonomediaRail = { refresh: refreshRail };
+}

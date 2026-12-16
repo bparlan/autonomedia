@@ -1,5 +1,6 @@
 // frontend/static/app.js
 
+import { refreshRail, startRail } from './rail.js';
 import { loadSettings } from './settings.js';
 import { confirmAction, noticeAction, promptAction } from './ui.js';
 
@@ -2603,6 +2604,7 @@ for (const button of document.querySelectorAll('[data-picker-target]')) {
     });
 }
 updateHealth();
+startRail();
 loadConnections();
 refreshIdeaSurface();
 function refreshHealthSurface() {
@@ -2761,6 +2763,7 @@ async function clearSchedulerHalt(button) {
             throw new Error(detail.detail || `HTTP ${response.status}`);
         }
         await loadScheduler();
+        refreshRail();
     } catch (err) {
         button.disabled = false;
         await noticeAction({ title: 'Clear halt failed', message: err.message });
@@ -2786,6 +2789,7 @@ async function setSchedulerMode(mode, button) {
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
         await loadScheduler();
+        refreshRail();
     } catch (err) {
         await noticeAction({ title: 'Scheduler mode change failed', message: err.message });
     } finally {
@@ -2812,6 +2816,7 @@ async function haltScheduler(button) {
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
         await loadScheduler();
+        refreshRail();
     } catch (err) {
         button.disabled = false;
         await noticeAction({ title: 'Halt failed', message: err.message });

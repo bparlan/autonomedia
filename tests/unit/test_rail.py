@@ -114,6 +114,7 @@ def test_rail_payload_shape():
     assert payload["mode"]["value"] in ("off", "dry", "live")
     assert payload["safe_mode"] is False
     assert payload["launched_by"] == "hand"
+    assert payload["timezone"] == settings.timezone  # the panel shows local times
     assert {item["platform"] for item in payload["platforms"]} == set(
         CONNECTABLE_PLATFORMS
     )

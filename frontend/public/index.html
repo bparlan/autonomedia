@@ -64,6 +64,35 @@
                 </button>
             </nav>
 
+            <section id="rail-live" class="rail-live" aria-label="Live status">
+                <div class="rail-section">Live</div>
+                <div class="live-line">
+                    <span class="live-key">Mode</span>
+                    <span class="live-value" data-testid="live-mode" id="live-mode">—</span>
+                </div>
+                <div class="live-line">
+                    <span class="live-key">Scheduler</span>
+                    <span class="status-value" data-testid="live-scheduler" id="live-scheduler" data-tone="muted">—</span>
+                </div>
+                <p class="live-note" id="live-scheduler-detail"></p>
+                <p class="live-halt" data-testid="live-halt" id="live-halt" hidden></p>
+                <div class="live-block">
+                    <span class="live-key">Next up</span>
+                    <p class="live-next" id="live-next">—</p>
+                </div>
+                <ul class="live-platforms" id="live-platforms" aria-label="Platform signals"></ul>
+                <div class="live-counts" id="live-counts" role="group" aria-label="Counts"></div>
+                <div class="live-block" id="live-alerts-block" hidden>
+                    <span class="live-key">Alerts</span>
+                    <ul class="live-events live-alerts" id="live-alerts" aria-label="Alerts"></ul>
+                </div>
+                <div class="live-block">
+                    <span class="live-key">Last activity</span>
+                    <ol class="live-events" id="live-activity" aria-label="Last activity"></ol>
+                </div>
+                <p class="live-note" data-testid="live-updated" id="live-updated">Loading…</p>
+            </section>
+
             <div class="rail-footer">
                 <p class="rail-credit">developed by <a href="https://www.bparlan.com" target="_blank" rel="noopener noreferrer">@bparlan</a></p>
                 <div class="status-version" role="status" aria-label="Version"><span class="status-key">Version</span> <span class="status-value" id="status-version" data-tone="muted">-</span></div>

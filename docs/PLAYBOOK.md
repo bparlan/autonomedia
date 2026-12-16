@@ -107,6 +107,21 @@ just start   # http://127.0.0.1:8000
 just install-agent   # optional: start at login
 ```
 
+## Reading the left panel
+
+The **Live** block refreshes every 20 s (not while the tab is hidden) from
+`GET /api/rail`, which reads local state only and never opens a browser.
+
+- **Scheduler**: `running`, `stale` (no heartbeat for two ticks plus 3 min: the
+  loop is stuck or the process died), `stopped`, or `not started`.
+- **Platforms**, first rule wins: grey = publishing disabled, compose-only or
+  paused; red = halted, the last probe refused the session, or not connected;
+  green = the last probe found it live; amber = not probed yet or the session is
+  over 24 h old. `n/cap` is posts in the rolling 24 h the daily cap counts.
+- **Alerts**: warning and error events from the last 24 h. **Last activity**: the
+  newest five events. Hover any line for its kind and exact time.
+- Times are shown in the timezone from Settings.
+
 ## Where the logs are
 
 - `storage/logs/autonomedia.jsonl`: one JSON object per line from the running

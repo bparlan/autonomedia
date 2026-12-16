@@ -140,6 +140,123 @@
             color: var(--fg);
             font-weight: 700;
         }
+        /* Live panel (P1.4): rendered from GET /api/rail by rail.js. */
+        .rail-live {
+            margin-top: 0.5rem;
+            font-size: 0.72rem;
+            color: var(--muted);
+        }
+        .rail-live .rail-section { margin-top: 0.75rem; }
+        .live-line {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 0.5rem;
+            padding: 0.1rem 0;
+        }
+        .live-key {
+            color: var(--faint);
+            font-size: 0.64rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+        .live-value { white-space: nowrap; }
+        .live-badge {
+            padding: 0 0.3rem;
+            border: 1px solid var(--warning);
+            color: var(--warning);
+            font-size: 0.6rem;
+            letter-spacing: 0.06em;
+        }
+        .live-note {
+            margin: 0.1rem 0 0;
+            color: var(--faint);
+            font-size: 0.66rem;
+            overflow-wrap: anywhere;
+        }
+        .live-note[data-tone="error"] { color: var(--error-text); }
+        .live-halt {
+            margin: 0.35rem 0 0;
+            font-size: 0.72rem;
+            padding: 0.3rem 0.4rem;
+            border-left: 2px solid var(--error);
+            color: var(--error-text);
+            overflow-wrap: anywhere;
+        }
+        .live-block { margin-top: 0.6rem; }
+        .live-next { margin: 0.15rem 0 0; display: grid; gap: 0.1rem; font-size: 0.72rem; }
+        /* webtui sizes every li and p at the body size; the panel is denser. */
+        .rail-live ul, .rail-live ol { font-size: 0.72rem; line-height: 1.45; }
+        .rail-live li { font-size: inherit; }
+        .live-strong { color: var(--fg); }
+        .live-topic {
+            color: var(--muted);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .live-platforms {
+            list-style: none;
+            margin: 0.6rem 0 0;
+            padding: 0;
+            display: grid;
+            gap: 0.15rem;
+        }
+        /* webtui prefixes list items with a "- " ::before; in a grid it would
+           take the first cell and shift every column. */
+        .rail-live li::before { content: none; display: none; }
+        .live-platform {
+            display: grid;
+            grid-template-columns: 8px minmax(0, 1fr) auto;
+            align-items: center;
+            gap: 0.45rem;
+        }
+        .live-platform-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: var(--fg);
+        }
+        .live-platform[data-signal="grey"] .live-platform-name { color: var(--faint); }
+        .live-usage { color: var(--muted); font-variant-numeric: tabular-nums; }
+        .signal { width: 8px; height: 8px; background-color: var(--faint); }
+        .signal--green { background-color: var(--success); }
+        .signal--amber { background-color: var(--warning); }
+        .signal--red { background-color: var(--error); }
+        .signal--grey { background-color: var(--border); }
+        .live-counts {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.2rem 0.6rem;
+            margin-top: 0.6rem;
+        }
+        .live-count {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 0.3rem;
+        }
+        .live-events {
+            list-style: none;
+            margin: 0.15rem 0 0;
+            padding: 0;
+            display: grid;
+            gap: 0.15rem;
+        }
+        .live-event {
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr);
+            gap: 0.4rem;
+        }
+        .live-time { color: var(--faint); font-variant-numeric: tabular-nums; }
+        .live-event-text {
+            color: var(--muted);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .live-event--warning .live-event-text { color: var(--warning); }
+        .live-event--error .live-event-text { color: var(--error-text); }
         .rail-footer {
             margin-top: auto;
             padding-top: 1rem;
@@ -808,6 +925,7 @@
         .status-value[data-tone="warn"] { color: var(--warning); }
         .status-value[data-tone="error"] { color: var(--error-text); }
         .status-value[data-tone="muted"] { color: var(--muted); }
+        .status-value[data-tone="neutral"] { color: var(--fg); }
         .table-wrap { max-height: none; }
         th {
             position: sticky;
