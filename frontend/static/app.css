@@ -1,33 +1,33 @@
 @layer app {
         :root {
-            /* Gruvbox dark medium */
-            --bg: #282828;
-            --surface: #3c3836;
-            --surface-2: #504945;
-            --border: #665c54;
-            --fg: #ebdbb2;
-            --muted: #bdae93;
-            --faint: #928374;
-            --accent: #fe8019;
-            --accent-2: #83a598;
-            --accent-strong: #d65d0e;
-            --success: #b8bb26;
-            --warning: #fabd2f;
-            --error: #fb4934;
-            --error-text: #ffb3a7;
+            /* Neon dark medium — desaturated toward black/dark gray */
+            --bg: #0a0a0a;
+            --surface: #1a1a1a;
+            --surface-2: #2a2a2a;
+            --border: #3a3a3a;
+            --fg: #00ff00;
+            --muted: #ccccff;
+            --faint: #aaaaaa;
+            --accent: #ff6600;
+            --accent-2: #3366ff;
+            --accent-strong: #cc3300;
+            --success: #00ff00;
+            --warning: #ffff00;
+            --error: #ff3333;
+            --error-text: #ffcccc;
             --radius: 0;
             --rail: 224px;
             --mono: "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 
             /* WebTUI tokens, mapped onto the same palette */
-            --background0: #282828;
-            --background1: #3c3836;
-            --background2: #504945;
-            --background3: #665c54;
-            --foreground0: #ebdbb2;
-            --foreground1: #d5c4a1;
-            --foreground2: #bdae93;
-            --box-border-color: #665c54;
+            --background0: #0a0a0a;
+            --background1: #1a1a1a;
+            --background2: #2a2a2a;
+            --background3: #3a3a3a;
+            --foreground0: #00ff00;
+            --foreground1: #ff00ff;
+            --foreground2: #ffff00;
+            --box-border-color: #3a3a3a;
             --font-family: var(--mono);
             --font-size: 14px;
             --line-height: 1.45;
@@ -302,12 +302,20 @@
         }
         .platform-card {
             background-color: var(--bg);
-            border: 1px solid var(--border);
+            border: 3px solid var(--border);
             border-radius: var(--radius);
             padding: 1rem;
         }
         .platform-card h3 { margin-top: 0; font-size: 1rem; }
         .platform-card.planned { border-style: dashed; }
+        .platform-card--connected { border-color: var(--success); }
+        .platform-card--error { border-color: var(--error); }
+        .platform-card--expired { border-color: var(--warning); }
+        .platform-card--revoked { border-color: var(--error); }
+        .platform-card--needs_review { border-color: var(--warning); }
+        .platform-card--paused { border-color: var(--muted); }
+        .platform-card--blocked { border-color: var(--muted); }
+        .platform-card--retired { border-color: var(--muted); }
         .muted { color: var(--muted); }
         .facts {
             display: grid;
@@ -336,7 +344,7 @@
         .brand-table .handle-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
         .brand-table .handle-link:hover, .brand-table .handle-link:focus-visible { text-decoration-thickness: 2px; }
         .brand-table .handle-edit, .brand-table .hashtag-edit { min-height: 0; padding: 0.1rem 0.2rem; font-size: 0.68rem; margin: 0.15rem 0 0; vertical-align: middle; }
-        .brand-table .brand-actions { flex-wrap: nowrap; gap: 0.25rem; margin-top: 0; }
+        .brand-table .brand-actions { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0; width: fit-content; }
         .brand-table td:last-child { white-space: nowrap; }
         .brand-table .brand-actions button { width: auto; min-height: 0; padding: 0.2rem 0.35rem; font-size: 0.72rem; }
         .brand-table .chip { white-space: nowrap; }
@@ -367,6 +375,11 @@
         .ideas-table th, .ideas-table td,
         .contents-table th, .contents-table td { padding: 0.3rem 0.55rem; vertical-align: middle; }
         .ideas-table .topic-link { line-height: 1.2; }
+        .ideas-table .idea-topic {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
         .ideas-table .muted-id { font-size: 0.7rem; line-height: 1.15; }
         .ideas-table td button { min-height: 0; padding: 0.3rem 0.55rem; font-size: 0.78rem; }
         .ideas-table th:nth-child(1) { width: 2rem; }
@@ -440,7 +453,7 @@
             font: inherit;
             text-align: left;
         }
-        .disclosure-button { color: var(--muted); }
+        .disclosure-button { color: var(--muted); background: var(--accent-2); }
         .disclosure-button:hover, .disclosure-button:focus-visible,
         .row-toggle:hover:not(:disabled), .row-toggle:focus-visible {
             background: none;
@@ -638,14 +651,6 @@
         .attempt-note { font-size: 0.75rem; color: var(--muted); margin-top: 0.3rem; }
         .attempt-note.failed { color: var(--error); }
         .attempt-note.published { color: var(--success); }
-        .draft-editor-wrap {
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-            gap: 0.4rem;
-            margin-top: 0.5rem;
-        }
-        .draft-editor { min-height: 6rem; width: 100%; margin: 0; }
         .composer-check {
             margin-top: 1.5rem;
             padding-top: 1rem;
@@ -855,17 +860,6 @@
         .view-head h2 { margin: 0; padding: 0; border: 0; }
         .empty-state { padding: 1.2rem 0.5rem; color: var(--muted); }
         .empty-state button { margin-left: 0.5rem; }
-        .dialog-details {
-            margin-top: 1.1rem;
-            padding-top: 0.55rem;
-            border-top: 1px solid var(--border);
-        }
-        .dialog-details summary {
-            cursor: pointer;
-            color: var(--muted);
-            font-size: 0.8rem;
-        }
-        .dialog-details[open] summary { margin-bottom: 0.55rem; }
         .dialog-form { padding: 1.15rem; }
         .dialog-form h2 {
             margin: 0 0 0.6rem;
