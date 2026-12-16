@@ -249,6 +249,32 @@ REGISTRY: tuple[SettingSpec, ...] = (
         unit="backups",
     ),
     SettingSpec(
+        "events_days",
+        "Maintenance",
+        "Keep events for",
+        "Older events are written to storage/archive/events (gzip JSON lines, one "
+        "file per month) and then removed from the database.",
+        "int",
+        365,
+        env="AUTONOMEDIA_EVENTS_DAYS",
+        minimum=30,
+        maximum=3650,
+        unit="days",
+    ),
+    SettingSpec(
+        "screenshots_days",
+        "Maintenance",
+        "Keep screenshots for",
+        "Older screenshots are deleted, except the evidence of a published post, "
+        "which is kept as its proof.",
+        "int",
+        90,
+        env="AUTONOMEDIA_SCREENSHOTS_DAYS",
+        minimum=7,
+        maximum=3650,
+        unit="days",
+    ),
+    SettingSpec(
         "sched_tick_seconds",
         "Advanced",
         "Scheduler tick",

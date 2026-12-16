@@ -137,6 +137,20 @@ answers "how is posting going":
   a platform it targets in 30 days. The rail's *Overdue* and *Runway* counts are
   the same numbers, limited to publishing platforms.
 
+## Retention
+
+Once a day the running app archives events older than **Keep events for**
+(365 days) to `storage/archive/events/` and deletes screenshots older than
+**Keep screenshots for** (90 days), keeping every screenshot that proves a
+published post. Both are on the Settings page under Maintenance. To see what
+would go, or to run it now:
+
+```bash
+uv run autonomedia-ideas retention --dry-run
+uv run autonomedia-ideas retention
+gzip -dc storage/archive/events/events-2026-01.jsonl.gz | jq -c '{ts, kind, platform}'
+```
+
 ## Where the logs are
 
 - `storage/logs/autonomedia.jsonl`: one JSON object per line from the running

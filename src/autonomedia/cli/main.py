@@ -17,7 +17,7 @@ from pathlib import Path
 
 from autonomedia.browser.connect import connect, revoke
 from autonomedia.browser.health import check_all
-from autonomedia.core import backup, events
+from autonomedia.core import backup, events, retention
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, load_settings, registry
 from autonomedia.core.database import (
     init_db,
@@ -167,6 +167,24 @@ def cmd_schedule(args: argparse.Namespace) -> None:
             f"{row['platform']:<14} {row['content_id'][:12]:<12} "
             f"due {row['next_due']}  {state}"
         )
+
+
+def cmd_retention(args: argparse.Namespace) -> None:
+    """Archive old events and delete old screenshots now (or only count)."""
+    result = retention.run(dry_run=args.dry_run)
+    prefix = "dry run: would archive" if args.dry_run else "archived"
+    shots = result["screenshots_deleted"]
+    print(
+        f"{prefix} {result['events_archived']} events older than "
+        f"{result['events_days']} days; "
+        f"{'would delete' if args.dry_run else 'deleted'} {shots} "
+        f"screenshot{'s' if shots != 1 else ''} older than "
+        f"{result['screenshots_days']} days "
+        f"({result['bytes_freed'] // 1024} KiB); "
+        f"kept {result['screenshots_kept_as_proof']} as proof of a published post"
+    )
+    for path in result["archive_files"]:
+        print(f"  archive: {path}")
 
 
 OVERDUE_LINES = 20
@@ -326,6 +344,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     clear_parser = subparsers.add_parser("clear-halt", help="Clear the halt flag")
     clear_parser.set_defaults(func=cmd_clear_halt)
+
+    retention_parser = subparsers.add_parser(
+        "retention", help="Archive old events, delete old screenshots"
+    )
+    retention_parser.add_argument(
+        "--dry-run", action="store_true", help="Only count what would go"
+    )
+    retention_parser.set_defaults(func=cmd_retention)
 
     stats_parser = subparsers.add_parser(
         "stats", help="Posts per day, outcomes, queue, runway, recurring"

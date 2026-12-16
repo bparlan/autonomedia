@@ -18,6 +18,7 @@ runtime/
 artifacts/
 storage/screenshots/
 storage/logs/
+storage/archive/
 
 # Browser automation
 playwright/.auth/

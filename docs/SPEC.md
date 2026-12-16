@@ -133,6 +133,11 @@ These are requirements, not descriptions; each has a test in
   included, overwrites one heartbeat (time, loop state, mode, pid); a clean stop writes
   `stopped`. The rail calls it `stale` once the beat is older than two ticks plus a publish
   grace (`tests/unit/test_rail.py`).
+- **INV-18 — Retention archives, it never silently loses history.** Once a day the
+  maintenance loop moves events older than `events_days` to
+  `storage/archive/events/events-YYYY-MM.jsonl.gz` and deletes them only after the archive is
+  written; it deletes screenshots older than `screenshots_days` except the evidence of a
+  published post. `post_history` is never pruned (`tests/unit/test_retention.py`).
 
 ## Runtime planes
 

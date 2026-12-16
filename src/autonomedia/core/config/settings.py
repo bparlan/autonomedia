@@ -188,6 +188,14 @@ class Settings:
         return int(registry.get("backups_keep"))
 
     @property
+    def events_days(self) -> int:
+        return int(registry.get("events_days"))
+
+    @property
+    def screenshots_days(self) -> int:
+        return int(registry.get("screenshots_days"))
+
+    @property
     def compose_hold_seconds(self) -> float:
         return float(registry.get("compose_hold_seconds"))
 

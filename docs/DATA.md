@@ -246,6 +246,9 @@ alerts and stats read it. Owned by `core/events.py`.
   as the `post_history` or `runtime_flags` change they describe.
 - `scheduler.decision` and `probe.changed` are written only when they differ from
   the previous one, so a dry or blocked loop does not add a row every tick.
+- Retention (daily, `core/retention.py`): rows older than `events_days` (365) are
+  appended to `storage/archive/events/events-YYYY-MM.jsonl.gz`, then deleted. Read
+  an archive with `gzip -dc <file> | jq`.
 
 ```sql
 CREATE TABLE IF NOT EXISTS events (

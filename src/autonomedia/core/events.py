@@ -73,6 +73,10 @@ _KINDS: tuple[EventKind, ...] = (
     EventKind("backup.failed", ERROR, "a scheduled backup could not be written"),
     EventKind("backup.restored", WARNING, "the database was replaced from a backup"),
     EventKind("schema.migrated", INFO, "the database schema moved to a new version"),
+    EventKind(
+        "retention.pruned", INFO, "old events were archived or screenshots removed"
+    ),
+    EventKind("retention.failed", ERROR, "the daily retention run failed"),
 )
 KINDS: dict[str, EventKind] = {kind.name: kind for kind in _KINDS}
 

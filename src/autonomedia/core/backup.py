@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import sqlite3
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -164,7 +165,9 @@ def backup_due(last: datetime | None, now: datetime) -> bool:
 
 
 async def run_maintenance(stop: asyncio.Event, *, interval: float = 3600) -> None:
-    """Take the daily backup when due; check again every ``interval`` seconds."""
+    """Daily backup, then daily retention; check again every ``interval`` s."""
+    from autonomedia.core import retention  # local: retention is optional here
+
     while not stop.is_set():
         if backup_due(latest_backup_at(), datetime.now(UTC)):
             try:
@@ -172,6 +175,17 @@ async def run_maintenance(stop: asyncio.Event, *, interval: float = 3600) -> Non
             except (BackupError, OSError) as exc:
                 logger.error("daily backup failed", extra={"error": str(exc)})
                 await asyncio.to_thread(events.record, "backup.failed", error=str(exc))
+        if retention.due(
+            await asyncio.to_thread(retention.last_run), datetime.now(UTC)
+        ):
+            try:
+                await asyncio.to_thread(retention.run)
+            except Exception as exc:  # noqa: BLE001 - never end the maintenance loop
+                logger.exception("retention run failed")
+                with suppress(Exception):
+                    await asyncio.to_thread(
+                        events.record, "retention.failed", error=str(exc)
+                    )
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:
