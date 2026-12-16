@@ -22,10 +22,12 @@ router = APIRouter(prefix="/brands", tags=["brands"])
 class BrandCreate(BaseModel):
     key: str = Field(min_length=1)
     display_name: str | None = None
+    hashtag: str | None = None
 
 
-class BrandRename(BaseModel):
-    display_name: str = Field(min_length=1)
+class BrandUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1)
+    hashtag: str | None = None
 
 
 class HandleWrite(BaseModel):
@@ -56,15 +58,19 @@ async def create_brand(payload: BrandCreate) -> dict[str, Any]:
     key = payload.key.strip()
     if not key:
         raise HTTPException(status_code=422, detail="key must not be empty")
-    row = await async_create_brand(key, payload.display_name)
+    row = await async_create_brand(key, payload.display_name, payload.hashtag)
     if row is None:
         raise HTTPException(status_code=409, detail=f"brand already exists: {key}")
     return row
 
 
 @router.patch("/{key}")
-async def rename_brand(key: str, payload: BrandRename) -> dict[str, Any]:
-    row = await async_update_brand(key, payload.display_name)
+async def update_brand(key: str, payload: BrandUpdate) -> dict[str, Any]:
+    if payload.display_name is None and payload.hashtag is None:
+        raise HTTPException(
+            status_code=422, detail="display_name or hashtag is required"
+        )
+    row = await async_update_brand(key, payload.display_name, payload.hashtag)
     if row is None:
         raise HTTPException(status_code=404, detail=f"unknown brand: {key}")
     return row

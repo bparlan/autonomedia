@@ -122,6 +122,12 @@ class Settings:
         return float(os.getenv("SCHED_LINK_WINDOW_HOURS", "72"))
 
     @property
+    def sched_link_window_scope(self) -> str:
+        """Which publishes claim a link: global (default), idea, or platform."""
+        raw = os.getenv("SCHED_LINK_WINDOW_SCOPE", "global").strip().lower()
+        return raw if raw in {"global", "idea", "platform"} else "global"
+
+    @property
     def sched_soft_pool(self) -> int:
         return max(1, int(os.getenv("SCHED_SOFT_POOL", "10")))
 

@@ -1,10 +1,11 @@
 """Contract tests for brand tokens resolved into stored drafts.
 
 The stored body is what gets typed into the composer, so a token must become
-that platform's username before storage; a brand with no handle on this
-platform (or an unknown key) must survive as a visible marker plus a warning
-instead of shipping the raw token. Re-rendering appends a new spec, and the
-publish preflight refuses any body that still carries a marker.
+that platform's username before storage. A known brand with no handle on the
+platform falls back to its display-name hashtag without a warning; only an
+unknown key survives as a visible marker plus a warning. Re-rendering appends
+a new spec, and the publish preflight refuses any body that still carries a
+marker.
 """
 
 from __future__ import annotations
@@ -12,7 +13,9 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from autonomedia.ai.freellmapi import Rewrite
 from autonomedia.browser.session import write_session
+from autonomedia.content import drafts
 from autonomedia.content.drafts import ensure_draft, rerender_draft
 from autonomedia.core import database
 from autonomedia.core.config import settings
@@ -87,20 +90,82 @@ async def test_supported_token_spellings_resolve_the_same_handle(db, token):
     assert draft["warnings"] == []
 
 
-async def test_missing_platform_handle_marks_the_body_and_warns(db):
-    _brand(handle=None)
-    idea = _idea("Try {{brand:openai}} today")
+async def test_missing_platform_handle_falls_back_to_the_display_name_hashtag(db):
+    database.create_brand("kalshi", "Kalshi")
+    idea = _idea("Try {{brand:kalshi}} today")
 
     draft = await ensure_draft(idea, "mastodon")
 
-    assert f"{MISSING}openai⟩" in draft["body"]
-    assert draft["warnings"] == [
-        {
-            "token": "{{brand:openai}}",
-            "key": "openai",
-            "reason": "no_handle",
-        }
-    ]
+    assert "#Kalshi" in draft["body"]
+    assert "{{brand:kalshi}}" not in draft["body"]
+    assert MISSING not in draft["body"]
+    assert draft["warnings"] == []
+
+
+async def test_stored_baseline_hashtag_wins_over_the_display_name(db):
+    database.create_brand("kalshi", "Kalshi HQ", hashtag="#PredictionMarket")
+    idea = _idea("Try {{brand:kalshi}} today")
+
+    draft = await ensure_draft(idea, "mastodon")
+
+    assert "#PredictionMarket" in draft["body"]
+    assert "#KalshiHQ" not in draft["body"]
+    assert draft["warnings"] == []
+
+
+async def test_fallback_hashtag_survives_a_rewrite_that_drops_it(db, monkeypatch):
+    database.create_brand("kalshi", "Kalshi")
+    idea = _idea("Try {{brand:kalshi}} today")
+
+    async def dropping_rewrite(*args, **kwargs):
+        return Rewrite("Try Kalshi today", "fake-provider", "fake-model")
+
+    monkeypatch.setattr(drafts, "rewrite_for_platform", dropping_rewrite)
+
+    draft = await ensure_draft(idea, "mastodon")
+
+    assert draft["body"].count("#Kalshi") == 1
+    assert "{{brand:" not in draft["body"]
+    assert MISSING not in draft["body"]
+    stored = database.latest_content(idea["id"], "mastodon")
+    assert stored is not None
+    assert stored["body"].count("#Kalshi") == 1
+    assert "{{brand:" not in stored["body"]
+    assert MISSING not in stored["body"]
+
+
+KALSHI_HANDLES = {
+    "linkedin": "kalshi-inc",
+    "x": "@KalshiHQ",
+    "threads": "@kalshi_threads",
+}
+
+
+@pytest.mark.parametrize(
+    ("platform", "expected", "fallback"),
+    [
+        ("linkedin", KALSHI_HANDLES["linkedin"], False),
+        ("x", KALSHI_HANDLES["x"], False),
+        ("threads", KALSHI_HANDLES["threads"], False),
+        ("mastodon", "#Kalshi", True),
+        ("bluesky", "#Kalshi", True),
+        ("facebook_pages", "#Kalshi", True),
+    ],
+)
+async def test_platform_handle_wins_and_absent_handle_falls_back_to_hashtag(
+    db, platform, expected, fallback
+):
+    database.create_brand("kalshi", "Kalshi")
+    for present, handle in KALSHI_HANDLES.items():
+        database.set_brand_handle("kalshi", present, handle)
+    idea = _idea("Try {{brand:kalshi}} today", platform)
+
+    draft = await ensure_draft(idea, platform)
+
+    assert expected in draft["body"]
+    assert ("#Kalshi" in draft["body"]) == fallback
+    assert MISSING not in draft["body"]
+    assert draft["warnings"] == []
 
 
 async def test_unknown_brand_warns_instead_of_crashing(db):
@@ -151,7 +216,7 @@ async def test_rerender_appends_a_spec_from_the_current_handle(db):
 
 
 def test_rerender_endpoint_appends_a_spec_and_uses_the_latest_handle(client):
-    database.create_brand("openai")
+    database.create_brand("openai", "OpenAI")
     idea_id = database.store_idea(
         "Brand topic", "Try {{brand:openai}} today", ["mastodon"]
     )
@@ -162,10 +227,14 @@ def test_rerender_endpoint_appends_a_spec_and_uses_the_latest_handle(client):
 
     assert first.status_code == 201
     assert first.json()["spec_id"] == "v1"
-    assert f"{MISSING}openai⟩" in first.json()["body"]
+    assert "#OpenAI" in first.json()["body"]
+    assert "@OpenAI" not in first.json()["body"]
+    assert MISSING not in first.json()["body"]
+    assert first.json()["warnings"] == []
     assert second.status_code == 201
     assert second.json()["spec_id"] == "v2"
     assert "@OpenAI" in second.json()["body"]
+    assert "#OpenAI" not in second.json()["body"]
     assert [row["spec_id"] for row in database.get_contents(idea_id)] == [
         "v1",
         "v2",

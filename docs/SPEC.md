@@ -22,12 +22,12 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 
 | Capability | Surface |
 |---|---|
-| Capture and list ideas | `POST /api/ideas`, `GET /api/ideas?q=&status=&platform=&batch_id=`, `GET /api/ideas/{id}/posts` |
+| Capture and list ideas | `POST /api/ideas`, `GET /api/ideas?q=&status=&platform=&batch_id=`, `GET /api/ideas/summary` (needs review, drafts, approved), `GET /api/ideas/{id}/posts` |
 | Set an idea's repeat policy | `POST /api/ideas/{id}/policy` accepts `{"cooldown_hours":…, "lifetime_days":…}`; `POST /api/ideas` accepts both fields. Schedule rows carry `cooldown_hours`, `lifetime_days`, `expires_at` and `retired`. |
 | Read and edit the contents matrix | `GET /api/contents?latest_only=&q=&platform=&status=`, `PUT /api/contents/{idea_id}/{platform}` — rows carry character budgets and unresolved-brand warnings |
 | Inspect every stored spec and re-render | `GET /api/contents/{idea_id}/{platform}/variants`, `POST /api/contents/{idea_id}/{platform}/rerender` -> appends a new unapproved spec |
-| Maintain the brand ledger | `GET|POST /api/brands`, `PATCH /api/brands/{key}`, `PUT /api/brands/{key}/handles/{platform}`, `POST /api/brands/{key}/recheck|archive|unarchive`; `GET /api/brands/tokens` and `/coverage` feed the rail |
-| Resolve handles per platform | `{{brand:<key>}}` tokens resolve before rendering, case-insensitively; a missing brand/handle renders `⟨unresolved:<key>⟩`, reports a warning and blocks publish with `409` |
+| Maintain the brand ledger | `GET|POST /api/brands`, `PATCH /api/brands/{key}` (`display_name` and/or `hashtag`), `PUT /api/brands/{key}/handles/{platform}`, `POST /api/brands/{key}/recheck|archive|unarchive`; `GET /api/brands/tokens` and `/coverage` feed the rail |
+| Resolve handles per platform | `{{brand:<key>}}` tokens resolve before rendering, case-insensitively; a known brand uses its platform handle, or its stored baseline hashtag (defaulting from the display name, for example `#Kalshi`) when that platform has no handle; an unknown key renders `⟨unresolved:<key>⟩`, reports a warning and blocks publish with `409` |
 | Approve, pause or resume one stored draft | `POST /api/contents/{content_id}/approve`, `/pause`, `/resume` — rows are approved one at a time; an edit revokes every earlier approval for that idea/platform |
 | Bulk approve an idea's drafts | `POST /api/ideas/{id}/approve-drafts`; pause/resume all via `/api/ideas/{id}/pause` and `/resume` |
 | Enable or disable publishing for one idea/platform | `POST /api/ideas/{id}/platforms/{platform}/publish` with `{"enabled": true|false}` — enabling approves the newest draft of the pair; disabling revokes every approval of the pair |
@@ -50,9 +50,11 @@ Draft text is model-written once per idea/platform: explicit `{{brand:key}}` tok
 resolved to that platform's ledger handle first, `ai/freellmapi` may then rewrite the resolved
 text, and `content/render.py` applies the platform's formatting rules before the result is stored
 in `contents`. Preview, compose and publish then read that stored row, so the reviewed text and
-the typed text are the same bytes. A missing brand or handle stays visible as
-`⟨unresolved:key⟩`; publish refuses it with a `409`. `AUTONOMEDIA_LLM=off` skips the model and
-renders the idea verbatim.
+the typed text are the same bytes. A known brand with no handle for that platform resolves to its
+stored baseline hashtag (defaulting from the display name, for example `#Kalshi`) instead of an
+unofficial account; an unknown brand stays visible as `⟨unresolved:key⟩`, and publish refuses it
+with a `409`.
+`AUTONOMEDIA_LLM=off` skips the model and renders the idea verbatim.
 
 ## Invariants
 
@@ -88,9 +90,10 @@ These are requirements, not descriptions; each has a test in
   from the same snapshot the UI displays.
 - **INV-10 — Brand handles are data, never guesses.** Handles come only from
   `brands`/`brand_handles`. An explicit `{{brand:<key>}}` resolves case-insensitively for the
-  target platform, no code path detects handles from free text, and an unknown key or missing
-  handle is stored as `⟨unresolved:<key>⟩` and rejected by the publish gate. A handle edit never
-  mutates a stored draft; only an explicit re-render appends a new unapproved spec.
+  target platform, no code path detects handles from free text, a known brand without a platform
+  handle resolves to its stored baseline hashtag (derived from the display name when blank), and an
+  unknown key is stored as `⟨unresolved:<key>⟩` and rejected by the publish gate. A handle edit
+  never mutates a stored draft; only an explicit re-render appends a new unapproved spec.
 
 ## Runtime planes
 

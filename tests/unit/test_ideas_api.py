@@ -105,6 +105,47 @@ def test_get_ideas_no_status_returns_all(client: TestClient):
     assert len(data) >= 2
 
 
+def test_list_ideas_reports_targets_and_coverage_separately(client: TestClient):
+    """Coverage counts only targeted platforms, not every platform that exists."""
+    idea_id = client.post(
+        "/api/ideas",
+        json={
+            "topic": "coverage idea",
+            "content": "coverage content",
+            "platforms": ["mastodon", "linkedin"],
+        },
+    ).json()["idea_id"]
+    content = database.save_content(idea_id, "mastodon", "draft body")
+
+    idea = next(
+        row
+        for row in client.get("/api/ideas", params={"q": "coverage idea"}).json()
+        if row["id"] == idea_id
+    )
+    states = {state["platform"]: state for state in idea["platform_states"]}
+
+    assert states["mastodon"]["targeted"] is True
+    assert states["mastodon"]["draft_status"] == "draft"
+    assert states["linkedin"]["targeted"] is True
+    assert states["linkedin"]["draft_status"] is None
+    assert states["x"]["targeted"] is False
+    assert idea["coverage"] == {
+        "targets": 2,
+        "drafted": 1,
+        "approved": 0,
+        "warnings": 0,
+    }
+
+    database.approve_content(content["id"])
+    approved = next(
+        row
+        for row in client.get("/api/ideas", params={"q": "coverage idea"}).json()
+        if row["id"] == idea_id
+    )
+    assert approved["coverage"]["drafted"] == 1
+    assert approved["coverage"]["approved"] == 1
+
+
 def test_latest_posts_keep_the_last_successful_url_after_a_failure(client: TestClient):
     """A newer failed attempt must not erase the link to the last real post."""
     idea_id = client.post(

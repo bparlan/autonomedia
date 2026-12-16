@@ -188,6 +188,43 @@ def _next_action(reasons: list[str]) -> str | None:
     return None
 
 
+_TIMING_REASON_PREFIXES: tuple[str, ...] = (
+    "platform minimum gap",
+    "global minimum gap",
+    "daily cap reached",
+    "repeat not due",
+    "link used within the window",
+)
+
+
+def _gate_state(
+    reasons: list[str],
+    *,
+    paused: bool,
+    mode: str,
+    publish_enabled: bool,
+) -> tuple[str, str | None]:
+    """Classify one row for the UI: ready, waiting, blocked or paused.
+
+    A paused row is never actionable. Timing reasons mean waiting; anything
+    else is blocked. With no blocker, a mode other than live still publishes
+    nothing, so the row is waiting on the scheduler mode.
+    """
+    if paused:
+        return "paused", None
+    if reasons:
+        timing_only = all(
+            any(prefix in reason for prefix in _TIMING_REASON_PREFIXES)
+            for reason in reasons
+        )
+        return ("waiting" if timing_only else "blocked"), None
+    if mode != "live":
+        return "waiting", f"scheduler mode is {mode}"
+    if not publish_enabled:
+        return "waiting", "publishing is disabled (PUBLISH_ENABLED=false)"
+    return "ready", None
+
+
 def schedule_view(
     now: datetime | None = None,
     *,
@@ -230,6 +267,17 @@ def schedule_view(
             platform_last[publish["platform"]] = at
 
     caps = settings.sched_platform_caps
+    link_scope = settings.sched_link_window_scope
+    publishable = settings.publishable_platforms
+
+    def claims_link(publish: dict[str, Any], content: dict[str, Any]) -> bool:
+        """Whether a past publish counts against this content's link window."""
+        if link_scope == "idea":
+            return bool(publish.get("idea_id") == content["idea_id"])
+        if link_scope == "platform":
+            return bool(publish.get("platform") == content["platform"])
+        return True
+
     rows: list[dict[str, Any]] = []
     for content in contents:
         platform = content["platform"]
@@ -308,6 +356,7 @@ def schedule_view(
                     _parse_timestamp(publish.get("last_posted_at"))
                     for publish in publishes
                     if (publish.get("link_url") or "").strip() == link
+                    and claims_link(publish, content)
                     and _in_window(
                         publish, current, settings.sched_link_window_hours
                     )
@@ -321,6 +370,17 @@ def schedule_view(
                 )
                 next_eligible = max(next_eligible, link_until)
 
+        paused = (
+            content["paused_at"] is not None
+            or content["idea_paused_at"] is not None
+            or content["platform_paused_at"] is not None
+        )
+        state, state_reason = _gate_state(
+            reasons,
+            paused=paused,
+            mode=active_mode,
+            publish_enabled=settings.publish_enabled,
+        )
         rows.append(
             {
                 "content_id": content["id"],
@@ -333,12 +393,8 @@ def schedule_view(
                 "content_paused": content["paused_at"] is not None,
                 "idea_paused": content["idea_paused_at"] is not None,
                 "platform_paused": content["platform_paused_at"] is not None,
-                "paused": (
-                    content["paused_at"] is not None
-                    or content["idea_paused_at"] is not None
-                    or content["platform_paused_at"] is not None
-                ),
-                "next_due": next_eligible.isoformat(),
+                "paused": paused,
+                "next_due": None if paused else next_eligible.isoformat(),
                 "cooldown_hours": content.get("cooldown_hours"),
                 "lifetime_days": content.get("lifetime_days"),
                 "expires_at": expires.isoformat() if expires else None,
@@ -347,6 +403,9 @@ def schedule_view(
                 "last_published_at": content["last_published_at"],
                 "last_published_url": content["last_published_url"],
                 "eligible": not reasons,
+                "state": state,
+                "state_reason": state_reason,
+                "actionable": state == "ready",
                 "blocked_reason": reasons[0] if reasons else None,
                 "blocks": reasons,
                 "next_action": _next_action(reasons),
@@ -360,6 +419,12 @@ def schedule_view(
             row["content_id"],
         )
     )
+    row_counts: dict[str, int] = {
+        "rows": len(rows),
+        "actionable": sum(1 for row in rows if row["actionable"]),
+    }
+    for state in ("paused", "ready", "waiting", "blocked"):
+        row_counts[state] = sum(1 for row in rows if row["state"] == state)
     return {
         "now": current.isoformat(),
         "mode": active_mode,
@@ -368,10 +433,10 @@ def schedule_view(
             "operator" if override in SCHEDULER_MODES else "env"
         ),
         "publish_enabled": settings.publish_enabled,
-        "publishable_platforms": sorted(settings.publishable_platforms),
+        "publishable_platforms": sorted(publishable),
         "halted": halt,
         "rows": rows,
-        "counts": snapshot["counts"],
+        "counts": {**snapshot["counts"], **row_counts},
     }
 
 

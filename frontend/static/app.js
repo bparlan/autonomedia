@@ -269,7 +269,6 @@ async function removePlatform(platform, button) {
 async function createIdea() {
     const topicInput = document.getElementById('topic-input');
     const contentInput = document.getElementById('content-input');
-    const createOutputPre = document.getElementById('create-output-pre');
     const createBtn = document.getElementById('create-btn');
 
     const topic = topicInput.value.trim();
@@ -296,8 +295,7 @@ async function createIdea() {
     if (lifetimeRaw !== '') payload.lifetime_days = Number(lifetimeRaw);
 
     createBtn.disabled = true;
-    document.getElementById('create-output-block').hidden = false;
-    createOutputPre.textContent = `Creating idea "${topic}"...`;
+    status.textContent = `Creating "${topic}"…`;
 
     try {
         const response = await fetch('/api/ideas', {
@@ -307,10 +305,7 @@ async function createIdea() {
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
-        createOutputPre.textContent = JSON.stringify(result, null, 2);
-        document.getElementById('idea-id-input').value = result.idea_id;
         document.getElementById('policy-idea-id').value = result.idea_id;
-        document.getElementById('drafts-details').open = true;
         createdIdeaToReveal = result.idea_id;
         document.getElementById('ideas-search').value = '';
         document.getElementById('ideas-status').value = '';
@@ -320,7 +315,7 @@ async function createIdea() {
         await Promise.all([loadIdeas(), loadContents()]);
         closeIdeaDialog();
     } catch (err) {
-        createOutputPre.textContent = `Error: ${err.message}`;
+        status.textContent = err.message;
     } finally {
         createBtn.disabled = false;
     }
@@ -651,9 +646,12 @@ function setPlatformPicker(containerId, checked) {
 }
 
 // Coverage marks are pure target toggles: no draft generation, no approval.
-function platformMark(idea, platform, targeted) {
+// When the server sends per-platform states, use them instead of scanning drafts.
+function platformMark(idea, platform, targeted, platformState) {
     const drafts = Array.isArray(idea.contents) ? idea.contents : [];
-    const draft = drafts.find((item) => item.platform === platform);
+    const draft = platformState
+        ? (platformState.draft_status ? { draft_status: platformState.draft_status } : null)
+        : drafts.find((item) => item.platform === platform);
     const name = PLATFORM_LABELS[platform] || platform;
     const state = !draft ? 'no draft yet' : draft.draft_status;
     const wrap = document.createElement('button');
@@ -667,7 +665,7 @@ function platformMark(idea, platform, targeted) {
     }
     wrap.disabled = Boolean(idea.publishing);
     wrap.setAttribute('aria-pressed', String(targeted));
-    wrap.setAttribute('aria-label', `${name} target for ${idea.topic || idea.id}`);
+    wrap.setAttribute('aria-label', `${name}: ${targeted ? 'targeted' : 'not targeted'}, ${state}`);
     wrap.title = `${name}: ${targeted ? 'targeted' : 'not targeted'}, ${state}. `
         + (targeted ? 'Press to remove the target.' : 'Press to target this platform.');
     wrap.addEventListener('click', () => setPlatformTarget(idea, platform, wrap, targeted));
@@ -678,6 +676,13 @@ function platformMark(idea, platform, targeted) {
 function platformPills(idea) {
     const wrap = document.createElement('div');
     wrap.className = 'platform-list';
+    const states = Array.isArray(idea.platform_states) ? idea.platform_states : null;
+    if (states) {
+        for (const state of states) {
+            wrap.appendChild(platformMark(idea, state.platform, state.targeted, state));
+        }
+        return wrap;
+    }
     const platforms = Array.isArray(idea.platforms) ? idea.platforms : [];
     for (const platform of PLATFORM_ORDER) {
         wrap.appendChild(platformMark(idea, platform, platforms.includes(platform)));
@@ -752,7 +757,7 @@ function contentCard(idea, draft) {
 
     const header = document.createElement('header');
     const title = document.createElement('h5');
-    title.textContent = `${draft.platform} · ${draft.spec_id}`;
+    title.textContent = `${PLATFORM_LABELS[draft.platform] || draft.platform} · ${draft.spec_id}`;
     header.append(title, statusChip(draft.draft_status));
     card.appendChild(header);
 
@@ -832,7 +837,9 @@ function buildIdeaContentCards(idea) {
     title.textContent = `Drafts (${contents.length})`;
     heading.appendChild(title);
 
-    if (contents.length) {
+    const coverage = idea.coverage || {};
+    const pendingApproval = Number(coverage.drafted || 0) > Number(coverage.approved || 0);
+    if (contents.length && pendingApproval) {
         const approve = document.createElement('button');
         approve.type = 'button';
         approve.textContent = 'Approve latest drafts';
@@ -941,6 +948,7 @@ async function generateDrafts(idea, button) {
             idea.id,
             `${Object.keys(results).length - failed} draft(s) ready, ${failed} failed. Nothing posted.`,
         );
+        closeIdeaDetails();
         expandedIdeas.add(idea.id);
         await refreshIdeaSurface();
     } catch (err) {
@@ -981,7 +989,7 @@ function buildIdeaDetailRow(idea, expanded) {
     detail.id = `idea-detail-${idea.id}`;
     detail.hidden = !expanded;
     const cell = document.createElement('td');
-    cell.colSpan = 6;
+    cell.colSpan = 7;
     const grid = document.createElement('div');
     grid.className = 'detail-grid';
 
@@ -1043,7 +1051,26 @@ function buildIdeaDetailRow(idea, expanded) {
         `${idea.paused_at ? 'Resume' : 'Pause'} idea ${idea.id} on every platform`,
     );
     pauseButton.addEventListener('click', () => toggleIdeaPause(idea, pauseButton));
-    right.append(controlsTitle, controlsNote, pauseButton);
+
+    const targeted = Array.isArray(idea.platforms) ? idea.platforms : [];
+    const generateButton = document.createElement('button');
+    generateButton.type = 'button';
+    generateButton.textContent = 'Generate drafts';
+    generateButton.disabled = Boolean(idea.publishing) || !targeted.length;
+    generateButton.setAttribute('aria-label', `Generate drafts for idea ${idea.topic || idea.id}`);
+    generateButton.addEventListener('click', () => generateDrafts(idea, generateButton));
+
+    const deleteButton = document.createElement('button');
+    deleteButton.type = 'button';
+    deleteButton.className = 'danger';
+    deleteButton.textContent = 'Delete idea';
+    deleteButton.setAttribute('aria-label', `Delete idea ${idea.topic || idea.id}`);
+    deleteButton.addEventListener('click', () => deleteIdea(idea, deleteButton));
+
+    const detailActions = document.createElement('div');
+    detailActions.className = 'row-actions';
+    detailActions.append(pauseButton, generateButton, deleteButton);
+    right.append(controlsTitle, controlsNote, detailActions);
 
     grid.append(left, right);
     cell.append(grid, buildIdeaContentCards(idea));
@@ -1100,9 +1127,9 @@ async function updateIdeasSummary() {
 function closeIdeaDetails() {
     expandedIdeas.clear();
     for (const detail of document.querySelectorAll('.detail-row')) detail.hidden = true;
-    for (const button of document.querySelectorAll('[data-idea-toggle]')) {
+    for (const button of document.querySelectorAll('[data-idea-toggle][data-idea-role="disclosure"]')) {
         button.setAttribute('aria-expanded', 'false');
-        if (button.dataset.ideaRole === 'disclosure') button.textContent = '▸';
+        button.textContent = '▸';
     }
 }
 
@@ -1114,9 +1141,9 @@ function toggleIdeaDetail(idea, button) {
     if (!open) return;
     expandedIdeas.add(idea.id);
     detail.hidden = false;
-    for (const control of document.querySelectorAll(`[data-idea-toggle="${idea.id}"]`)) {
+    for (const control of document.querySelectorAll(`[data-idea-toggle="${idea.id}"][data-idea-role="disclosure"]`)) {
         control.setAttribute('aria-expanded', 'true');
-        if (control.dataset.ideaRole === 'disclosure') control.textContent = '▾';
+        control.textContent = '▾';
     }
     button.focus();
 }
@@ -1153,40 +1180,68 @@ function ideaCoverageCell(idea) {
     return cell;
 }
 
+function ideaDraftsCell(idea) {
+    const cell = document.createElement('td');
+    cell.className = 'num-cell';
+    const coverage = idea.coverage || {};
+    const approved = Number(coverage.approved || 0);
+    const targets = Number(coverage.targets || 0);
+    const drafted = Number(coverage.drafted || 0);
+    const warnings = Number(coverage.warnings || 0);
+    const value = document.createElement('span');
+    value.textContent = `${drafted}/${targets}`;
+    if (!drafted) value.className = 'muted';
+    cell.appendChild(value);
+    if (warnings) {
+        const badge = document.createElement('span');
+        badge.className = 'draft-warning';
+        badge.textContent = `⚠ ${warnings}`;
+        badge.title = `${warnings} warning(s) on the latest targeted drafts.`;
+        badge.setAttribute('aria-label', `${warnings} warnings on the latest targeted drafts`);
+        cell.append(' ', badge);
+    }
+    cell.title = `${drafted} of ${targets} targeted platform(s) have a draft; `
+        + `${approved} approved; ${warnings} warning(s).`;
+    return cell;
+}
+
 function ideaActionsCell(idea) {
     const cell = document.createElement('td');
     const actions = document.createElement('div');
-    actions.className = 'row-actions';
-    const targeted = Array.isArray(idea.platforms) ? idea.platforms : [];
-    const drafts = Array.isArray(idea.contents) ? idea.contents : [];
+    actions.className = 'row-actions idea-row-actions';
+    const coverage = idea.coverage || {};
+    const targets = Number(coverage.targets || 0);
+    const drafted = Number(coverage.drafted || 0);
+    const approved = Number(coverage.approved || 0);
     const topic = idea.topic || idea.id;
 
-    const generate = document.createElement('button');
-    generate.type = 'button';
-    generate.dataset.ideaToggle = idea.id;
-    generate.dataset.ideaRole = 'generate';
-    generate.textContent = 'Generate drafts';
-    generate.disabled = Boolean(idea.publishing) || !targeted.length;
-    generate.setAttribute('aria-label', `Generate drafts for idea ${topic}`);
-    generate.addEventListener('click', () => generateDrafts(idea, generate));
-
-    const approve = document.createElement('button');
-    approve.type = 'button';
-    approve.dataset.ideaToggle = idea.id;
-    approve.dataset.ideaRole = 'approve-drafts';
-    approve.textContent = 'Approve latest drafts';
-    approve.disabled = Boolean(idea.publishing) || !drafts.length;
-    approve.setAttribute('aria-label', `Approve latest drafts for idea ${topic}`);
-    approve.addEventListener('click', () => approveLatestDrafts(idea, approve));
-
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.textContent = 'Delete';
-    remove.className = 'danger';
-    remove.setAttribute('aria-label', `Delete idea ${topic}`);
-    remove.addEventListener('click', () => deleteIdea(idea, remove));
-
-    actions.append(generate, approve, remove);
+    if (drafted > approved) {
+        const approve = document.createElement('button');
+        approve.type = 'button';
+        approve.className = 'primary';
+        approve.dataset.ideaRole = 'approve-drafts';
+        approve.textContent = 'Approve latest drafts';
+        approve.disabled = Boolean(idea.publishing);
+        approve.setAttribute('aria-label', `Approve latest drafts for idea ${topic}`);
+        approve.addEventListener('click', () => approveLatestDrafts(idea, approve));
+        actions.appendChild(approve);
+    } else if (drafted) {
+        const done = document.createElement('span');
+        done.className = 'muted';
+        done.textContent = 'Approved';
+        done.title = `All ${drafted} targeted draft(s) are approved.`;
+        actions.appendChild(done);
+    } else {
+        const generate = document.createElement('button');
+        generate.type = 'button';
+        generate.className = 'primary';
+        generate.dataset.ideaRole = 'generate';
+        generate.textContent = 'Generate drafts';
+        generate.disabled = Boolean(idea.publishing) || !targets;
+        generate.setAttribute('aria-label', `Generate drafts for idea ${topic}`);
+        generate.addEventListener('click', () => generateDrafts(idea, generate));
+        actions.appendChild(generate);
+    }
     cell.appendChild(actions);
     return cell;
 }
@@ -1204,7 +1259,7 @@ async function loadIdeas() {
         if (!ideas.length) {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
-            cell.colSpan = 6;
+            cell.colSpan = 7;
             cell.className = 'empty-state';
             const filtered = ['q', 'status', 'platform', 'batch_id'].some((key) => params.has(key));
             if (filtered) {
@@ -1265,6 +1320,7 @@ async function loadIdeas() {
                 ideaDisclosureCell(idea),
                 ideaCell,
                 ideaCoverageCell(idea),
+                ideaDraftsCell(idea),
                 statusCell,
                 updatedCell,
                 ideaActionsCell(idea),
@@ -1277,7 +1333,7 @@ async function loadIdeas() {
     } catch (err) {
         const row = document.createElement('tr');
         const cell = document.createElement('td');
-        cell.colSpan = 6;
+        cell.colSpan = 7;
         cell.textContent = `Error: ${err.message}`;
         row.appendChild(cell);
         fragment.appendChild(row);
@@ -1357,6 +1413,67 @@ function contentStateAction(draft) {
         : draft.draft_status === 'paused'
             ? 'resume'
             : 'pause';
+}
+
+let draftDialogContext = null;
+let draftDialogReturnFocus = null;
+
+function openDraftDialog(draft, onSaved) {
+    const dialog = document.getElementById('draft-dialog');
+    if (!dialog) return;
+    const platform = PLATFORM_LABELS[draft.platform] || draft.platform;
+    document.getElementById('draft-dialog-title').textContent = `Edit ${platform} draft`;
+    document.getElementById('draft-dialog-message').textContent =
+        `Idea ${draft.idea_id} · ${draft.spec_id}. Saving appends a new spec and revokes its approval.`;
+    document.getElementById('draft-dialog-body').value = draft.body || '';
+    document.getElementById('draft-dialog-status').textContent = '';
+    document.getElementById('draft-dialog-save').disabled = false;
+    draftDialogContext = { draft, onSaved };
+    draftDialogReturnFocus = document.activeElement;
+    if (!dialog.open) dialog.showModal();
+    document.getElementById('draft-dialog-body').focus();
+}
+
+function closeDraftDialog() {
+    document.getElementById('draft-dialog')?.close();
+    draftDialogContext = null;
+    if (draftDialogReturnFocus && typeof draftDialogReturnFocus.focus === 'function') {
+        draftDialogReturnFocus.focus();
+    }
+    draftDialogReturnFocus = null;
+}
+
+async function saveDraftDialog() {
+    if (!draftDialogContext) return;
+    const { draft, onSaved } = draftDialogContext;
+    const bodyInput = document.getElementById('draft-dialog-body');
+    const status = document.getElementById('draft-dialog-status');
+    const save = document.getElementById('draft-dialog-save');
+    const body = bodyInput.value.trim();
+    status.textContent = '';
+    if (!body) {
+        status.textContent = 'Draft body must not be empty.';
+        bodyInput.focus();
+        return;
+    }
+    save.disabled = true;
+    try {
+        const response = await fetch(
+            `/api/contents/${encodeURIComponent(draft.idea_id)}/${encodeURIComponent(draft.platform)}`,
+            {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ body }),
+            },
+        );
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        closeDraftDialog();
+        if (onSaved) await onSaved();
+    } catch (err) {
+        save.disabled = false;
+        status.textContent = err.message;
+    }
 }
 
 function contentActionRow(draft, bodyCell, versionsHost) {
@@ -1445,7 +1562,7 @@ function buildContentDetailRow(draft, open) {
     if (warnings.length) {
         meta.classList.add('failed');
         const heading = document.createElement('h5');
-        heading.textContent = `${warnings.length} unresolved brand handle${warnings.length === 1 ? '' : 's'}`;
+        heading.textContent = `${warnings.length} unresolved brand token${warnings.length === 1 ? '' : 's'}`;
         const list = document.createElement('ul');
         list.className = 'warning-list';
         for (const warning of warnings) {
@@ -1556,7 +1673,7 @@ async function loadContents() {
                 warningsCell.append(count, details);
             } else {
                 warningsCell.textContent = 'clean';
-                warningsCell.title = 'No missing brand handles';
+                warningsCell.title = 'No unresolved brand tokens';
             }
             const updatedCell = document.createElement('td');
             updatedCell.className = 'updated-cell';
@@ -1676,6 +1793,10 @@ const SCHEDULER_TIMING_REASONS = [
 ];
 
 function schedulerGateState(entry) {
+    if (entry.state) {
+        if (entry.state === 'ready') return { status: 'eligible', label: 'ready' };
+        return { status: entry.state, label: entry.state };
+    }
     if (entry.eligible) return { status: 'eligible', label: 'eligible' };
     const reasons = schedulerReasons(entry);
     const timingOnly = reasons.length > 0 && reasons.every((reason) =>
@@ -1710,6 +1831,11 @@ function schedulerGateCell(entry) {
             fullReasons.textContent = `: ${reasons.join('; ')}`;
             reason.appendChild(fullReasons);
         }
+        cell.appendChild(reason);
+    } else if (entry.state_reason) {
+        const reason = document.createElement('span');
+        reason.className = 'gate-reason';
+        reason.textContent = entry.state_reason;
         cell.appendChild(reason);
     }
     if (!entry.eligible && entry.next_action) {
@@ -1809,21 +1935,43 @@ async function loadScheduler() {
         renderHalt(data);
         renderSchedulerControls(data);
         document.getElementById('sched-mode').textContent = data.mode || 'off';
+        const publish = document.getElementById('sched-publish');
+        if (publish) {
+            const enabled = data.publish_enabled !== false;
+            publish.textContent = enabled
+                ? `enabled${Array.isArray(data.publishable_platforms) ? ` for ${data.publishable_platforms.join(', ') || 'no platforms'}` : ''}`
+                : 'disabled (PUBLISH_ENABLED=false)';
+            publish.dataset.tone = enabled ? 'ok' : 'warn';
+        }
         const visibleRows = schedulerShowPaused
             ? schedulerRows
             : schedulerRows.filter((row) => !row.paused);
         const hiddenPaused = schedulerRows.length - visibleRows.length;
         document.getElementById('sched-queue-count').textContent = String(visibleRows.length);
         document.getElementById('sched-queue-total').textContent = String(schedulerRows.length);
-        const eligibleCount = visibleRows.filter((row) => row.eligible).length;
-        document.getElementById('sched-eligible-count').textContent = String(eligibleCount);
-        document.getElementById('sched-blocked-count').textContent =
-            String(visibleRows.length - eligibleCount);
+        const counts = data.counts || {};
+        const actionableCount = visibleRows.filter((row) => row.state === 'ready').length;
+        const waitingCount = visibleRows.filter((row) => row.state === 'waiting').length
+            + visibleRows.filter((row) => row.state === 'blocked').length;
+        document.getElementById('sched-eligible-count').textContent =
+            String(counts.actionable ?? actionableCount);
+        document.getElementById('sched-blocked-count').textContent = String(waitingCount);
         document.getElementById('sched-halted').textContent = data.halted ? 'yes' : 'no';
-        const eligible = visibleRows.find((row) => row.eligible);
+        const eligible = visibleRows.find((row) => row.state === 'ready');
         document.getElementById('sched-next').textContent = eligible
             ? `${eligible.idea_topic || eligible.idea_id} on ${eligible.platform} now`
-            : 'nothing eligible';
+            : 'nothing actionable';
+        const publishable = Array.isArray(data.publishable_platforms)
+            ? data.publishable_platforms
+            : [];
+        const scopeNote = document.getElementById('sched-scope-note');
+        const mastodonOnly = data.mode === 'live'
+            && publishable.length === 1
+            && publishable[0] === 'mastodon';
+        scopeNote.hidden = !mastodonOnly;
+        scopeNote.textContent = mastodonOnly
+            ? 'Publishing is Mastodon-only on this build. Other platforms stay in compose-only mode until they gain a publish path.'
+            : '';
         const mode = data.mode || 'off';
         document.getElementById('sched-mode-note').textContent = mode === 'off'
             ? 'Scheduler is off. No loop acts; approved drafts wait for an explicit publish.'
@@ -1872,7 +2020,7 @@ async function loadScheduler() {
             );
             platformCell.appendChild(platformWrap);
             const dueCell = document.createElement('td');
-            const dueParts = entry.eligible ? null : formatWhenParts(entry.next_due);
+            const dueParts = entry.state === 'ready' ? null : formatWhenParts(entry.next_due);
             if (dueParts) {
                 const dateLine = document.createElement('span');
                 dateLine.className = 'updated-date';
@@ -1883,7 +2031,7 @@ async function loadScheduler() {
                 dueCell.append(dateLine, timeLine);
                 dueCell.title = formatWhen(entry.next_due);
             } else {
-                dueCell.textContent = entry.eligible ? 'now' : '—';
+                dueCell.textContent = entry.state === 'ready' ? 'now' : '—';
             }
             if (entry.last_published_at) {
                 dueCell.title = `${dueCell.title ? `${dueCell.title}\n` : ''}last published ${formatWhen(entry.last_published_at)}`;
@@ -2049,8 +2197,10 @@ function openBrandDialog() {
     setBrandStatus('');
     const key = document.getElementById('brand-key');
     const name = document.getElementById('brand-name');
+    const hashtag = document.getElementById('brand-hashtag');
     key.value = '';
     name.value = '';
+    hashtag.value = '';
     if (!dialog.open) dialog.showModal();
     key.focus();
     key.select();
@@ -2068,8 +2218,10 @@ async function addBrand() {
     if (button.disabled) return;
     const keyInput = document.getElementById('brand-key');
     const nameInput = document.getElementById('brand-name');
+    const hashtagInput = document.getElementById('brand-hashtag');
     const key = keyInput.value.trim();
     const displayName = nameInput.value.trim();
+    const hashtag = hashtagInput.value.trim();
     if (!key) {
         setBrandStatus('A key is required.', 'error');
         keyInput.focus();
@@ -2080,10 +2232,15 @@ async function addBrand() {
         await brandRequest('/api/brands', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ key, display_name: displayName || null }),
+            body: JSON.stringify({
+                key,
+                display_name: displayName || null,
+                hashtag: hashtag || null,
+            }),
         });
         keyInput.value = '';
         nameInput.value = '';
+        hashtagInput.value = '';
         document.getElementById('brand-dialog')?.close();
         setBrandStatus(`Added ${key}.`);
         await loadBrands();
@@ -2125,6 +2282,32 @@ async function saveBrandHandle(key, platform, button) {
         await loadBrands();
     } catch (err) {
         setBrandStatus(`Handle save failed: ${err.message}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function saveBrandHashtag(brand, button) {
+    const value = await promptAction({
+        title: `Set baseline hashtag for ${brand.key}`,
+        message:
+            'Used when a platform has no handle; clear it to derive from the display name. Stored drafts keep their text until re-rendered.',
+        label: 'Baseline hashtag',
+        value: brand.hashtag || '',
+        confirmLabel: 'Save hashtag',
+    });
+    if (value === null) return;
+    button.disabled = true;
+    try {
+        await brandRequest(`/api/brands/${encodeURIComponent(brand.key)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ hashtag: value.trim() }),
+        });
+        setBrandStatus(`Saved ${brand.key} baseline hashtag.`);
+        await loadBrands();
+    } catch (err) {
+        setBrandStatus(`Hashtag update failed: ${err.message}`, 'error');
     } finally {
         button.disabled = false;
     }
@@ -2230,15 +2413,17 @@ function buildBrandHead(platforms) {
     head.innerHTML = '';
     const columns = [
         { label: 'Brand' },
+        { label: 'Baseline hashtag' },
         ...platforms.map((platform) => ({ label: platform, platform })),
         { label: 'Checked' },
         { label: 'Actions' },
     ];
     const widths = [
-        '10%',
-        ...platforms.map((platform) => (platform === 'facebook_pages' ? '13%' : '9.4%')),
-        '8%',
-        '20%',
+        '9%',
+        '11%',
+        ...platforms.map((platform) => (platform === 'facebook_pages' ? '11.5%' : '8.6%')),
+        '7%',
+        '17%',
     ];
     const table = head.closest('table');
     let colgroup = table.querySelector('colgroup');
@@ -2265,9 +2450,11 @@ function buildBrandHead(platforms) {
 async function loadBrands() {
     const tbody = document.getElementById('brands-tbody');
     tbody.innerHTML = '';
+    let platformCount = 0;
     try {
         const includeArchived = document.getElementById('brand-include-archived').checked;
         const platforms = await loadBrandPlatforms();
+        platformCount = platforms.length;
         buildBrandHead(platforms);
         const [brands, coverage] = await Promise.all([
             brandRequest(`/api/brands?include_archived=${includeArchived}`),
@@ -2288,13 +2475,13 @@ async function loadBrands() {
         if (!brands.length) {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
-            cell.colSpan = platforms.length + 3;
+            cell.colSpan = platforms.length + 4;
             cell.className = 'empty-state';
             const title = document.createElement('strong');
             title.textContent = 'No brands yet.';
             const copy = document.createElement('p');
             copy.className = 'muted';
-            copy.textContent = 'Add a key and display name above, then set each platform handle. Drafts reference the brand with {{brand:key}}; unresolved tokens block publishing.';
+            copy.textContent = 'Add a key, display name and optional baseline hashtag above, then set each platform handle. Drafts reference the brand with {{brand:key}}; unresolved tokens block publishing.';
             const action = document.createElement('button');
             action.type = 'button';
             action.textContent = 'Add the first brand';
@@ -2320,6 +2507,24 @@ async function loadBrands() {
                 archived.textContent = 'archived';
                 brandCell.appendChild(archived);
             }
+
+            const hashtagCell = document.createElement('td');
+            hashtagCell.className = 'hashtag-cell';
+            const hashtagText = document.createElement('span');
+            hashtagText.className = 'hashtag-name';
+            hashtagText.textContent = brand.hashtag || '—';
+            hashtagText.title = brand.hashtag || '';
+            if (!brand.hashtag) hashtagText.classList.add('muted');
+            const hashtagButton = document.createElement('button');
+            hashtagButton.type = 'button';
+            hashtagButton.className = 'hashtag-edit';
+            hashtagButton.textContent = 'Edit';
+            hashtagButton.setAttribute(
+                'aria-label',
+                `Edit ${brand.key} baseline hashtag`,
+            );
+            hashtagButton.addEventListener('click', () => saveBrandHashtag(brand, hashtagButton));
+            hashtagCell.append(hashtagText, hashtagButton);
 
             const handleCells = [];
             for (const platform of platforms) {
@@ -2401,13 +2606,13 @@ async function loadBrands() {
             actions.appendChild(archiveButton);
             actionsCell.appendChild(actions);
 
-            row.append(brandCell, ...handleCells, checkedCell, actionsCell);
+            row.append(brandCell, hashtagCell, ...handleCells, checkedCell, actionsCell);
             tbody.appendChild(row);
         }
     } catch (err) {
         const row = document.createElement('tr');
         const cell = document.createElement('td');
-        cell.colSpan = 9;
+        cell.colSpan = platformCount + 4;
         cell.textContent = `Error: ${err.message}`;
         row.appendChild(cell);
         tbody.appendChild(row);

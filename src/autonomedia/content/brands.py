@@ -1,17 +1,19 @@
-"""Resolve ``{{brand:key}}`` tokens into the operator's stored handle.
+"""Resolve ``{{brand:key}}`` tokens into an official mention or hashtag.
 
-A draft body keeps the token through rewriting and rendering; only the final
-per-platform step swaps it for that platform's username. An unknown brand, or
-a brand with no handle on the target platform, becomes a visible
-``⟨unresolved:key⟩`` marker plus a warning so the operator sees the gap
-instead of shipping broken text. Publishing refuses such a body.
+Tokens resolve before the model rewrite: a draft body receives the platform's
+username when the brand ledger has one, otherwise the brand's stored baseline
+hashtag instead of a wrong or unofficial account. The fallback hashtags are
+also returned to the renderer envelope, so a rewrite that drops one cannot hide
+it. An unknown key still becomes a visible ``⟨unresolved:key⟩`` marker plus a
+warning so the operator sees the gap instead of shipping broken text; publishing
+refuses such a body.
 """
 
 from __future__ import annotations
 
 import re
 
-from autonomedia.core.database import brand_index
+from autonomedia.core.database import brand_hashtag, brand_index
 
 BRAND_TOKEN = re.compile(r"\{\{brand:([^{}]+)\}\}", re.IGNORECASE)
 UNRESOLVED_MARKER = "⟨unresolved:"
@@ -20,15 +22,26 @@ UNRESOLVED_CLOSE = "⟩"
 Warning = dict[str, str]
 
 
-def resolve_brands(text: str, platform: str) -> tuple[str, list[Warning]]:
-    """Replace every brand token for ``platform`` and collect one warning each.
+def _hashtag(entry: dict[str, object]) -> str:
+    """Return the stored baseline hashtag used when a platform handle is absent."""
+    stored = str(entry.get("hashtag") or "").strip()
+    if stored:
+        return stored
+    return brand_hashtag(
+        str(entry.get("display_name") or entry["key"]), str(entry["key"])
+    )
 
-    Duplicate tokens collapse to one warning, keyed by the token as typed.
-    """
+
+def _resolve(
+    text: str, platform: str
+) -> tuple[str, list[Warning], list[str]]:
+    """Resolve tokens, returning the body, warnings, and fallback hashtags."""
     if not text:
-        return text, []
+        return text, [], []
     index = brand_index()
     warnings: dict[str, Warning] = {}
+    hashtags: list[str] = []
+    seen_tags: set[str] = set()
 
     def replace(match: re.Match[str]) -> str:
         raw = match.group(0)
@@ -41,14 +54,31 @@ def resolve_brands(text: str, platform: str) -> tuple[str, list[Warning]]:
             return f"{UNRESOLVED_MARKER}{key}{UNRESOLVED_CLOSE}"
         username = entry["handles"].get(platform)
         if not username:
-            warnings.setdefault(
-                raw,
-                {"token": raw, "key": entry["key"], "reason": "no_handle"},
-            )
-            return f"{UNRESOLVED_MARKER}{entry['key']}{UNRESOLVED_CLOSE}"
+            tag = _hashtag(entry)
+            if tag.casefold() not in seen_tags:
+                seen_tags.add(tag.casefold())
+                hashtags.append(tag)
+            return tag
         return str(username)
 
-    return BRAND_TOKEN.sub(replace, text), list(warnings.values())
+    body = BRAND_TOKEN.sub(replace, text)
+    return body, list(warnings.values()), hashtags
+
+
+def resolve_brands(text: str, platform: str) -> tuple[str, list[Warning]]:
+    """Replace every brand token for ``platform`` and collect one warning each.
+
+    Duplicate tokens collapse to one warning, keyed by the token as typed.
+    """
+    body, warnings, _hashtags = _resolve(text, platform)
+    return body, warnings
+
+
+def resolve_brands_with_tags(
+    text: str, platform: str
+) -> tuple[str, list[Warning], list[str]]:
+    """Resolve tokens and return fallback hashtags for the renderer envelope."""
+    return _resolve(text, platform)
 
 
 def unresolved_warnings(text: str) -> list[Warning]:
@@ -72,5 +102,6 @@ __all__ = [
     "UNRESOLVED_CLOSE",
     "UNRESOLVED_MARKER",
     "resolve_brands",
+    "resolve_brands_with_tags",
     "unresolved_warnings",
 ]

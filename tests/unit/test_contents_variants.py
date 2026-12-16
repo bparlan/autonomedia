@@ -109,8 +109,7 @@ def test_variants_decorate_each_row_with_chars_limit_and_warnings(client):
     clean_idea = _idea("A plain idea.")
     clean = _rerender(client, clean_idea["id"])
 
-    database.create_brand("openai")
-    unresolved_idea = _idea("Try {{brand:openai}} today")
+    unresolved_idea = _idea("Try {{brand:acme}} today")
     _rerender(client, unresolved_idea["id"])
 
     [clean_row] = _variants(client, clean_idea["id"])
@@ -123,13 +122,13 @@ def test_variants_decorate_each_row_with_chars_limit_and_warnings(client):
 
     [marked_row] = _variants(client, unresolved_idea["id"])
 
-    assert f"{MISSING}openai⟩" in marked_row["body"]
+    assert f"{MISSING}acme⟩" in marked_row["body"]
     assert marked_row["chars"] == len(marked_row["body"])
     assert marked_row["limit"] == MASTODON_LIMIT
     assert marked_row["warnings"] == [
         {
-            "token": f"{MISSING}openai⟩",
-            "key": "openai",
+            "token": f"{MISSING}acme⟩",
+            "key": "acme",
             "reason": "unresolved",
         }
     ]

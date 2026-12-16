@@ -141,9 +141,13 @@ CREATE TABLE IF NOT EXISTS contents (
 ## brands
 
 One row per brand and one handle per brand/platform. `key` is the token suffix
-written as `{{brand:<key>}}` in an idea body and is case-insensitive. Archived
-brands are retained so already-stored drafts keep resolving; the picker and
-coverage report list active brands only. `checked_at` moves only when an
+written as `{{brand:<key>}}` in an idea body and is case-insensitive. A known
+brand resolves to the target platform's stored handle when present; if that
+handle is absent, the token becomes `hashtag`, the operator-editable baseline
+stored on the row. A blank or omitted baseline is derived from `display_name`
+with non-alphanumeric/underscore characters removed and a leading `#` added.
+Archived brands are retained so already-stored drafts keep resolving; the picker
+and coverage report list active brands only. `checked_at` moves only when an
 operator re-checks the row; no request verifies a profile URL. `stale` is
 derived from `BRAND_STALE_DAYS` (default 90) and never stored.
 
@@ -151,6 +155,7 @@ derived from `BRAND_STALE_DAYS` (default 90) and never stored.
 CREATE TABLE IF NOT EXISTS brands (
     key TEXT PRIMARY KEY COLLATE NOCASE,
     display_name TEXT NOT NULL,
+    hashtag TEXT NOT NULL DEFAULT '',
     checked_at TIMESTAMP,
     archived_at TIMESTAMP
 );

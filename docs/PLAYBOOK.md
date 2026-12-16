@@ -6,10 +6,12 @@
   pause state, repeat history and spec id; an idea can hold six.
 - Brand handles are explicit. `{{brand:<key>}}` resolves against the
   `brands`/`brand_handles` ledger for the target platform before rewriting and
-  rendering; no code path guesses a handle from free text. An unknown key or
-  missing handle is stored as `⟨unresolved:<key>⟩`, reports a warning, and
-  blocks publish with a `409`. Editing a handle never mutates stored drafts:
-  the operator must press **Re-render**, which appends a new unapproved spec.
+  rendering; no code path guesses a handle from free text. A known brand without
+  a platform handle uses its stored baseline hashtag (derived from the display
+  name when blank); an unknown key is stored as
+  `⟨unresolved:<key>⟩`, reports a warning, and blocks publish with a `409`.
+  Editing a handle never mutates stored drafts: the operator must press
+  **Re-render**, which appends a new unapproved spec.
 - Approval is explicit per row: `POST /api/contents/{content_id}/approve`. Editing
   a draft appends a new spec row and clears the earlier approval, so the operator
   always approves the exact text that will be typed. Pause removes eligibility
@@ -144,18 +146,24 @@ network:
 ```bash
 curl -s -X POST http://localhost:8000/api/brands \
   -H 'content-type: application/json' \
-  -d '{"key": "openai", "display_name": "OpenAI"}'
+  -d '{"key": "openai", "display_name": "OpenAI", "hashtag": "#OpenAI"}'
+curl -s -X PATCH http://localhost:8000/api/brands/openai \
+  -H 'content-type: application/json' \
+  -d '{"hashtag": "#OpenAIResearch"}'
 curl -s -X PUT http://localhost:8000/api/brands/openai/handles/x \
   -H 'content-type: application/json' \
   -d '{"username": "@OpenAI", "profile_url": "https://x.com/OpenAI"}'
 ```
 
 Write `{{brand:openai}}` in the idea body. Generation resolves it per platform
-before the model or template runs. A missing brand or handle is not fatal to
+before the model or template runs. A known brand with no handle for that
+platform gets its baseline hashtag (`#OpenAI` by default, editable in the Brands
+view) instead of an unofficial account. An unknown brand is not fatal to
 drafting: it leaves `⟨unresolved:openai⟩` in the text, shows a warning in the
 Contents matrix, and makes the publish gate return `409` with the platform and
 token. Fix the ledger, then **Re-render** that idea/platform; re-rendering
-appends a new unapproved spec row and leaves the old specs untouched. Approve
+appends a new unapproved spec row and leaves the old specs untouched. Adding the
+handle also replaces the hashtag with that account on the next render. Approve
 the new row before publishing.
 
 `profile_url` is shown to the operator only and is never sent to the model or
@@ -424,20 +432,22 @@ by auto-creating a profile or by adding a submit step.
 `"<platform> draft still contains an unresolved brand token ⟨unresolved:<key>⟩; ..."`.
 The Contents row shows the same warning.
 
-**Cause:** The idea body uses `{{brand:<key>}}`, but the brand is absent, the
-brand has no handle for that platform, or the handle was added after the draft
-was generated. Stored drafts are immutable, so a ledger edit alone does not fix
-existing text.
+**Cause:** The idea body uses `{{brand:<key>}}` with an unknown key, or the
+draft was generated before the brand existed. A known brand with no handle for
+the platform no longer leaves a marker; it renders the stored baseline hashtag,
+and adding the handle replaces it only after a re-render. Stored drafts are
+immutable, so a ledger edit alone does not fix existing text.
 
 **Detection:** `GET /api/contents` includes `warnings`; the stored body contains
-`⟨unresolved:<key>⟩`. `GET /api/brands/coverage` lists active brands missing a
-handle for a connectable platform.
+`⟨unresolved:<key>⟩`. `GET /api/brands/coverage` separately lists active brands
+missing a handle for a connectable platform, including brands currently using
+the hashtag fallback.
 
-**Mitigation:** Add the brand and handle in the Brands view (or
-`PUT /api/brands/<key>/handles/<platform>`), then **Re-render** that
-idea/platform (or `POST /api/contents/<idea>/<platform>/rerender`). The new spec
-is unapproved; review and approve it. Never edit the database row directly and
-never bypass the gate by retrying.
+**Mitigation:** Add the missing brand in the Brands view, then **Re-render**
+that idea/platform (or `POST /api/contents/<idea>/<platform>/rerender`). The new
+spec is unapproved; review and approve it. Add a platform handle before
+re-rendering when the hashtag should become an official mention. Never edit the
+database row directly and never bypass the gate by retrying.
 
 ---
 

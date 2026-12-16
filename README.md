@@ -15,10 +15,11 @@ publishing stays off unless `PUBLISH_ENABLED=true`.
   missing platform draft up front (`autonomedia-ideas generate`). Rows keep their
   exported identity, platform sets are derived, and reruns change nothing.
 - Keeps one brand ledger: `{{brand:key}}` in an idea body resolves to the audited
-  handle for the target platform before rendering. An unknown key or missing
-  handle renders `⟨unresolved:key⟩`, shows a warning, and blocks publishing; a
-  handle edit never rewrites history, and an explicit re-render appends a new
-  unapproved draft.
+  handle for the target platform before rendering. A known brand without a
+  platform handle renders its stored baseline hashtag (derived from the display
+  name until edited); an unknown key renders `⟨unresolved:key⟩`, shows a warning,
+  and blocks publishing. A handle edit never rewrites history, and an explicit
+  re-render appends a new unapproved draft.
 - Stores one draft per (idea, platform, spec). The preview, the composer and the
   publish path all read the same `contents` row; `AUTONOMEDIA_LLM=off` renders
   the idea verbatim with the `template` provider.
@@ -96,15 +97,16 @@ approval, pause and repeat history.
    idempotent: an existing row is never replaced. Explicit `{{brand:key}}` tokens
    resolve to the target platform's handle first, then the renderer enforces each
    platform's limits and appends disclosure, link, hashtags and mentions. A
-   handle forgotten from the ledger renders a visible unresolved marker instead
-   of a guessed username.
+   handle forgotten from the ledger renders the brand's stored baseline hashtag
+   instead of a guessed username.
 3. **Draft approved** — `POST /api/contents/{content_id}/approve`. Approval names
    exactly one spec; approving a second spec for the same idea/platform does not
    revoke the first. Editing appends a new spec and clears the earlier approvals
    for that idea/platform; the operator always approves the text that will be
-   typed. The rail's per-platform logo checkbox is the shorthand: checking it
-   approves the newest draft for that pair and clears its pause; unchecking
-   revokes approval from every draft of the pair.
+   typed. In the Ideas table, the row's **Approve latest drafts** action approves
+   the newest draft on every targeted platform after a confirmation that names
+   skipped edited rows. A platform mark toggles that platform's target, removing
+   the pair's approval while keeping its stored drafts.
 4. **Scheduled** — the scheduler builds a view from approved contents. A row is
    eligible only when its session is green, its repeat interval has elapsed, no
    platform cap or gap is hit, the same link is outside the 72-hour window, and
@@ -262,6 +264,8 @@ Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`
 - `GET /api/ideas?q=&status=&platform=&batch_id=&limit=&offset=` — filtered
   backlog with draft coverage (`draft_platforms`, `draft_count`,
   `latest_draft_at`) and the latest attempt per platform.
+- `GET /api/ideas/summary` — the three header counts: ideas needing review,
+  stored drafts and approved drafts.
 - `POST /api/ideas/{id}/approve-drafts` — approve the latest draft on every
   platform for one idea; rows edited after this are not approved.
 - `POST /api/ideas/{id}/pause|resume` — pause or resume every draft of an idea.
@@ -290,13 +294,14 @@ Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`
 - `POST /api/contents/{content_id}/retry` — explicit retry, body
   `{"confirm": true}`; a stray click is inert.
 - `GET /api/brands?include_archived=` — active brands by default, each with its
-  per-platform handles, freshness and archive state.
+  baseline hashtag, per-platform handles, freshness and archive state.
 - `GET /api/brands/tokens` — the `{{brand:<key>}}` tokens the operator can paste
   into an idea body.
 - `GET /api/brands/coverage` — active brands and the connectable platforms where
   each has no handle.
-- `POST /api/brands` — add a brand (`{"key", "display_name"}`); `PATCH
-  /api/brands/{key}` renames it.
+- `POST /api/brands` — add a brand (`{"key", "display_name", "hashtag?"}`);
+  `PATCH /api/brands/{key}` changes `display_name` and/or `hashtag`. A blank
+  hashtag derives from the display name.
 - `PUT /api/brands/{key}/handles/{platform}` — set the username and optional
   `profile_url` for one platform; the URL is displayed, never sent to a model.
 - `POST /api/brands/{key}/recheck|archive|unarchive` — move the manual
@@ -369,10 +374,11 @@ so the operator can answer "what is next, and why not now" without reading logs.
 An `@handle` comes from the `brands` ledger, never from scanning the idea text.
 `{{brand:key}}` is resolved for the target platform before `rewrite_for_platform`
 runs; the same idea therefore renders the right account on each network. A
-missing brand or handle becomes a visible `⟨unresolved:key⟩` marker with a
-warning, and publish refuses with a `409` naming the platform and token. Stored
-handles never alter existing drafts: changing one does nothing until the operator
-explicitly re-renders, which appends a new unapproved spec. `profile_url` is for
+known brand without a platform handle falls back to its display-name hashtag; an
+unknown key becomes a visible `⟨unresolved:key⟩` marker with a warning, and
+publish refuses with a `409` naming the platform and token. Stored handles never
+alter existing drafts: changing one does nothing until the operator explicitly
+re-renders, which appends a new unapproved spec. `profile_url` is for
 the operator's eyes only, and freshness moves only when a human marks it
 re-checked — no request visits the profile.
 
@@ -503,11 +509,12 @@ curl -s -X PUT http://localhost:8000/api/brands/openai/handles/mastodon \
 
 Write `Launching with {{brand:openai}} today.` in an idea body. Generation
 resolves the token per target platform, so the same idea can mention different
-accounts on Mastodon and X. If a handle changes, update it in the Brands view and
-press **Re-render** on the affected draft (or call
+accounts on Mastodon and X. A known brand with no handle for a platform gets its
+display-name hashtag; unknown keys show `⟨unresolved:key⟩` and block publishing
+with a `409`. If a handle changes, update it in the Brands view and press
+**Re-render** on the affected draft (or call
 `POST /api/contents/<idea>/mastodon/rerender`); the new spec is unapproved and
-the old rows remain. Unknown tokens show `⟨unresolved:key⟩` and block publishing
-with a `409`.
+the old rows remain.
 
 ---
 

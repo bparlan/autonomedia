@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from autonomedia.content.drafts import ensure_draft
 from autonomedia.content.render import decorate_draft
-from autonomedia.core.config import CONNECTABLE_PLATFORMS
+from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORMS
 from autonomedia.core.database import (
     async_add_idea_platform,
     async_approve_idea,
@@ -73,6 +73,42 @@ def _serialize_idea(idea: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _platform_states(
+    idea: dict[str, Any], contents: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """One row per platform: targeted or not, latest draft state, warnings."""
+    targets = set(idea["platforms"])
+    drafts = {draft["platform"]: draft for draft in contents}
+    states: list[dict[str, Any]] = []
+    for platform in PLATFORMS:
+        draft = drafts.get(platform)
+        states.append(
+            {
+                "platform": platform,
+                "targeted": platform in targets,
+                "draft_status": draft["draft_status"] if draft else None,
+                "spec_id": draft["spec_id"] if draft else None,
+                "warnings": list(draft.get("warnings") or []) if draft else [],
+            }
+        )
+    return states
+
+
+def _coverage(states: list[dict[str, Any]]) -> dict[str, int]:
+    """Summarize targeted platforms: drafts, approvals and warnings."""
+    targeted = [state for state in states if state["targeted"]]
+    return {
+        "targets": len(targeted),
+        "drafted": sum(1 for state in targeted if state["draft_status"]),
+        "approved": sum(
+            1
+            for state in targeted
+            if state["draft_status"] in {"approved", "published"}
+        ),
+        "warnings": sum(len(state["warnings"]) for state in targeted),
+    }
+
+
 @router.post("", status_code=201)
 async def create_idea(payload: IdeaCreate) -> dict[str, Any]:
     """Create a new content idea with status pending_rewrite."""
@@ -128,16 +164,23 @@ async def list_ideas(
     idea_ids = [idea["id"] for idea in ideas]
     latest = await async_latest_posts_for_ideas(idea_ids)
     contents = await async_latest_contents_for_ideas(idea_ids)
-    return [
-        {
-            **_serialize_idea(idea),
-            "latest_posts": latest.get(idea["id"], {}),
-            "contents": [
-                decorate_draft(row) for row in contents.get(idea["id"], [])
-            ],
-        }
-        for idea in ideas
-    ]
+    results: list[dict[str, Any]] = []
+    for idea in ideas:
+        serialized = _serialize_idea(idea)
+        drafts = [
+            decorate_draft(row) for row in contents.get(idea["id"], [])
+        ]
+        states = _platform_states(serialized, drafts)
+        results.append(
+            {
+                **serialized,
+                "latest_posts": latest.get(idea["id"], {}),
+                "contents": drafts,
+                "platform_states": states,
+                "coverage": _coverage(states),
+            }
+        )
+    return results
 
 
 @router.get("/summary")

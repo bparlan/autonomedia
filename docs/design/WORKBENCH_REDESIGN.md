@@ -1,7 +1,9 @@
 # Workbench Redesign Proposal
 
-Status: phase 1 implemented (foundation and shell, runtime status integrated into the rail); phases 2–4 pending
-Date: 2026-12-14
+Status: phase 1 implemented (foundation and shell); the high-severity phase 2–3
+surfaces (queue table, row actions, dialogs, Contents/Brands/Platforms/Scheduler
+views) are implemented; bulk selection and phase 4 module hardening are pending
+Date: 2026-12-14 (updated 2026-12-16)
 Scope: `frontend/public/index.html`, `frontend/static/app.js`, frontend CSS, Playwright selectors
 Constraint: no framework, no bundler, no external CDN, no backend rewrite
 

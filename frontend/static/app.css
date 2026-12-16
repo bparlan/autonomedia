@@ -318,23 +318,24 @@
         .facts dt { color: var(--muted); }
         .facts dd { margin: 0; }
         .table-wrap { overflow: auto; margin-top: 1rem; }
-        .brand-table { font-size: 0.82rem; table-layout: fixed; min-width: 56rem; width: 100%; }
+        .brand-table { font-size: 0.82rem; table-layout: fixed; min-width: 64rem; width: 100%; }
         .brand-table th, .brand-table td { white-space: nowrap; padding: 0.45rem 0.35rem; overflow: hidden; text-overflow: ellipsis; }
         .brand-table .empty-state { white-space: normal; }
         .brand-table th .platform-icon { width: 1rem; height: 1rem; fill: currentColor; vertical-align: -2px; margin-right: 0.35rem; }
         #brand-coverage { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .brand-table .handle-cell { white-space: nowrap; }
+        .brand-table .handle-cell, .brand-table .hashtag-cell { white-space: nowrap; }
         .brand-table .muted-id { display: block; font-size: 0.65rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .brand-table .handle-name {
+        .brand-table .handle-name, .brand-table .hashtag-name {
             display: block;
             max-width: 100%;
             overflow: hidden;
             text-overflow: ellipsis;
             vertical-align: middle;
         }
+        .brand-table .hashtag-name { font-family: ui-monospace, SFMono-Regular, monospace; }
         .brand-table .handle-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
         .brand-table .handle-link:hover, .brand-table .handle-link:focus-visible { text-decoration-thickness: 2px; }
-        .brand-table .handle-edit { min-height: 0; padding: 0.1rem 0.2rem; font-size: 0.68rem; margin: 0.15rem 0 0; vertical-align: middle; }
+        .brand-table .handle-edit, .brand-table .hashtag-edit { min-height: 0; padding: 0.1rem 0.2rem; font-size: 0.68rem; margin: 0.15rem 0 0; vertical-align: middle; }
         .brand-table .brand-actions { flex-wrap: nowrap; gap: 0.25rem; margin-top: 0; }
         .brand-table td:last-child { white-space: nowrap; }
         .brand-table .brand-actions button { width: auto; min-height: 0; padding: 0.2rem 0.35rem; font-size: 0.72rem; }
@@ -369,8 +370,24 @@
         .ideas-table .muted-id { font-size: 0.7rem; line-height: 1.15; }
         .ideas-table td button { min-height: 0; padding: 0.3rem 0.55rem; font-size: 0.78rem; }
         .ideas-table th:nth-child(1) { width: 2rem; }
-        .ideas-table th:nth-child(2) { width: 22%; }
-        .ideas-table th:nth-child(3) { width: 11.5rem; }
+        .ideas-table th:nth-child(2) { width: 20%; }
+        .ideas-table th:nth-child(3) { width: 10.5rem; }
+        .ideas-table th:nth-child(4) { width: 5rem; }
+        .ideas-table th:nth-child(5) { width: 7rem; }
+        .ideas-table th:nth-child(6) { width: 6.5rem; }
+        .ideas-table th:nth-child(7) { width: 10.5rem; }
+        .ideas-table .idea-row-actions { margin-top: 0; }
+        .ideas-table .idea-row-actions button { width: 100%; }
+        .ideas-table .num-cell { text-align: center; font-variant-numeric: tabular-nums; }
+        .ideas-table .draft-warning { color: var(--warning); font-weight: 600; }
+        .keys-hint kbd {
+            display: inline-block;
+            padding: 0 0.3rem;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.75rem;
+        }
         .ideas-table .coverage-cell { white-space: nowrap; }
         .ideas-table .platform-list {
             display: inline-flex;
@@ -403,9 +420,6 @@
         .ideas-table .platform-mark:disabled { cursor: not-allowed; opacity: 0.55; }
         .ideas-table .platform-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
         .gate-next { display: block; font-size: 0.75rem; margin-top: 0.15rem; }
-        .ideas-table th:nth-child(4) { width: 6rem; }
-        .ideas-table th:nth-child(5) { width: 6.5rem; }
-        .ideas-table th:nth-child(6) { width: 13rem; }
         .contents-table th:nth-child(1) { width: 22%; }
         .contents-table th:nth-child(2) { width: 8rem; }
         .contents-table th:nth-child(3) { width: 5rem; }

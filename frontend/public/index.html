@@ -55,8 +55,7 @@
                     <span class="nav-label">Scheduler</span>
                     <span class="nav-metric" id="nav-scheduler-status">
                         <span class="sr-only">Mode </span><span class="status-value" id="status-mode" data-tone="muted">—</span>
-                        <span class="nav-separator" aria-hidden="true">·</span>
-                        <span class="sr-only">Publish </span><span class="status-value" id="status-publish" data-tone="muted">—</span>
+                        <span class="sr-only"> Publish </span><span class="sr-only" id="status-publish" data-tone="muted">—</span>
                     </span>
                 </button>
             </nav>
@@ -194,14 +193,15 @@
                                 <tr>
                                     <th scope="col" class="disclosure-col"><span class="sr-only">Details</span></th>
                                     <th scope="col">Idea</th>
-                                    <th scope="col">Coverage</th>
+                                    <th scope="col">Platforms</th>
+                                    <th scope="col" class="num-col">Drafts</th>
                                     <th scope="col">State</th>
                                     <th scope="col">Updated</th>
                                     <th scope="col">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="ideas-tbody">
-                                <tr><td colspan="6">Loading...</td></tr>
+                                <tr><td colspan="7">Loading...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -304,7 +304,7 @@
                 <div class="card">
                     <h2 class="page-title">Brands</h2>
                     <p id="brand-summary" class="view-summary" role="status" aria-live="polite">Loading counts…</p>
-                    <p class="muted">Write <code>{{brand:key}}</code> in an idea body; the draft resolves it to the right username for the platform it is rendered for. Drafts never carry the token to a post box — an unresolved token blocks publishing.</p>
+                    <p class="muted">Write <code>{{brand:key}}</code> in an idea body; the draft resolves it to the platform's ledger handle, or to the brand hashtag when that platform has no handle. Drafts never carry the token to a post box — an unknown brand blocks publishing.</p>
                     <div class="brand-add" role="group" aria-label="Add brand">
                         <div class="filter-group checkbox">
                             <input type="checkbox" id="brand-include-archived">
@@ -324,6 +324,11 @@
                             <div class="form-group">
                                 <label for="brand-name">Display name</label>
                                 <input type="text" id="brand-name" placeholder="e.g. OpenAI">
+                            </div>
+                            <div class="form-group">
+                                <label for="brand-hashtag">Baseline hashtag</label>
+                                <input type="text" id="brand-hashtag" placeholder="e.g. #OpenAI (optional)">
+                                <p class="muted">Used when a platform has no handle; blank derives it from the display name.</p>
                             </div>
                             <p id="brand-dialog-status" class="muted" role="status" aria-live="polite"></p>
                             <div class="dialog-actions">
@@ -370,12 +375,14 @@
                     <dl class="facts">
                         <dt>Mode</dt>
                         <dd id="sched-mode">-</dd>
+                        <dt>Publishing</dt>
+                        <dd id="sched-publish">-</dd>
                         <dt>Queue</dt>
                         <dd><span id="sched-queue-count">0</span> of <span id="sched-queue-total">0</span> contents shown</dd>
-                        <dt>Eligible now</dt>
-                        <dd><span id="sched-eligible-count">0</span> ready, <span id="sched-blocked-count">0</span> not eligible</dd>
-                        <dt>Next eligible</dt>
-                        <dd id="sched-next">nothing eligible</dd>
+                        <dt>Actionable now</dt>
+                        <dd><span id="sched-eligible-count">0</span> actionable, <span id="sched-blocked-count">0</span> waiting or blocked</dd>
+                        <dt>Next actionable</dt>
+                        <dd id="sched-next">nothing actionable</dd>
                         <dt>Halted</dt>
                         <dd id="sched-halted">no</dd>
                         <dt>Loop interval</dt>
@@ -395,6 +402,7 @@
                     <p class="muted"><label><input type="checkbox" id="sched-show-paused"> Show paused rows</label></p>
                     <p class="muted" id="sched-control-note">Mode changes apply to a running scheduler loop on its next tick.</p>
                     <p class="muted" id="sched-mode-note"></p>
+                    <p class="muted" id="sched-scope-note" role="status" hidden></p>
                 </div>
                 <div class="card">
                     <h2>Schedule</h2>

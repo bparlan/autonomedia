@@ -4,15 +4,16 @@ The scheduler types the draft this module returns and the preview endpoint shows
 it, so both sides cannot drift: an existing draft row wins, and only a first use
 rewrites the idea through the model, formats it and stores it.
 
-Brand tokens resolve *after* rewriting and *before* storage, so a stored body
-already contains the platform's username; an unresolved token survives as a
+Brand tokens resolve *before* rewriting and storage, so a stored body already
+contains the platform's username or hashtag; fallback hashtags also join the
+renderer envelope so a rewrite cannot drop them. An unknown token survives as a
 visible marker and an accompanying warning.
 """
 
 from typing import Any
 
 from autonomedia.ai.freellmapi import rewrite_for_platform
-from autonomedia.content.brands import resolve_brands
+from autonomedia.content.brands import resolve_brands_with_tags
 from autonomedia.content.render import draft_limit, idea_envelope, render_draft
 from autonomedia.core.config import settings
 from autonomedia.core.database import latest_content, save_content
@@ -43,14 +44,17 @@ async def _generate_draft(
         # the topic plus the link, which the model (or the template) can carry.
         topic = (idea.get("topic") or "").strip()
         source_text = f"{topic}\n\n{idea['link_url']}".strip()
-    source, warnings = resolve_brands(source_text, platform)
+    source, warnings, brand_hashtags = resolve_brands_with_tags(
+        source_text, platform
+    )
+    hashtags = [*envelope["hashtags"], *brand_hashtags]
     if not source.strip():
         raise ValueError("draft body is empty")
     rewrite = await rewrite_for_platform(
         platform,
         source,
         topic=idea.get("topic") or "",
-        hashtags=envelope["hashtags"],
+        hashtags=hashtags,
         mentions=envelope["mentions"],
         link=envelope["link"],
         disclose=envelope["disclose"],
@@ -58,7 +62,7 @@ async def _generate_draft(
     body = render_draft(
         platform,
         rewrite.text,
-        hashtags=envelope["hashtags"],
+        hashtags=hashtags,
         mentions=envelope["mentions"],
         link=envelope["link"],
         disclose=envelope["disclose"],

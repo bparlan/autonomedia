@@ -8,6 +8,7 @@ platforms a brand has no handle for.
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -76,6 +77,32 @@ def test_duplicate_key_is_a_case_insensitive_conflict(client):
     assert [brand["key"] for brand in client.get("/api/brands").json()] == ["OpenAI"]
 
 
+def test_opening_a_legacy_database_backfills_baseline_hashtags(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "legacy.db"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE brands ("
+            "key TEXT PRIMARY KEY COLLATE NOCASE, "
+            "display_name TEXT NOT NULL, "
+            "checked_at TIMESTAMP, "
+            "archived_at TIMESTAMP"
+            ")"
+        )
+        connection.execute(
+            "INSERT INTO brands (key, display_name) VALUES ('kalshi', 'Kalshi HQ')"
+        )
+
+    monkeypatch.setenv("AUTONOMEDIA_DB_PATH", str(path))
+    database.close_connection()
+    database.init_db()
+    try:
+        assert database.get_brand("kalshi")["hashtag"] == "#KalshiHQ"
+    finally:
+        database.close_connection()
+
+
 # --- Rename ----------------------------------------------------------------
 
 
@@ -93,6 +120,59 @@ def test_rename_updates_the_display_name_and_keeps_key_and_handles(client):
     assert brand["display_name"] == "OpenAI Inc"
     assert brand["handles"]["mastodon"]["username"] == "@OpenAI"
     assert client.get("/api/brands").json()[0]["display_name"] == "OpenAI Inc"
+
+
+def test_create_derives_the_baseline_hashtag_from_the_display_name(client):
+    response = _create(client, "Kalshi", display_name="Kalshi HQ")
+
+    assert response.status_code == 201
+    assert response.json()["hashtag"] == "#KalshiHQ"
+
+
+def test_create_stores_a_normalized_explicit_hashtag(client):
+    response = _create(client, "kalshi", hashtag="Kalshi_HQ")
+
+    assert response.status_code == 201
+    assert response.json()["hashtag"] == "#Kalshi_HQ"
+
+
+def test_patch_hashtag_keeps_the_key_and_display_name(client):
+    _create(client, "Kalshi", display_name="Kalshi HQ")
+
+    response = client.patch("/api/brands/kalshi", json={"hashtag": "#PredictionMarket"})
+
+    assert response.status_code == 200
+    brand = response.json()
+    assert brand["key"] == "Kalshi"
+    assert brand["display_name"] == "Kalshi HQ"
+    assert brand["hashtag"] == "#PredictionMarket"
+
+
+def test_clearing_the_hashtag_derives_it_from_the_display_name(client):
+    _create(client, "Kalshi", display_name="Kalshi HQ", hashtag="#Old")
+    client.patch("/api/brands/kalshi", json={"display_name": "Kalshi Inc"})
+
+    response = client.patch("/api/brands/kalshi", json={"hashtag": ""})
+
+    assert response.status_code == 200
+    assert response.json()["hashtag"] == "#KalshiInc"
+
+
+def test_rename_keeps_an_explicit_hashtag(client):
+    _create(client, "Kalshi", display_name="Kalshi HQ", hashtag="#Old")
+
+    response = client.patch("/api/brands/kalshi", json={"display_name": "Kalshi Inc"})
+
+    assert response.status_code == 200
+    assert response.json()["hashtag"] == "#Old"
+
+
+def test_patch_without_fields_is_rejected(client):
+    _create(client, "kalshi")
+
+    response = client.patch("/api/brands/kalshi", json={})
+
+    assert response.status_code == 422
 
 
 def test_rename_for_an_unknown_brand_is_not_found(client):

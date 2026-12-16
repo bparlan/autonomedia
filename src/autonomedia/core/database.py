@@ -232,6 +232,7 @@ CREATE TABLE IF NOT EXISTS posting_logs (
 CREATE TABLE IF NOT EXISTS brands (
     key TEXT PRIMARY KEY COLLATE NOCASE,
     display_name TEXT NOT NULL,
+    hashtag TEXT,
     checked_at TIMESTAMP,
     archived_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -1832,6 +1833,30 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
 
 
 # --- Brands: one handle per platform, rendered into drafts -------------------
+def _canonical_hashtag(value: str) -> str:
+    """Strip a hashtag to letters, digits and underscores."""
+    return "".join(char for char in value if char.isalnum() or char == "_")
+
+
+def brand_hashtag(display_name: str, key: str = "") -> str:
+    """Derive the baseline hashtag from a brand's display name."""
+    if not display_name:
+        display_name = key
+    tag = _canonical_hashtag(display_name)
+    if not tag:
+        tag = _canonical_hashtag(key)
+    return f"#{tag}" if tag else ""
+
+
+def normalize_brand_hashtag(value: str | None, display_name: str, key: str = "") -> str:
+    """Canonicalize an operator-supplied hashtag, deriving it when blank."""
+    raw = (value or "").strip().lstrip("#")
+    tag = _canonical_hashtag(raw)
+    if tag:
+        return f"#{tag}"
+    return brand_hashtag(display_name, key)
+
+
 def _brand_is_stale(checked_at: Any) -> bool:
     """True when the handle was never checked or the check has aged out."""
     if not checked_at:
@@ -1856,6 +1881,8 @@ def _group_brands(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
             brand = brands[key] = {
                 "key": key,
                 "display_name": row["display_name"],
+                "hashtag": row["hashtag"]
+                or brand_hashtag(row["display_name"], key),
                 "checked_at": row["checked_at"],
                 "archived_at": row["archived_at"],
                 "stale": _brand_is_stale(row["checked_at"]),
@@ -1871,7 +1898,7 @@ def _group_brands(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
 
 def _brand_select(where: str) -> str:
     return f"""
-        SELECT b.key, b.display_name, b.checked_at, b.archived_at,
+        SELECT b.key, b.display_name, b.hashtag, b.checked_at, b.archived_at,
                h.platform, h.username, h.profile_url
         FROM brands b
         LEFT JOIN brand_handles h ON h.brand_key = b.key
@@ -1898,12 +1925,20 @@ def get_brand(key: str) -> dict[str, Any] | None:
     return brands[0] if brands else None
 
 
-def create_brand(key: str, display_name: str | None = None) -> dict[str, Any] | None:
-    """Create a brand; ``None`` when the key already exists."""
+def create_brand(
+    key: str,
+    display_name: str | None = None,
+    hashtag: str | None = None,
+) -> dict[str, Any] | None:
+    """Create a brand; ``None`` when the key already exists.
+
+    The baseline hashtag is stored once; blank derives it from the display name.
+    """
     key = key.strip()
     if not key:
         return None
     display = (display_name or key).strip() or key
+    tag = normalize_brand_hashtag(hashtag, display, key)
     with _db_lock:
         conn = get_pool()
         taken = conn.execute(
@@ -1912,23 +1947,44 @@ def create_brand(key: str, display_name: str | None = None) -> dict[str, Any] | 
         if taken:
             return None
         conn.execute(
-            "INSERT INTO brands (key, display_name) VALUES (?, ?)", (key, display)
+            "INSERT INTO brands (key, display_name, hashtag) VALUES (?, ?, ?)",
+            (key, display, tag),
         )
         conn.commit()
     return get_brand(key)
 
 
-def update_brand(key: str, display_name: str) -> dict[str, Any] | None:
-    """Rename a brand, keeping its key and handles."""
+def update_brand(
+    key: str,
+    display_name: str | None = None,
+    hashtag: str | None = None,
+) -> dict[str, Any] | None:
+    """Rename a brand and/or set its baseline hashtag, keeping its key.
+
+    Omitting a field keeps the stored value. An empty hashtag derives a new one
+    from the resulting display name.
+    """
+    brand = get_brand(key)
+    if brand is None:
+        return None
+    display = (
+        brand["display_name"]
+        if display_name is None
+        else (display_name.strip() or brand["display_name"])
+    )
+    tag = (
+        brand["hashtag"]
+        if hashtag is None
+        else normalize_brand_hashtag(hashtag, display, brand["key"])
+    )
     with _db_lock:
         conn = get_pool()
-        cursor = conn.execute(
-            "UPDATE brands SET display_name = ? WHERE key = ? COLLATE NOCASE",
-            (display_name.strip(), key),
+        conn.execute(
+            "UPDATE brands SET display_name = ?, hashtag = ? "
+            "WHERE key = ? COLLATE NOCASE",
+            (display, tag, brand["key"]),
         )
         conn.commit()
-        if cursor.rowcount == 0:
-            return None
     return get_brand(key)
 
 
@@ -2020,7 +2076,7 @@ def archive_brand(key: str, archived: bool = True) -> dict[str, Any] | None:
 
 
 def brand_index() -> dict[str, dict[str, Any]]:
-    """Return ``{casefolded key: {key, handles: {platform: username}}}``.
+    """Return ``{casefolded key: {key, display_name, handles}}``.
 
     One query loads every brand and handle so token resolution does not issue
     a query per token. A brand with no handles is present with an empty map,
@@ -2030,7 +2086,7 @@ def brand_index() -> dict[str, dict[str, Any]]:
     with _db_lock:
         rows = get_pool().execute(
             """
-            SELECT b.key, h.platform, h.username
+            SELECT b.key, b.display_name, b.hashtag, h.platform, h.username
             FROM brands b
             LEFT JOIN brand_handles h ON h.brand_key = b.key
             ORDER BY b.key COLLATE NOCASE, h.platform
@@ -2040,7 +2096,13 @@ def brand_index() -> dict[str, dict[str, Any]]:
     for row in rows:
         entry = index.setdefault(
             row["key"].casefold(),
-            {"key": row["key"], "handles": {}},
+            {
+                "key": row["key"],
+                "display_name": row["display_name"],
+                "hashtag": row["hashtag"]
+                or brand_hashtag(row["display_name"], row["key"]),
+                "handles": {},
+            },
         )
         if row["platform"]:
             entry["handles"][row["platform"]] = canonical_handle(
@@ -2214,6 +2276,9 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             "observed_text TEXT",
             "evidence_path TEXT",
         ],
+        "brands": [
+            "hashtag TEXT",
+        ],
     }
     for table, cols in columns.items():
         existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
@@ -2221,6 +2286,14 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             col_name = col_def.split()[0]
             if col_name not in existing:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_def}")
+    # Baselines added after a brand existed derive from its display name; an
+    # operator-supplied tag is stored once and never follows later renames.
+    for row in conn.execute("SELECT key, display_name, hashtag FROM brands").fetchall():
+        if not (row["hashtag"] or "").strip():
+            conn.execute(
+                "UPDATE brands SET hashtag = ? WHERE key = ?",
+                (brand_hashtag(row["display_name"], row["key"]), row["key"]),
+            )
     # Pacing history lives in post_history; these four ideas columns were
     # written and read by nobody, and the additive list must not resurrect
     # them on a legacy file that still carries them.

@@ -1,3 +1,27 @@
+## [Unreleased]
+
+### Added
+- Brands carry an operator-editable baseline hashtag. `POST /api/brands` and
+  `PATCH /api/brands/{key}` accept `hashtag`; a blank or omitted value derives
+  from the display name, and the Brands view adds a Baseline hashtag column with
+  an inline editor.
+
+### Changed
+- A known brand with no handle for a platform now renders its stored baseline
+  hashtag (for example `#Kalshi`) instead of `⟨unresolved:<key>⟩`. An unknown
+  brand key still renders the unresolved marker, reports a warning and blocks
+  publish.
+- The Ideas workbench is a dense queue: one expanded detail row at a time with
+  base content, cadence, drafts and idea controls; humanized status chips and
+  filter labels; a header count fed by `GET /api/ideas/summary`; and keyboard
+  navigation (`n` new, `/` search, `j`/`k` move, `Enter` open, `Esc` close).
+- The dashboard activates the vendored Gruvbox theme, merges draft coverage and
+  warnings into one Drafts cell, and exposes row-level **Approve latest drafts**
+  and **Edit draft** actions behind confirmation dialogs. The Contents, Brands,
+  Platforms and Scheduler views share the same seven-column table language and
+  detail rows; the Scheduler gate strip names the blocking, paused and publishing
+  platform.
+
 ## [0.17.0] - 2026-12-14
 
 The per-idea repeat policy (M25): each idea carries its own cadence and an

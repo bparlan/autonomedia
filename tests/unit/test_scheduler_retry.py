@@ -233,6 +233,72 @@ def test_schedule_view_blocks_a_compose_only_platform(db, monkeypatch):
     assert scheduler.select_next(view) is None
 
 
+def test_schedule_view_reports_dry_rows_as_waiting_not_actionable(db, monkeypatch):
+    """A due row in dry mode is waiting on the mode, not blocked or ready."""
+    _idea_id, content_id = _due_content()
+    monkeypatch.setenv("SCHEDULER_MODE", "dry")
+
+    view = scheduler.schedule_view(datetime.now(UTC), check_session=False)
+    row = next(row for row in view["rows"] if row["content_id"] == content_id)
+
+    assert row["state"] == "waiting"
+    assert row["state_reason"] == "scheduler mode is dry"
+    assert row["actionable"] is False
+    assert view["counts"]["waiting"] == 1
+    assert view["counts"]["actionable"] == 0
+
+
+def test_schedule_view_marks_a_live_due_row_actionable(db, monkeypatch):
+    """With live mode and publishing on, the gate and the counts agree."""
+    _idea_id, content_id = _due_content()
+    monkeypatch.setenv("SCHEDULER_MODE", "live")
+
+    view = scheduler.schedule_view(datetime.now(UTC), check_session=False)
+    row = next(row for row in view["rows"] if row["content_id"] == content_id)
+
+    assert row["state"] == "ready"
+    assert row["state_reason"] is None
+    assert row["actionable"] is True
+    assert view["counts"]["actionable"] == 1
+    assert scheduler.select_next(view)["content_id"] == content_id
+
+
+def test_link_window_scope_idea_ignores_another_ideas_link(db, monkeypatch):
+    """Scoping the link window to an idea lets another idea reuse the link."""
+    link = "https://example.test/shared"
+    monkeypatch.setenv("PUBLISH_PLATFORMS", "mastodon,linkedin")
+    monkeypatch.setenv("SCHEDULER_MODE", "live")
+    other_idea, other_content = _due_content("mastodon", link_url=link)
+    db.execute(
+        "INSERT INTO post_history "
+        "(idea_id, platform, status, published_url, last_posted_at, content_id) "
+        "VALUES (?, 'mastodon', 'published', ?, ?, ?)",
+        (
+            other_idea,
+            "https://example.test/@operator/1",
+            (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
+            other_content,
+        ),
+    )
+    db.commit()
+    _target_idea, target_content = _due_content("linkedin", link_url=link)
+
+    monkeypatch.setenv("SCHED_LINK_WINDOW_SCOPE", "global")
+    global_view = scheduler.schedule_view(datetime.now(UTC), check_session=False)
+    global_row = next(
+        row for row in global_view["rows"] if row["content_id"] == target_content
+    )
+    assert "link used within the window" in global_row["blocks"]
+
+    monkeypatch.setenv("SCHED_LINK_WINDOW_SCOPE", "idea")
+    scoped_view = scheduler.schedule_view(datetime.now(UTC), check_session=False)
+    scoped_row = next(
+        row for row in scoped_view["rows"] if row["content_id"] == target_content
+    )
+    assert "link used within the window" not in scoped_row["blocks"]
+    assert scoped_row["actionable"] is True
+
+
 def test_schedule_view_blocks_everything_when_live_publishing_is_disabled(
     db, monkeypatch
 ):
