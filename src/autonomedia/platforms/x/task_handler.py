@@ -8,6 +8,7 @@ from typing import Any
 from autonomedia.browser.provider import BrowserProvider
 from autonomedia.core.config import settings
 from autonomedia.core.platform.base import PlatformHandler
+from autonomedia.core.platform.proof import absolute, find_post_link
 
 logger = logging.getLogger("x_handler")
 
@@ -102,6 +103,15 @@ class XHandler(PlatformHandler):
         # Ensure link is at the end
         link = f"\n\n{article_link}"
         return content.rstrip() + link
+
+    async def published_link(self, page: Any, handle: str, body: str) -> str | None:
+        """X stays on the home feed after posting; read the profile instead."""
+        base = settings.platform_url("x").rstrip("/")
+        user = handle.lstrip("@")
+        href = await find_post_link(
+            page, f"{base}/{user}", body, rf"/{re.escape(user)}/status/\d+"
+        )
+        return absolute(base, href.split("?", 1)[0]) if href else None
 
     async def find_composer(self, page: Any) -> Any:
         """Return X's inline composer without clicking a submit control."""

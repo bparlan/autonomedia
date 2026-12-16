@@ -1,10 +1,19 @@
-"""Threads composer handler."""
+"""Threads composer handler.
 
+Read from threads.com (Dec 2026): the feed has no editor. **New thread** opens
+a dialog holding a Lexical editor (``role="textbox"``, ``aria-placeholder=
+"What's new?"``). The feed also shows a "Post" button of its own, so publish
+looks for the submit inside the composer's dialog. Posts on the profile link
+to ``/@<handle>/post/<code>``.
+"""
+
+import re
 from typing import Any
 
 from autonomedia.browser.provider import BrowserProvider
 from autonomedia.core.config import settings
 from autonomedia.core.platform.base import PlatformHandler
+from autonomedia.core.platform.proof import absolute, find_post_link
 
 
 class ThreadsHandler(PlatformHandler):
@@ -17,7 +26,12 @@ class ThreadsHandler(PlatformHandler):
     }
     LIMIT = 500
     COMPOSER_PLACEHOLDERS = ("Start a thread...", "What's new?", "Write something")
-    CLASSIC_COMPOSER_SELECTOR = "div[contenteditable='true']"
+    CLASSIC_COMPOSER_SELECTOR = (
+        "div[role='dialog'] div[contenteditable='true'][role='textbox'], "
+        "div[contenteditable='true'][data-lexical-editor='true']"
+    )
+    OPEN_COMPOSER_BUTTONS = ("New thread", "Create")
+    COMPOSER_WAIT_MS = 10_000
 
     def format_post(
         self, content: str, tags: list[str], link: str | None = None
@@ -36,14 +50,31 @@ class ThreadsHandler(PlatformHandler):
         return body[:room].rstrip() + "..." + suffix
 
     async def find_composer(self, page: Any) -> Any:
-        for placeholder in self.COMPOSER_PLACEHOLDERS:
-            composer = page.get_by_placeholder(placeholder)
-            if await composer.count():
-                return composer.first
-        classic = page.locator(self.CLASSIC_COMPOSER_SELECTOR)
-        if await classic.count():
-            return classic.first
+        """The open editor, opening the New thread dialog first when needed."""
+        editor = page.locator(self.CLASSIC_COMPOSER_SELECTOR)
+        if await editor.count():
+            return editor.first
+        for name in self.OPEN_COMPOSER_BUTTONS:
+            trigger = page.get_by_role("button", name=name, exact=True).first
+            if await trigger.count():
+                await trigger.click()  # opens the dialog; never a submit
+                try:
+                    await editor.first.wait_for(
+                        state="visible", timeout=self.COMPOSER_WAIT_MS
+                    )
+                except Exception as exc:  # noqa: BLE001 - reported below
+                    raise ValueError("Compose area not found") from exc
+                return editor.first
         raise ValueError("Compose area not found")
+
+    async def published_link(self, page: Any, handle: str, body: str) -> str | None:
+        base = settings.platform_url("threads").rstrip("/")
+        user = handle.lstrip("@")
+        post = rf"/@{re.escape(user)}/post/[A-Za-z0-9_-]+"
+        href = await find_post_link(page, f"{base}/@{user}", body, post)
+        # A post's media and reply views hang off its address (…/media).
+        match = re.search(post, href or "")
+        return absolute(base, match.group(0)) if match else None
 
     async def compose(
         self, content: str, options: dict[str, Any] | None = None

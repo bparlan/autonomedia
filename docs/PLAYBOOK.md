@@ -196,6 +196,23 @@ the checklist; `uv run autonomedia-ideas first-post [platform]` prints it.
 6. **You confirmed it**: open the link, look at the post, press **Confirm first
    post** (or `first-post <platform> --confirm`).
 
+Per-platform notes (read from the live sites, Dec 2026):
+
+- **Bluesky / Threads**: the composer is a dialog behind **New post** /
+  **New thread**; the app opens it. After posting the site stays on the feed,
+  so the proof link is read from your profile.
+- **X**: inline composer; proof from your profile (`/<handle>/status/<id>`).
+- **LinkedIn**: **Start a post** opens the editor; the proof link is rebuilt
+  from the activity id on your recent-activity page.
+- **Facebook Pages**: posts go to the Page, never your personal feed. The app
+  refuses to type while this profile acts as you: press **Connect** for
+  Facebook Pages, open your Page in that window, press **Switch Now**, close
+  it, then retry. Its live check reads the page shell (a direct request is
+  answered with HTTP 400).
+- A composer that cannot be found while the session is live, a read-back that
+  differs, or a missing Post button is a plain failure: nothing was clicked,
+  nothing is halted. Only a real sign-out or an unproven click halts.
+
 Confirming is recorded (`platform.confirmed`) and stored, so it survives the
 event archive. **Withdraw** (or `--undo "why"`) returns the platform to manual
 posts only. Until then the queue shows `first post not confirmed` and the panel

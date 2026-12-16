@@ -161,12 +161,31 @@ def test_a_return_path_bounce_needs_a_refresh(tmp_path):
 
     result = asyncio.run(
         health.check_platform(
-            "facebook_pages", profile_dir=profile, provider_factory=launch
+            "facebook_pages",
+            profile_dir=profile,
+            provider_factory=launch,
+            dom_timeout=0,
         )
     )
 
     assert result["live"] is False
     assert result["reason"].startswith("login redirect")
+
+
+@pytest.mark.parametrize(("shell", "live"), [("signed_in", True), ("guest", False)])
+def test_facebook_reads_its_shell_before_the_http_probe(tmp_path, shell, live):
+    """A direct request answers 400 (Dec 2026); the rendered shell decides."""
+    profile = _profile(tmp_path, "facebook_pages")
+    launch = _Launch(_Context(_Response(400), shell=shell))
+
+    result = asyncio.run(
+        health.check_platform(
+            "facebook_pages", profile_dir=profile, provider_factory=launch
+        )
+    )
+
+    assert result["live"] is live
+    assert launch.context.request.urls == []
 
 
 def test_a_redirect_that_is_not_a_login_is_inconclusive(tmp_path):
@@ -175,7 +194,10 @@ def test_a_redirect_that_is_not_a_login_is_inconclusive(tmp_path):
 
     result = asyncio.run(
         health.check_platform(
-            "facebook_pages", profile_dir=profile, provider_factory=launch
+            "facebook_pages",
+            profile_dir=profile,
+            provider_factory=launch,
+            dom_timeout=0,
         )
     )
 

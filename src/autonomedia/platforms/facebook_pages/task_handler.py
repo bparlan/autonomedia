@@ -1,10 +1,27 @@
-"""Facebook Pages composer handler."""
+"""Facebook Pages composer handler.
 
+A Page is posted to from the Page itself, acting *as* the Page. The home feed
+(facebook.com) is the personal profile's ("What's on your mind, <name>?"), so
+composing there would post to the personal timeline. Read Dec 2026: on the
+Page, a profile acting as the person sees **Switch Now**; only after switching
+does the Page's composer post as the Page. This handler goes to the Page and
+refuses to type while that switch is still offered.
+"""
+
+import re
 from typing import Any
 
 from autonomedia.browser.provider import BrowserProvider
+from autonomedia.browser.session import read_session
 from autonomedia.core.config import settings
-from autonomedia.core.platform.base import PlatformHandler
+from autonomedia.core.platform.base import IdentityMismatch, PlatformHandler
+from autonomedia.core.platform.proof import absolute, find_post_link
+
+SWITCH_TO_PAGE = re.compile(r"^Switch now$", re.IGNORECASE)
+OPEN_COMPOSER = re.compile(
+    r"^(What's on your mind|Create post|Write something)", re.IGNORECASE
+)
+POST_LINK = r"/(?:[^/?#]+/posts/(?:\d+|pfbid[0-9A-Za-z]+)|permalink\.php\?story_fbid=)"
 
 
 class FacebookPagesHandler(PlatformHandler):
@@ -22,9 +39,15 @@ class FacebookPagesHandler(PlatformHandler):
         "Create post",
     )
     CLASSIC_COMPOSER_SELECTOR = (
-        "div[contenteditable='true'][role='textbox'], "
-        "div[contenteditable='true'], textarea"
+        "div[role='dialog'] div[contenteditable='true'][role='textbox']"
     )
+    COMPOSER_WAIT_MS = 10_000
+
+    def start_url(self, handle: str | None) -> str:
+        """The Page itself; the home feed belongs to the personal profile."""
+        if handle and re.match(r"^https?://", handle):
+            return handle  # the Page URL recorded at connect
+        return settings.platform_url("facebook_pages")
 
     def format_post(
         self, content: str, tags: list[str], link: str | None = None
@@ -43,14 +66,37 @@ class FacebookPagesHandler(PlatformHandler):
         return body[:room].rstrip() + "..." + suffix
 
     async def find_composer(self, page: Any) -> Any:
-        for placeholder in self.COMPOSER_PLACEHOLDERS:
-            composer = page.get_by_placeholder(placeholder)
-            if await composer.count():
-                return composer.first
-        classic = page.locator(self.CLASSIC_COMPOSER_SELECTOR)
-        if await classic.count():
-            return classic.first
+        """The Page's post dialog editor, only while acting as the Page."""
+        if await page.get_by_role("button", name=SWITCH_TO_PAGE).count():
+            raise IdentityMismatch(
+                "this browser profile is acting as your personal account, not "
+                "the Page (Switch Now is offered). On Platforms press Connect "
+                "for Facebook Pages, open your Page in that window, press "
+                "Switch Now, close it, then retry"
+            )
+        editor = page.locator(self.CLASSIC_COMPOSER_SELECTOR)
+        if await editor.count():
+            return editor.first
+        trigger = page.get_by_role("button", name=OPEN_COMPOSER).first
+        if await trigger.count():
+            await trigger.click()  # opens the post dialog; never a submit
+            try:
+                await editor.first.wait_for(
+                    state="visible", timeout=self.COMPOSER_WAIT_MS
+                )
+            except Exception as exc:  # noqa: BLE001 - reported below
+                raise ValueError("Compose area not found") from exc
+            return editor.first
         raise ValueError("Compose area not found")
+
+    async def published_link(self, page: Any, handle: str, body: str) -> str | None:
+        page_url = self.start_url(handle)
+        href = await find_post_link(page, page_url, body, POST_LINK)
+        if not href:
+            return None
+        if "permalink.php" not in href:
+            href = href.split("?", 1)[0]
+        return absolute("https://www.facebook.com", href)
 
     async def compose(
         self, content: str, options: dict[str, Any] | None = None
@@ -62,7 +108,8 @@ class FacebookPagesHandler(PlatformHandler):
             self.browser_data_dir, task_id=self.task_id
         ) as context:
             page = context.pages[0] if context.pages else await context.new_page()
-            await page.goto(settings.platform_url("facebook_pages"))
+            handle = (read_session(self.browser_data_dir) or {}).get("handle")
+            await page.goto(self.start_url(handle))
             await self.random_delay(1.0, 3.0)
             composer = await self.find_composer(page)
             await self.type_like_human(composer, content)

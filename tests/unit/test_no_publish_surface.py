@@ -29,6 +29,8 @@ PLATFORM_SOURCE_IDS = [path.relative_to(ROOT).as_posix() for path in PLATFORM_SO
 # Substrings that only belong to a submit control. Anything matching one of
 # these lives in the publish path this milestone deleted.
 SUBMIT_SELECTOR_PATTERNS = (
+    # Bluesky's submit (data-testid / aria-label); it belongs in publish.py.
+    re.compile(r"composerPublishBtn|Publish post", re.IGNORECASE),
     re.compile(r"\[type\s*=\s*[\"']?submit", re.IGNORECASE),
     re.compile(r"\.btn-primary", re.IGNORECASE),
     re.compile(
@@ -61,6 +63,12 @@ HANDLER_IDS = [
 # a submit control - fails the guard.
 CLICK_RECEIVERS = {
     "src/autonomedia/platforms/linkedin/task_handler.py": {"trigger", "editor"},
+    # Bluesky's composer is a dialog behind a "New post" button.
+    "src/autonomedia/platforms/bluesky/task_handler.py": {"trigger"},
+    # Threads opens a "New thread" dialog; a Facebook Page opens its post
+    # dialog from "What's on your mind?". Openers only, never a submit.
+    "src/autonomedia/platforms/threads/task_handler.py": {"trigger"},
+    "src/autonomedia/platforms/facebook_pages/task_handler.py": {"trigger"},
 }
 
 

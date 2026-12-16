@@ -8,6 +8,7 @@ from typing import Any
 
 from autonomedia.browser.provider import BrowserProvider
 from autonomedia.core.platform.base import PlatformHandler
+from autonomedia.core.platform.proof import find_post_link
 
 
 # Lazy import to avoid circular dependency
@@ -79,6 +80,27 @@ class LinkedInHandler(PlatformHandler):
         "div[role='dialog'] div[contenteditable='true'], "
         "textarea[aria-label='Post editor']"
     )
+
+    # Your own posts on /in/<slug>/recent-activity/all/ carry no feed link,
+    # only an analytics link with the activity URN (read Dec 2026); the post
+    # itself lives at /feed/update/urn:li:<kind>:<id>/.
+    POST_URN = re.compile(r"urn:li:(activity|share|ugcPost):(\d+)")
+
+    async def published_link(self, page: Any, handle: str, body: str) -> str | None:
+        base = get_settings().platform_url("linkedin").rstrip("/")
+        slug = re.search(r"/in/([^/?#]+)", handle or "")
+        if not slug:
+            return None
+        href = await find_post_link(
+            page,
+            f"{base}/in/{slug.group(1)}/recent-activity/all/",
+            body,
+            r"urn:li:(?:activity|share|ugcPost):\d+",
+        )
+        match = self.POST_URN.search(href or "")
+        if not match:
+            return None
+        return f"{base}/feed/update/urn:li:{match.group(1)}:{match.group(2)}/"
 
     def __init__(
         self,

@@ -1,5 +1,14 @@
-"""Bluesky composer handler."""
+"""Bluesky composer handler.
 
+Bluesky's web app (read from bsky.app, Dec 2026) has no composer on the feed:
+"What's up?" is only a prompt and **New post** opens a dialog holding a
+ProseMirror editor (its submit control is publish's business, in
+``publish.publish``). After posting the app stays on the feed, so
+the proof is the newest matching post on the profile page, whose items are
+``[data-testid="feedItem-by-<handle>"]`` linking ``/profile/<handle>/post/<rkey>``.
+"""
+
+import re
 from typing import Any
 
 from autonomedia.browser.provider import BrowserProvider
@@ -18,9 +27,14 @@ class BlueskyHandler(PlatformHandler):
     LIMIT = 300
     COMPOSER_PLACEHOLDERS = ("What's up?", "Share your thoughts", "Write something")
     CLASSIC_COMPOSER_SELECTOR = (
+        "div.ProseMirror[contenteditable='true'], "
         "div[contenteditable='true'][data-lexical-editor='true'], "
         "div[contenteditable='true']"
     )
+    OPEN_COMPOSER_BUTTONS = ("New post", "Compose new post")
+    COMPOSER_WAIT_MS = 10_000
+    PROOF_ATTEMPTS = 6
+    PROOF_WAIT_MS = 2_500
 
     def format_post(
         self, content: str, tags: list[str], link: str | None = None
@@ -40,14 +54,50 @@ class BlueskyHandler(PlatformHandler):
         return body[:room].rstrip() + "..." + suffix
 
     async def find_composer(self, page: Any) -> Any:
-        for placeholder in self.COMPOSER_PLACEHOLDERS:
-            composer = page.get_by_placeholder(placeholder)
-            if await composer.count():
-                return composer.first
-        classic = page.locator(self.CLASSIC_COMPOSER_SELECTOR)
-        if await classic.count():
-            return classic.first
+        """The open editor, opening the New post dialog first when needed."""
+        editor = page.locator(self.CLASSIC_COMPOSER_SELECTOR)
+        if await editor.count():
+            return editor.first
+        for name in self.OPEN_COMPOSER_BUTTONS:
+            trigger = page.get_by_role("button", name=name, exact=True).first
+            if await trigger.count():
+                await trigger.click()  # opens the dialog; never a submit
+                try:
+                    await editor.first.wait_for(
+                        state="visible", timeout=self.COMPOSER_WAIT_MS
+                    )
+                except Exception as exc:  # noqa: BLE001 - reported below
+                    raise ValueError("Compose area not found") from exc
+                return editor.first
         raise ValueError("Compose area not found")
+
+    async def published_link(self, page: Any, handle: str, body: str) -> str | None:
+        """Find the new post on the profile by its opening text."""
+        base = settings.platform_url("bluesky").rstrip("/")
+        handle = handle.lstrip("@")
+        # Bluesky shortens displayed links; match on the words before any URL.
+        needle = " ".join(body.split("http", 1)[0].split())[:60]
+        post_link = re.compile(rf"/profile/{re.escape(handle)}/post/[A-Za-z0-9]+$")
+        for attempt in range(self.PROOF_ATTEMPTS):
+            if attempt:
+                await page.wait_for_timeout(self.PROOF_WAIT_MS)
+            try:
+                await page.goto(f"{base}/profile/{handle}")
+            except Exception:  # noqa: BLE001 - a slow load: try again
+                continue
+            await page.wait_for_timeout(1_500)
+            items = page.locator(f"[data-testid='feedItem-by-{handle}']")
+            for index in range(min(await items.count(), 10)):
+                item = items.nth(index)
+                if needle not in " ".join((await item.inner_text()).split()):
+                    continue
+                anchors = item.locator("a[href]")
+                for anchor in range(await anchors.count()):
+                    href = await anchors.nth(anchor).get_attribute("href") or ""
+                    path = href.split("?", 1)[0]
+                    if post_link.search(path):
+                        return href if href.startswith("http") else base + path
+        return None
 
     async def compose(
         self, content: str, options: dict[str, Any] | None = None

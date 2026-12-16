@@ -52,7 +52,7 @@ LOGIN_MARKERS = (
 # The page-based platforms: Bluesky keeps its OAuth session in IndexedDB, so
 # its shell is the only proof; x.com answers 403 to headless requests whatever
 # the cookies are (bot wall), so its shell decides instead of its HTTP status.
-DOM_PLATFORMS = frozenset({"bluesky", "x"})
+DOM_PLATFORMS = frozenset({"bluesky", "x", "facebook_pages"})
 
 X_SIGNED_IN_SELECTOR = '[data-testid="SideNav_AccountSwitcher_Button"]'
 X_SHELL_JS = (
@@ -66,6 +66,21 @@ X_SHELL_JS = (
     " return 'unknown';"
     "}"
 )
+
+# Facebook answers a direct request for an authenticated page with HTTP 400
+# (Dec 2026), so its shell decides: the account menu means signed in, the
+# login form means signed out. The HTTP probe stays as the fallback.
+FACEBOOK_SHELL_JS = (
+    "() => {"
+    " if (document.querySelector('[aria-label=\"Account, your profile\"],"
+    " [aria-label=\"Your profile\"]')) return 'signed_in';"
+    " if (document.querySelector('input[name=\"email\"]')"
+    " && document.querySelector('input[name=\"pass\"]')) return 'guest';"
+    " if (location.href.includes('/login')) return 'guest';"
+    " return 'unknown';"
+    "}"
+)
+SHELL_JS = {"x": X_SHELL_JS, "facebook_pages": FACEBOOK_SHELL_JS}
 
 PROBE_TIMEOUT_MS = 15_000
 DOM_TIMEOUT = 15.0
@@ -104,7 +119,7 @@ async def _shell_state(context: Any, platform: str, page: Any, url: str) -> bool
     if platform == "bluesky":
         return True if await session_present(context, platform, page, url) else None
     try:
-        state = await page.evaluate(X_SHELL_JS)
+        state = await page.evaluate(SHELL_JS[platform])
     except Exception:  # noqa: BLE001 - the page may be mid-redirect
         return None
     if state == "signed_in":

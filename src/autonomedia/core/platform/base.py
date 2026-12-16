@@ -24,6 +24,10 @@ class PostingDisabled(RuntimeError):
     """Publishing is not implemented: the runtime only composes drafts."""
 
 
+class IdentityMismatch(ValueError):
+    """The browser is signed in, but as someone other than the account to post as."""
+
+
 class PlatformHandler(ABC):
     """Abstract base class for platform-specific handlers.
 
@@ -37,6 +41,16 @@ class PlatformHandler(ABC):
     body for its platform, and ``compose`` types that rendered text into the
     site's composer without submitting.
     """
+
+    # Publish hooks (see ``publish.publish``). ``start_url`` is where the
+    # composer lives; a platform whose site stays on the feed after posting
+    # finds the new post's link itself (``published_link``). Both read-only.
+    def start_url(self, handle: str | None) -> str:
+        return settings.platform_url(self.get_platform_name())
+
+    async def published_link(self, page: Any, handle: str, body: str) -> str | None:
+        """The permalink of the post just published, or ``None`` if unseen."""
+        return None
 
     # Platform-specific constants (default values, can be overridden)
     CHARACTER_LIMITS: dict[str, int] = {

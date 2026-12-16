@@ -38,7 +38,10 @@ from autonomedia.core.database import (
     get_post_history,
 )
 from autonomedia.core.platform import get_handler
+from autonomedia.core.platform.base import IdentityMismatch
 from autonomedia.core.status import (
+    FAILED,
+    GREEN,
     NEEDS_AUTH,
     NEEDS_REVIEW,
     PUBLISHED,
@@ -54,6 +57,20 @@ PUBLISHABLE_PLATFORMS = frozenset(
     {"mastodon", "linkedin", "x", "bluesky", "threads", "facebook_pages"}
 )
 PUBLISH_BUTTON = re.compile(r"^(Publish|Post|Toot)$", re.IGNORECASE)
+# Submit controls that are not a button named as above (read from the live
+# sites). Submit selectors live only here, never in a platform module.
+PUBLISH_BUTTON_SELECTORS = {
+    # aria-label "Publish post" inside the New post dialog (bsky.app, Dec 2026).
+    "bluesky": "[data-testid='composerPublishBtn']",
+    # The inline composer's "Post"; "Schedule post" sits next to it (x.com).
+    "x": "[data-testid='tweetButtonInline']",
+}
+# A two-step post dialog (Facebook Pages) asks for "Next" before "Post".
+NEXT_BUTTON = re.compile(r"^Next$", re.IGNORECASE)
+
+
+class PublishButtonMissing(RuntimeError):
+    """No submit control appeared: nothing was clicked."""
 # Each platform exposes its permalink in a different URL shape.
 PERMALINKS = {
     # /@user/123, /@user@host/123 (Mastodon 4.6 UI) and /web/@user/123.
@@ -64,11 +81,14 @@ PERMALINKS = {
     "bluesky": re.compile(r"/profile/[^/]+/post/[A-Za-z0-9]+(?:$|[?#])"),
     # /@user/post/<shortcode>.
     "threads": re.compile(r"/@[^/]+/post/[A-Za-z0-9_-]+(?:$|[?#])"),
-    # /feed/update/urn:li:share:<id> or /feed/update/urn:li:ugcPost:<id>.
-    "linkedin": re.compile(r"/feed/update/urn:li:(?:share|ugcPost):\d+(?:$|[?#])"),
-    # /<page>/posts/<id> or /permalink.php?story_fbid=<id>.
+    # /feed/update/urn:li:(share|ugcPost|activity):<id>[/].
+    "linkedin": re.compile(
+        r"/feed/update/urn:li:(?:share|ugcPost|activity):\d+/?(?:$|[?#])"
+    ),
+    # /<page>/posts/<id|pfbid…> or /permalink.php?story_fbid=<id>.
     "facebook_pages": re.compile(
-        r"/(?:posts/\d+|permalink\.php\?story_fbid=\d+)(?:$|[?#&])"
+        r"/(?:posts/(?:\d+|pfbid[0-9A-Za-z]+)|permalink\.php\?story_fbid=\w+)"
+        r"(?:$|[?#&/])"
     ),
 }
 
@@ -230,17 +250,50 @@ async def _composer_present(page: Page, handler: Any) -> bool:
     return await page.locator(handler.CLASSIC_COMPOSER_SELECTOR).count() > 0
 
 
-async def _click_publish(page: Page, composer: Any) -> None:
-    """Find the composer's own submit control and click it once."""
-    button = (
-        composer.locator("xpath=ancestor::form[1]")
-        .get_by_role("button", name=PUBLISH_BUTTON)
-        .first
-    )
-    if not await button.count():
-        button = page.get_by_role("button", name=PUBLISH_BUTTON).first
-    await button.wait_for(state="visible", timeout=10_000)
+async def _click_publish(page: Page, composer: Any, platform: str) -> None:
+    """Find the composer's own submit control and click it once.
+
+    The search narrows to the composer's form, then its dialog, then the page,
+    so a feed-level "Post" behind a dialog (Threads) is never the one clicked.
+    Raises ``PublishButtonMissing`` when nothing appears: nothing was clicked.
+    """
+    selector = PUBLISH_BUTTON_SELECTORS.get(platform)
+    if selector:
+        button = page.locator(selector).first
+    else:
+        button = await _scoped_button(page, composer, PUBLISH_BUTTON)
+        if button is None:
+            step = await _scoped_button(page, composer, NEXT_BUTTON)
+            if step is not None:
+                await step.click()
+                await page.wait_for_timeout(1_500)
+                button = await _scoped_button(page, composer, PUBLISH_BUTTON)
+    if button is None:
+        raise PublishButtonMissing("publish button not found; nothing was clicked")
+    try:
+        await button.wait_for(state="visible", timeout=10_000)
+    except Exception as exc:  # noqa: BLE001 - mapped to a plain failure
+        raise PublishButtonMissing(
+            "publish button never became visible; nothing was clicked"
+        ) from exc
     await button.click()
+
+
+async def _scoped_button(page: Page, composer: Any, name: re.Pattern[str]) -> Any:
+    for scope in (
+        composer.locator("xpath=ancestor::form[1]"),
+        composer.locator("xpath=ancestor::*[@role='dialog'][1]"),
+    ):
+        try:
+            if not await scope.count():
+                continue
+        except Exception:  # noqa: BLE001 - detached composer: try the next scope
+            continue
+        button = scope.get_by_role("button", name=name).first
+        if await button.count():
+            return button
+    button = page.get_by_role("button", name=name).first
+    return button if await button.count() else None
 
 
 async def _status_from_profile(
@@ -302,24 +355,28 @@ async def _confirm_publish(
 
     session = read_session(profile_dir) or {}
     handle = session.get("handle")
-    # Only Mastodon has a stable public account timeline we can scan without a
-    # second platform-specific URL scheme. The other platforms rely on the
-    # post-click permalink and park on ambiguity instead of guessing.
+    # No permalink after the click: look for the new post where the platform
+    # lists the account's posts (Mastodon's timeline here; other platforms
+    # through their handler's ``published_link``). Nothing found means review,
+    # never a guess.
+    url: str | None = None
     if handle and platform == "mastodon":
         url = await _status_from_profile(
             page, settings.platform_url(platform), handle, body, platform
         )
-        if url:
-            observed = None
-            article = page.locator("article").first
-            if await article.count():
-                observed = (await article.inner_text()).strip()
-            return {
-                "status": PUBLISHED,
-                "url": url,
-                "observed_text": observed,
-                "evidence_path": await _screenshot(page, platform),
-            }
+    elif handle:
+        url = await handler.published_link(page, handle, body)
+    if url:
+        observed = None
+        article = page.locator("article").first
+        if await article.count():
+            observed = (await article.inner_text()).strip()
+        return {
+            "status": PUBLISHED,
+            "url": url,
+            "observed_text": observed,
+            "evidence_path": await _screenshot(page, platform),
+        }
 
     return {
         "status": NEEDS_REVIEW,
@@ -339,32 +396,63 @@ async def _publish_one(
             "status": NEEDS_AUTH,
             "error": "the platform session is not usable; reconnect the platform",
         }
+    handle = (read_session(profile_dir) or {}).get("handle")
     async with BrowserProvider(
         profile_dir, task_id=f"publish-{content_id[:8]}", headless=True
     ) as context:
         page = context.pages[0] if context.pages else await context.new_page()
-        await page.goto(settings.platform_url(platform))
+        await page.goto(handler.start_url(handle))
         await page.wait_for_timeout(1_500)
         try:
             composer = await handler.find_composer(page)
+        except IdentityMismatch as exc:
+            # Signed in as the wrong identity (a person, not the Page).
+            return {
+                "status": NEEDS_AUTH,
+                "error": str(exc),
+                "evidence_path": await _screenshot(page, platform, "identity"),
+            }
         except ValueError:
+            evidence = await _screenshot(page, platform, "no_composer")
+            if sessions.session_state(platform)["status"] == GREEN:
+                # Verified live moments ago: the page changed, not the login.
+                # Nothing was clicked, so this is a plain failure, not a halt.
+                return {
+                    "status": FAILED,
+                    "error": (
+                        "composer not found although the session is live; "
+                        "the page layout has probably changed"
+                    ),
+                    "evidence_path": evidence,
+                }
             return {
                 "status": NEEDS_AUTH,
                 "error": "composer not found; the profile is probably signed out",
-                "evidence_path": await _screenshot(page, platform, "no_composer"),
+                "evidence_path": evidence,
             }
 
         await handler.type_like_human(composer, body)
         typed = (await handler.read_composer_text(composer)).strip()
-        if typed != body.strip():
+        # Rich editors render paragraphs their own way; compare the words, as
+        # the composer check does. Any real difference stops before the click.
+        if _plain(typed) != _plain(body):
             return {
-                "status": NEEDS_REVIEW,
-                "error": "composer read-back does not match the stored draft",
+                "status": FAILED,
+                "error": "composer read-back does not match the stored draft; "
+                "nothing was clicked",
                 "observed_text": typed,
                 "evidence_path": await _screenshot(page, platform, "readback"),
             }
 
-        await _click_publish(page, composer)
+        try:
+            await _click_publish(page, composer, platform)
+        except PublishButtonMissing as exc:
+            return {
+                "status": FAILED,
+                "error": str(exc),
+                "observed_text": typed,
+                "evidence_path": await _screenshot(page, platform, "no_button"),
+            }
         return await _confirm_publish(page, handler, body, profile_dir, platform)
 
 
