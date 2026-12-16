@@ -25,6 +25,7 @@ from .routers import (
     ideas,
     preview,
     publish,
+    rail,
     schedule,
     settings,
 )
@@ -112,6 +113,7 @@ app.include_router(brands.router, prefix="/api")
 app.include_router(compose.router, prefix="/api")
 app.include_router(publish.router, prefix="/api")
 app.include_router(schedule.router, prefix="/api")
+app.include_router(rail.router, prefix="/api")
 app.include_router(settings.router, prefix="/api")
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR / "static"), name="static")
 

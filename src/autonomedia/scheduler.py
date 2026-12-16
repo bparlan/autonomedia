@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import sys
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -549,12 +550,15 @@ async def run_scheduler(
         active_mode = mode or effective_mode()
         if runtime_flag("halt"):
             logger.error("Scheduler halted: %s", runtime_flag("halt"))
+            _beat("halted", active_mode)
             await _pause(stop, settings.sched_tick_seconds)
             continue
         if active_mode == "off":
             logger.info("Scheduler off; nothing selected")
+            _beat("off", active_mode)
             await _pause(stop, settings.sched_tick_seconds)
             continue
+        _beat("ticking", active_mode)
         health: dict[str, bool] | None = None
         if active_mode == "live":
             try:
@@ -562,6 +566,7 @@ async def run_scheduler(
             except Exception as exc:  # noqa: BLE001 - no probe means no live tick
                 logger.exception("Health probe failed; skipping live tick")
                 _record_quietly("probe.failed", error=f"{type(exc).__name__}: {exc}")
+                _beat("probe_failed", active_mode)
                 await _pause(stop, settings.sched_tick_seconds)
                 continue
             health = {item["platform"]: item.get("live") is True for item in results}
@@ -573,8 +578,31 @@ async def run_scheduler(
             await run_tick(mode=active_mode, health=health, publisher=publisher)
         except Exception:  # noqa: BLE001 - keep the loop alive
             logger.exception("Scheduler tick failed")
+            _beat("tick_failed", active_mode)
+        else:
+            _beat("ticked", active_mode)
         await _pause(stop, settings.sched_tick_seconds)
+    _beat("stopped", mode)
     logger.info("Scheduler stopped")
+
+
+def _beat(state: str, mode: str | None) -> None:
+    """Write the heartbeat the rail reads; a failed write never ends the loop.
+
+    One ``runtime_flags`` row, overwritten each pass, so it works whether the
+    loop runs inside the app or as a standalone process.
+    """
+    beat = {
+        "ts": datetime.now(UTC).isoformat(),
+        "state": state,
+        "mode": mode,
+        "pid": os.getpid(),
+        "tick_seconds": settings.sched_tick_seconds,
+    }
+    try:
+        set_runtime_flag("heartbeat", json.dumps(beat))
+    except Exception:  # noqa: BLE001 - the rail shows stale instead
+        logger.exception("Could not write the scheduler heartbeat")
 
 
 def _record_quietly(kind: str, **data: Any) -> None:

@@ -35,6 +35,7 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | Generate missing drafts | `uv run autonomedia-ideas generate [--dry-run]` — writes one row per missing idea/platform with the model or the verbatim template; existing rows are never replaced |
 | Compose a draft into a composer | scheduler compose path, `just compose-one-shot`, or `POST /api/ideas/{id}/compose/{platform}` — types only, never submits |
 | Check a composer without posting | `POST /api/ideas/{id}/compose/{platform}` types the stored draft, reads the box back and screenshots it; `GET /api/ideas/{id}/compose/{platform}/evidence.png` serves that screenshot |
+| Watch the runtime from the left panel | `GET /api/rail` — version, mode, safe mode, scheduler heartbeat (`running`/`stale`/`stopped`/`never`), next up, one signal per platform with today/cap, counts, alerts (warning/error events, 24 h) and the last 5 events; local reads only, never probes |
 | Inspect the publish queue | `GET /api/schedule?probe=`, `GET /api/schedule/next`, `autonomedia-ideas schedule` |
 | Pause and halt | `POST /api/contents/{id}/pause` and `/resume`, `POST /api/ideas/{id}/pause` and `/resume`, `POST /api/schedule/halt`, `POST /api/schedule/clear-halt`, CLI `pause`/`resume`/`halt`/`clear-halt` |
 | Set the scheduler mode from the rail | `POST /api/schedule/mode` with `{"mode": "off"|"dry"|"live"}` — writes the `scheduler_mode` setting; a running loop reads it on its next tick |
@@ -127,6 +128,10 @@ These are requirements, not descriptions; each has a test in
   lock writes every record, uvicorn's included, as JSON lines to
   `storage/logs/autonomedia.jsonl`, rotated by size with a fixed number of old files; under
   launchd its stderr carries warnings and errors only (`tests/unit/test_logging.py`).
+- **INV-17 — The scheduler loop proves it is alive.** Every pass of the loop, halted or off
+  included, overwrites one heartbeat (time, loop state, mode, pid); a clean stop writes
+  `stopped`. The rail calls it `stale` once the beat is older than two ticks plus a publish
+  grace (`tests/unit/test_rail.py`).
 
 ## Runtime planes
 

@@ -82,6 +82,7 @@ files = [
     "src/autonomedia/core/instance.py",
     "src/autonomedia/core/status.py",
     "src/autonomedia/scheduler.py",
+    "src/autonomedia/rail.py",
     "src/autonomedia/run_manual.py",
     "src/autonomedia/cli/main.py",
     "src/autonomedia/web/app.py",

@@ -1,0 +1,206 @@
+"""One payload for the left panel: ``GET /api/rail``.
+
+The panel polls this every 20 s, so it reads only local state: the database,
+the session files and the heartbeat. It never launches a browser; a platform's
+liveness comes from the last recorded probe verdict (``probe.changed``).
+
+Fields a later phase owns are present and ``None`` (``window`` in Phase 5,
+``recurring_overdue`` in Phase 3, ``runway_days`` in Phase 4), so the panel
+can lay them out now and fill them in without an API change.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from autonomedia import __version__
+from autonomedia.browser.session import connection_status
+from autonomedia.core import events
+from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META, registry
+from autonomedia.core.config import settings as runtime_settings
+from autonomedia.core.database import list_contents, runtime_flag, schedule_snapshot
+from autonomedia.core.status import GREEN, UNINITIALIZED
+from autonomedia.scheduler import schedule_view
+
+# A live tick probes every platform and may hold a composer open before it
+# beats again; this much beyond two ticks is still "running".
+PUBLISH_GRACE_SECONDS = 180
+ALERT_WINDOW = timedelta(hours=24)
+ALERT_LIMIT = 10
+ACTIVITY_LIMIT = 5
+
+
+def _parse(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def scheduler_state(raw: str | None, now: datetime) -> dict[str, Any]:
+    """``never`` / ``running`` / ``stale`` / ``stopped`` from the heartbeat."""
+    tick = runtime_settings.sched_tick_seconds
+    try:
+        beat = json.loads(raw) if raw else None
+    except ValueError:
+        beat = None
+    at = _parse(beat.get("ts")) if isinstance(beat, dict) else None
+    if not isinstance(beat, dict) or at is None:
+        return {"state": "never", "loop": None, "last_beat": None, "age_seconds": None}
+    age = max(0.0, (now - at).total_seconds())
+    if beat.get("state") == "stopped":
+        state = "stopped"
+    elif age > 2 * tick + PUBLISH_GRACE_SECONDS:
+        state = "stale"
+    else:
+        state = "running"
+    return {
+        "state": state,
+        "loop": beat.get("state"),
+        "last_beat": at.isoformat(),
+        "age_seconds": round(age),
+        "pid": beat.get("pid"),
+    }
+
+
+def _today(publishes: list[dict[str, Any]], platform: str, now: datetime) -> int:
+    """Posts in the rolling 24 h the daily cap counts, as the scheduler does."""
+    since = now - timedelta(hours=24)
+    return sum(
+        1
+        for publish in publishes
+        if publish["platform"] == platform
+        and (at := _parse(publish.get("last_posted_at"))) is not None
+        and at >= since
+    )
+
+
+def _platform_signal(
+    platform: str,
+    *,
+    halt: str | None,
+    publishable: set[str],
+    paused: bool,
+) -> tuple[str, str]:
+    """``(signal, reason)``; the first rule that matches wins."""
+    if not runtime_settings.publish_enabled:
+        return "grey", "publishing disabled"
+    if platform not in publishable:
+        return "grey", "compose-only"
+    if paused:
+        return "grey", "paused"
+    if halt:
+        return "red", f"halted: {halt}"
+    probe = events.latest("probe.changed", platform=platform)
+    if probe is not None and probe["data"].get("live") is False:
+        reason = probe["data"].get("reason") or "session refused"
+        return "red", f"probe: {reason}"
+    session = connection_status(runtime_settings.profile_dir(platform))
+    if session == UNINITIALIZED:
+        return "red", "not connected"
+    if probe is not None and probe["data"].get("live") is True:
+        return "green", "probed live"
+    if session != GREEN:
+        return "amber", "session aging"
+    return "amber", "not probed yet"
+
+
+def _event_view(event: dict[str, Any]) -> dict[str, Any]:
+    kind = events.KINDS.get(event["kind"])
+    return {**event, "summary": kind.summary if kind else event["kind"]}
+
+
+def rail_payload(now: datetime | None = None) -> dict[str, Any]:
+    current = now or datetime.now(UTC)
+    view = schedule_view(current)
+    halt = runtime_flag("halt")
+    publishable = set(runtime_settings.publishable_platforms)
+    caps = runtime_settings.sched_platform_caps
+    publishes = schedule_snapshot(current)["publishes"]  # covers at least 72 h
+    paused_platforms = {
+        row["platform"] for row in view["rows"] if row["platform_paused"]
+    }
+
+    platforms = []
+    for platform in CONNECTABLE_PLATFORMS:
+        signal, reason = _platform_signal(
+            platform,
+            halt=halt,
+            publishable=publishable,
+            paused=platform in paused_platforms,
+        )
+        meta = PLATFORM_META.get(platform)
+        platforms.append(
+            {
+                "platform": platform,
+                "label": meta.label if meta else platform,
+                "signal": signal,
+                "reason": reason,
+                "today": _today(publishes, platform, current),
+                "cap": caps.get(platform),
+            }
+        )
+
+    running = [row for row in view["rows"] if not row["paused"] and row["next_due"]]
+    first = running[0] if running else None
+    next_up = (
+        {
+            "content_id": first["content_id"],
+            "idea_id": first["idea_id"],
+            "idea_topic": first["idea_topic"],
+            "platform": first["platform"],
+            "at": first["next_due"],
+            "eligible": first["eligible"],
+            "blocked_reason": first["blocked_reason"],
+        }
+        if first
+        else None
+    )
+
+    alerts = [
+        _event_view(event)
+        for event in events.recent(
+            ALERT_LIMIT,
+            kinds=[
+                name
+                for name, kind in events.KINDS.items()
+                if kind.level in (events.WARNING, events.ERROR)
+            ],
+            since=current - ALERT_WINDOW,
+        )
+    ]
+    mode_value, mode_source = registry.resolve("scheduler_mode")
+
+    return {
+        "now": current.isoformat(),
+        "version": __version__,
+        "safe_mode": registry.safe_mode(),
+        "launched_by": runtime_settings.launched_by,
+        "mode": {
+            "value": mode_value,
+            "source": "operator" if mode_source == "db" else mode_source,
+        },
+        "scheduler": {
+            **scheduler_state(runtime_flag("heartbeat"), current),
+            "tick_seconds": runtime_settings.sched_tick_seconds,
+            "halted": halt,
+        },
+        "window": None,
+        "next_up": next_up,
+        "platforms": platforms,
+        "counts": {
+            "needs_approval": len(
+                list_contents(latest_only=True, status="draft", limit=None)
+            ),
+            "approved_queue": sum(1 for row in view["rows"] if not row["paused"]),
+            "recurring_overdue": None,
+            "runway_days": None,
+        },
+        "alerts": alerts,
+        "activity": [_event_view(event) for event in events.recent(ACTIVITY_LIMIT)],
+    }
