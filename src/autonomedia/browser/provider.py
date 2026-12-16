@@ -6,7 +6,7 @@ from typing import Any
 
 from playwright.async_api import async_playwright
 
-from autonomedia.browser.session import fingerprint, read_session
+from autonomedia.browser.session import fingerprint
 from autonomedia.core.config import PROJECT_ROOT
 
 FAILURE_DIR = PROJECT_ROOT / "storage" / "screenshots"
@@ -36,9 +36,11 @@ def profile_lock(browser_data_dir: str | Path) -> asyncio.Lock:
 class BrowserProvider:
     """Launch one persistent browser context for a platform profile.
 
-    The user agent and viewport come from the profile's ``session.json`` when
-    it exists, and from the host fingerprint otherwise: one machine always
-    presents the same descriptor. Only timing jitter stays random.
+    Every launch presents the host fingerprint: the user agent of the Chromium
+    Playwright runs, a fixed viewport, and the full Chromium (``channel=
+    "chromium"``) whether headed or headless, so the client hints never carry a
+    ``HeadlessChrome`` brand. A profile looks like one browser at connect,
+    compose, check and publish alike (F11). Only timing jitter stays random.
     """
 
     def __init__(
@@ -61,14 +63,17 @@ class BrowserProvider:
         self._lock: asyncio.Lock | None = None
 
     def _descriptor(self) -> dict[str, Any]:
-        """Resolve the fingerprint: explicit args, then session, then host."""
-        session = read_session(self.browser_data_dir) or {}
+        """Resolve the fingerprint: explicit args, else the host's current one.
+
+        The value a profile stored in ``session.json`` at connect time is not
+        reused: it froze the Chrome version of that day, and the engine that
+        actually runs (and reports itself in the client hints) moves on.
+        """
         defaults = fingerprint()
-        user_agent = (
-            self.user_agent or session.get("user_agent") or defaults["user_agent"]
-        )
-        viewport = self.viewport or session.get("viewport") or defaults["viewport"]
-        return {"user_agent": user_agent, "viewport": viewport}
+        return {
+            "user_agent": self.user_agent or defaults["user_agent"],
+            "viewport": self.viewport or defaults["viewport"],
+        }
 
     async def _human_delay(self) -> None:
         """Randomized delay to simulate human timing."""
@@ -99,6 +104,9 @@ class BrowserProvider:
         try:
             self.context = await self.playwright.chromium.launch_persistent_context(
                 user_data_dir=self.browser_data_dir,
+                # The full Chromium in both modes; the default headless shell
+                # announces "HeadlessChrome" in Sec-CH-UA.
+                channel="chromium",
                 headless=self.headless if self.headless is not None else False,
                 viewport=descriptor["viewport"],
                 user_agent=descriptor["user_agent"],

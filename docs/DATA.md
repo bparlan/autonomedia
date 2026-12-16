@@ -273,7 +273,9 @@ CREATE INDEX events_platform_ts ON events (platform, ts);
 ## session.json (on disk, not a table)
 
 `runtime/browser_profiles/<platform>/session.json` holds
-`{platform, handle, verified_at, fingerprint, last_check}` and no secret:
+`{platform, handle, verified_at, fingerprint, last_check}` and no secret (the
+stored fingerprint records what connect used; every launch presents the host's
+current one, see SPEC INV-21):
 cookies live in the browser profile, never in this file. Its `verified_at` is
 the connect-time verification; `core/sessions.session_state()` weighs it against
 the last probe on `connections` (see above).

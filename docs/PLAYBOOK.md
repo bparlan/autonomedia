@@ -84,7 +84,7 @@ Configuration lives in `.env` at the repo root. Copy the example once:
 
 ```bash
 uv sync
-uv run playwright install chromium
+uv run playwright install chromium   # after every Playwright upgrade, too
 cp .env.example .env
 ```
 

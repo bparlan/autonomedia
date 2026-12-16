@@ -10,8 +10,11 @@ fingerprint reused on every launch.
 import json
 import sys
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
+import playwright
 
 from autonomedia.core.status import EXPIRED, GREEN, UNINITIALIZED
 
@@ -19,31 +22,56 @@ SESSION_FILENAME = "session.json"
 SESSION_TTL = timedelta(hours=24)
 FIELDS = ("handle", "verified_at", "viewport", "user_agent")
 
-# One fixed descriptor per host OS: the same machine always looks the same.
+# One descriptor per host OS, in Chrome's reduced user-agent format (only the
+# major version is real). The major is the Chromium Playwright actually runs:
+# the browser's client hints (Sec-CH-UA) report that engine whatever the UA
+# string says, so any other number is a mismatch a platform can see (F11).
 _UA_TEMPLATES = {
     "darwin": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+        "(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
     ),
     "linux": (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+        "(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
     ),
     "win32": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+        "(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
     ),
 }
 _DEFAULT_UA = _UA_TEMPLATES["linux"]
-VIEWPORT = {"width": 1440, "height": 900}
+# Where the installed Playwright records the Chromium it downloads.
+BROWSERS_JSON = (
+    Path(playwright.__file__).parent / "driver" / "package" / "browsers.json"
+)
+FALLBACK_CHROMIUM_MAJOR = 148  # Playwright 1.60's Chromium, if the record is unreadable
 
+
+@lru_cache(maxsize=1)
+def chromium_major() -> int:
+    """The major version of the Chromium Playwright launches."""
+    try:
+        record = json.loads(BROWSERS_JSON.read_text(encoding="utf-8"))
+        version = next(
+            str(browser["browserVersion"])
+            for browser in record["browsers"]
+            if browser.get("name") == "chromium"
+        )
+        return int(version.split(".", 1)[0])
+    except (OSError, ValueError, KeyError, StopIteration, TypeError):
+        return FALLBACK_CHROMIUM_MAJOR
+
+
+VIEWPORT = {"width": 1440, "height": 900}
 
 
 def fingerprint() -> dict[str, Any]:
     """Return the deterministic user agent and viewport for this host."""
     platform = "win32" if sys.platform.startswith("win") else sys.platform
+    template = _UA_TEMPLATES.get(platform, _DEFAULT_UA)
     return {
-        "user_agent": _UA_TEMPLATES.get(platform, _DEFAULT_UA),
+        "user_agent": template.format(major=chromium_major()),
         "viewport": dict(VIEWPORT),
     }
 

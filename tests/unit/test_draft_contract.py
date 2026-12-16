@@ -244,15 +244,20 @@ def test_fingerprint_ua_matches_chromium_and_host_os(monkeypatch, host, token):
     assert token in user_agent
 
 
-def test_provider_reuses_the_session_fingerprint(tmp_path):
+def test_provider_presents_the_host_fingerprint_not_a_stored_one(tmp_path):
+    """P2.3 (F11) replaced R-18S2-06's per-profile reuse.
+
+    A fingerprint stored at connect time froze that day's Chrome version while
+    the engine moved on; the client hints always report the real engine, so
+    every launch now presents the host's current fingerprint.
+    """
     session_ua = "Mozilla/5.0 Session Fingerprint"
     session_viewport = {"width": 1280, "height": 800}
     profile = _session_profile(tmp_path, session_ua, session_viewport)
 
     descriptor = BrowserProvider(str(profile))._descriptor()
 
-    assert descriptor == {"user_agent": session_ua, "viewport": session_viewport}
-    assert descriptor["user_agent"] != fingerprint()["user_agent"]
+    assert descriptor == fingerprint()
 
 
 def test_explicit_provider_fingerprint_beats_the_session(tmp_path):

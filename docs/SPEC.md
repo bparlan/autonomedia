@@ -143,6 +143,11 @@ These are requirements, not descriptions; each has a test in
   rows are blocked and the loop keeps ticking for the others. The operator's Halt now and CLI
   `halt` without `--platform` stay global. Clearing is per platform; an explicit operator
   publish is not blocked by either halt (`tests/unit/test_platform_halt.py`).
+- **INV-21 — One browser identity (F11).** Every `BrowserProvider` launch, headed or headless,
+  runs the full Chromium (`channel="chromium"`) with the host fingerprint: Chrome's reduced user
+  agent whose major is the Chromium Playwright installed (its `browsers.json`), and a fixed
+  1440×900 viewport. A site sees no `HeadlessChrome` token or brand, and the user agent agrees with
+  `Sec-CH-UA` (`tests/unit/test_browser_identity.py`, `tests/integration/test_browser_identity_live.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the
@@ -155,7 +160,8 @@ These are requirements, not descriptions; each has a test in
   owned by `src/autonomedia/core/database.py`; idempotent migrations in `init_db`. Schema:
   `docs/DATA.md`.
 - **Session plane** — one Chromium profile per platform under `runtime/browser_profiles/<slug>/`
-  holding `session.json` (`handle`, `verified_at`, `viewport`, `user_agent`; no secrets).
+  holding `session.json` (`handle`, `verified_at`, `viewport`, `user_agent`; no secrets). The
+  stored `viewport`/`user_agent` record what connect used; launches do not reuse them (INV-21).
   `src/autonomedia/browser/session.py` is the reader.
 - **Contents plane** — ideas, the `brands`/`brand_handles` ledger, per-platform drafts and
   their edits; the matrix behind `/api/contents`.
