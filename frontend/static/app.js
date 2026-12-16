@@ -1,5 +1,6 @@
 // frontend/static/app.js
 
+import { firstPostBlock, loadFirstPosts } from './first_post.js';
 import { refreshRail, startRail } from './rail.js';
 import { loadSettings } from './settings.js';
 import { bindStats, loadStats } from './stats.js';
@@ -86,7 +87,7 @@ function actionButton(row, action, text, extraClass) {
     return button;
 }
 
-function platformCard(row, typedHandles) {
+function platformCard(row, typedHandles, firstPost) {
     const card = document.createElement('div');
     card.className = 'platform-card';
     card.dataset.platform = row.platform;
@@ -176,17 +177,31 @@ function platformCard(row, typedHandles) {
         actionButton(row, 'remove', 'Remove', 'danger')
     );
     card.appendChild(actions);
+    if (firstPost) {
+        card.appendChild(firstPostBlock(firstPost, row.label || row.platform, async () => {
+            await loadConnections();
+            refreshRail();
+        }));
+    }
     return card;
 }
 
-function renderPlatformCards(rows) {
+function renderPlatformCards(rows, firstPosts = {}) {
     const grid = document.getElementById('platform-grid');
     // Keep a half-typed handle across the periodic refresh.
     const typed = {};
     for (const input of grid.querySelectorAll('[data-handle]')) {
         typed[input.dataset.handle] = input.value;
     }
-    grid.replaceChildren(...rows.map((row) => platformCard(row, typed)));
+    // Keep an operator-opened checklist open across the periodic refresh.
+    const open = {};
+    for (const block of grid.querySelectorAll('details.first-post')) {
+        open[block.dataset.platform] = block.open;
+    }
+    grid.replaceChildren(...rows.map((row) => platformCard(row, typed, firstPosts[row.platform])));
+    for (const block of grid.querySelectorAll('details.first-post')) {
+        if (block.dataset.platform in open) block.open = open[block.dataset.platform];
+    }
 }
 
 function renderPlatformOptions(rows) {
@@ -206,11 +221,14 @@ function renderPlatformOptions(rows) {
 
 async function loadConnections() {
     try {
-        const response = await fetch('/api/connections');
+        const [response, firstPosts] = await Promise.all([
+            fetch('/api/connections'),
+            loadFirstPosts(),
+        ]);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const rows = await response.json();
         updateSessionStatus(rows);
-        renderPlatformCards(rows);
+        renderPlatformCards(rows, firstPosts);
         renderPlatformOptions(rows);
     } catch (err) {
         updateSessionStatus([]);

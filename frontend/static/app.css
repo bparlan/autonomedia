@@ -140,6 +140,18 @@
             color: var(--fg);
             font-weight: 700;
         }
+        .first-post { margin-top: 0.75rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+        .first-post-summary { cursor: pointer; font-size: 0.8rem; color: var(--fg); }
+        .first-post-steps { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.2rem; font-size: 0.76rem; }
+        .first-post-steps li::before { content: none; display: none; }
+        .first-post-steps li { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: 0.4rem; align-items: baseline; }
+        .first-post-label { color: var(--fg); }
+        .first-post-steps li.pending .first-post-label { color: var(--muted); }
+        .first-post-steps li.done .first-post-mark { color: var(--success); }
+        .first-post-steps li.pending .first-post-mark { color: var(--faint); }
+        .first-post-detail { grid-column: 2 / -1; grid-row: 2; font-size: 0.7rem; overflow-wrap: anywhere; }
+        .first-post-help { grid-column: 2 / -1; color: var(--warning); font-size: 0.72rem; }
+        .first-post-link { grid-column: 3; grid-row: 1; color: var(--accent); }
         .platform-halt-list { margin: 0.35rem 0 0; padding: 0; list-style: none; display: grid; gap: 0.3rem; }
         .platform-halt-list li::before { content: none; display: none; }
         /* Live panel (P1.4): rendered from GET /api/rail by rail.js. */

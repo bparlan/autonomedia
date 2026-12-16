@@ -39,6 +39,20 @@ def _isolated_log_file(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _first_posts_confirmed(request, monkeypatch):
+    # The P2.4 gate blocks automatic publishing until an operator confirms a
+    # supervised first post. Scheduler tests predate it and test other rules,
+    # so every platform counts as confirmed unless a test opts into the gate
+    # with ``@pytest.mark.first_post_gate``.
+    if request.node.get_closest_marker("first_post_gate"):
+        return
+    from autonomedia.core import first_post
+    from autonomedia.core.config import PLATFORMS
+
+    monkeypatch.setattr(first_post, "confirmed_platforms", lambda: set(PLATFORMS))
+
+
+@pytest.fixture(autouse=True)
 def _template_drafts_only(monkeypatch):
     monkeypatch.setenv("AUTONOMEDIA_LLM", "off")
 

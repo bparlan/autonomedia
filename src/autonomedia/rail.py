@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from autonomedia import __version__, stats
-from autonomedia.core import events, sessions
+from autonomedia.core import events, first_post, sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META, registry
 from autonomedia.core.config import settings as runtime_settings
 from autonomedia.core.database import list_contents, runtime_flag, schedule_snapshot
@@ -87,6 +87,7 @@ def _platform_signal(
     publishable: set[str],
     paused: bool,
     state: dict[str, Any],
+    confirmed: bool = True,
 ) -> tuple[str, str]:
     """``(signal, reason)``; the first rule that matches wins."""
     if not runtime_settings.publish_enabled:
@@ -105,6 +106,8 @@ def _platform_signal(
     if status == EXPIRED:
         return "red", state["reason"]
     if status == GREEN:
+        if not confirmed:  # P2.4: ready, but no supervised first post yet
+            return "amber", "first post not confirmed"
         return "green", state["reason"]
     return "amber", state["reason"]  # stale: checked again before a publish
 
@@ -127,6 +130,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
     }
 
     states = sessions.all_states(current)
+    trusted = first_post.confirmed_platforms()
     platforms = []
     for platform in CONNECTABLE_PLATFORMS:
         signal, reason = _platform_signal(
@@ -136,6 +140,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
             publishable=publishable,
             paused=platform in paused_platforms,
             state=states[platform],
+            confirmed=platform in trusted,
         )
         meta = PLATFORM_META.get(platform)
         platforms.append(

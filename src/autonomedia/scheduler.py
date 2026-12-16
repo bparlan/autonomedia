@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from autonomedia.content.drafts import ensure_draft
-from autonomedia.core import events, sessions
+from autonomedia.core import events, first_post, sessions
 from autonomedia.core.config import load_settings, registry, settings
 from autonomedia.core.database import (
     async_has_compose_attempt,
@@ -173,6 +173,10 @@ _REASON_ACTIONS: tuple[tuple[str, str], ...] = (
     ("platform health is not live", "Reconnect the platform session."),
     ("session is not connected", "Connect the platform session in Platforms."),
     ("session refused", "Reconnect the platform session in Platforms."),
+    (
+        "first post not confirmed",
+        "Publish one post by hand, look at it, then confirm it in Platforms.",
+    ),
     ("content paused", "Resume the draft in Contents."),
     ("idea paused", "Resume the idea in Ideas."),
     ("platform paused", "Resume the platform in Platforms."),
@@ -250,6 +254,7 @@ def schedule_view(
     publishes = snapshot["publishes"]
     halt = runtime_flag("halt")
     halted_platforms = platform_halts()
+    trusted = first_post.confirmed_platforms()
     saved_mode, mode_source = registry.resolve("scheduler_mode")
     active_mode = mode or saved_mode
 
@@ -306,6 +311,9 @@ def schedule_view(
             reasons.append("platform paused")
         if platform not in settings.publishable_platforms:
             reasons.append(f"platform {platform} is compose-only (PUBLISH_PLATFORMS)")
+        elif platform not in trusted:
+            # P2.4: no automatic post before a supervised, confirmed first one.
+            reasons.append("first post not confirmed")
         if active_mode == "live" and not settings.publish_enabled:
             reasons.append("publishing is disabled (PUBLISH_ENABLED=false)")
         if health is not None and health.get(platform) is not True:

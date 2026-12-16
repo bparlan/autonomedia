@@ -37,6 +37,7 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | Check a composer without posting | `POST /api/ideas/{id}/compose/{platform}` types the stored draft, reads the box back and screenshots it; `GET /api/ideas/{id}/compose/{platform}/evidence.png` serves that screenshot |
 | Watch the runtime from the left panel | `GET /api/rail` — version, mode, safe mode, scheduler heartbeat (`running`/`stale`/`stopped`/`never`), next up, one signal per platform with today/cap, counts, alerts (warning/error events, 24 h) and the last 5 events; local reads only, never probes |
 | See how posting went | `GET /api/stats?days=` (1–365), the Stats page, `autonomedia-ideas stats [--days N] [--json]` — posts per platform per local day, publish outcomes (published, failed, signed out, ambiguous), median click-to-proof seconds, probe refusals, queue, fresh runway (approved never-published ÷ daily cap), recurring compliance (RefLink/SelfPromotion ideas inside 30 days per targeted platform) |
+| Supervise the first post per platform | `GET /api/first-post` (checklists, plan order), `GET /api/first-post/{platform}`, `POST /api/first-post/{platform}/confirm` (409 without a published post with a link) and `/unconfirm`, CLI `first-post [platform] [--confirm] [--undo REASON]`, the checklist on each Platforms card |
 | Inspect the publish queue | `GET /api/schedule?probe=`, `GET /api/schedule/next`, `autonomedia-ideas schedule` |
 | Pause and halt | `POST /api/contents/{id}/pause` and `/resume`, `POST /api/ideas/{id}/pause` and `/resume`, `POST /api/schedule/halt` and `/clear-halt` (optional `{"platform": …}`; without it the global halt), CLI `pause`/`resume`/`halt`/`clear-halt` |
 | Set the scheduler mode from the rail | `POST /api/schedule/mode` with `{"mode": "off"|"dry"|"live"}` — writes the `scheduler_mode` setting; a running loop reads it on its next tick |
@@ -148,6 +149,11 @@ These are requirements, not descriptions; each has a test in
   agent whose major is the Chromium Playwright installed (its `browsers.json`), and a fixed
   1440×900 viewport. A site sees no `HeadlessChrome` token or brand, and the user agent agrees with
   `Sec-CH-UA` (`tests/unit/test_browser_identity.py`, `tests/integration/test_browser_identity_live.py`).
+- **INV-22 — No automatic post before a supervised one (P2.4).** The scheduler skips a
+  publishable platform until the operator confirms its first post, which needs a published post
+  with a link; the confirmation is a `runtime_flags` row (`first_post:<platform>`) plus a
+  `platform.confirmed` event. A manual publish is not gated. Each step of the checklist is derived
+  from recorded history (`tests/unit/test_first_post.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

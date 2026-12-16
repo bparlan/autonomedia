@@ -124,9 +124,9 @@ def _ignore_manual_blocks(block: str) -> bool:
 
     An explicit operator publish is the operator's own call over them.
     """
-    return (
-        block.startswith(("halted:", "platform halted:"))
-        or block == "repeat not due"
+    return block.startswith(("halted:", "platform halted:")) or block in (
+        "repeat not due",
+        "first post not confirmed",  # a manual publish is how the first one happens
     )
 
 

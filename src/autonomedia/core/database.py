@@ -98,6 +98,7 @@ __all__ = [
     "record_compose",
     "claim_content_for_publish",
     "clear_halt",
+    "delete_runtime_flag",
     "halt_flag",
     "halt_platform",
     "platform_halts",
@@ -1313,6 +1314,15 @@ def set_runtime_flag(name: str, value: str) -> None:
         conn = get_pool()
         _set_runtime_flag(conn, name, value)
         conn.commit()
+
+
+def delete_runtime_flag(name: str) -> bool:
+    """Remove one runtime flag; ``True`` when it existed."""
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute("DELETE FROM runtime_flags WHERE name = ?", (name,))
+        conn.commit()
+        return bool(cursor.rowcount)
 
 
 HALT_PREFIX = "halt:"

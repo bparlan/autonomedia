@@ -180,6 +180,27 @@ tail -f storage/logs/autonomedia.jsonl | jq -c '{ts, level, logger, message}'
 jq -c 'select(.level=="ERROR")' storage/logs/autonomedia.jsonl
 ```
 
+## Supervised first post per platform (P2.4)
+
+The live scheduler never publishes on a platform until you have watched one
+post go out there by hand and confirmed it. This holds even when
+`PUBLISH_PLATFORMS` lists the platform. Suggested order: Mastodon (already has a
+post), Bluesky, Threads, LinkedIn, Facebook Pages, X. Each Platforms card shows
+the checklist; `uv run autonomedia-ideas first-post [platform]` prints it.
+
+1. **Connected**: connect the account.
+2. **Checked live**: press **Check**; it must come back green.
+3. **Composer check**: run one; the draft is typed and never submitted.
+4. **A draft approved**: approve one draft for that platform.
+5. **Published with proof**: press **Publish now** on it and wait for the link.
+6. **You confirmed it**: open the link, look at the post, press **Confirm first
+   post** (or `first-post <platform> --confirm`).
+
+Confirming is recorded (`platform.confirmed`) and stored, so it survives the
+event archive. **Withdraw** (or `--undo "why"`) returns the platform to manual
+posts only. Until then the queue shows `first post not confirmed` and the panel
+shows that platform amber.
+
 ## Publishing one approved draft (M21)
 
 Publishing is opt-in; `PUBLISH_PLATFORMS` defaults to Mastodon. Add one

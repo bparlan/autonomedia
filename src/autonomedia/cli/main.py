@@ -17,7 +17,7 @@ from pathlib import Path
 
 from autonomedia.browser.connect import connect, revoke
 from autonomedia.browser.health import check_all
-from autonomedia.core import backup, retention, sessions
+from autonomedia.core import backup, first_post, retention, sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, load_settings, registry
 from autonomedia.core.database import (
     init_db,
@@ -171,6 +171,38 @@ def cmd_schedule(args: argparse.Namespace) -> None:
             f"{row['platform']:<14} {row['content_id'][:12]:<12} "
             f"due {row['next_due']}  {state}"
         )
+
+
+def cmd_first_post(args: argparse.Namespace) -> None:
+    """Show the supervised first-post checklist; confirm or withdraw it."""
+    if args.confirm or args.undo is not None:
+        if not args.platform:
+            sys.exit("name the platform to confirm or withdraw")
+        if args.confirm:
+            try:
+                record = first_post.confirm(args.platform)
+            except first_post.NotReady as exc:
+                sys.exit(str(exc))
+            print(f"{args.platform}: confirmed ({record['url']})")
+            print("it may now publish by itself when the scheduler is live")
+        else:
+            first_post.unconfirm(args.platform, reason=args.undo)
+            print(f"{args.platform}: confirmation withdrawn; manual posts only")
+    checklists = (
+        [first_post.checklist(args.platform)]
+        if args.platform
+        else first_post.all_checklists()
+    )
+    for item in checklists:
+        state = "confirmed" if item["confirmed"] else f"next: {item['next']}"
+        print(f"{item['platform']} ({state})")
+        for step in item["steps"]:
+            mark = "x" if step["done"] else " "
+            extra = f"  {step['evidence']}" if step["evidence"] else ""
+            print(f"  [{mark}] {step['label']:<22}{step['detail']}{extra}")
+        if item["next"] and item["next"] != "confirmed":
+            nxt = next(s for s in item["steps"] if s["key"] == item["next"])
+            print(f"      -> {nxt['help']}")
 
 
 def cmd_retention(args: argparse.Namespace) -> None:
@@ -356,6 +388,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="Clear only this platform's halt (default: the global halt)",
     )
     clear_parser.set_defaults(func=cmd_clear_halt)
+
+    first_post_parser = subparsers.add_parser(
+        "first-post", help="Supervised first post per platform (checklist)"
+    )
+    first_post_parser.add_argument(
+        "platform", nargs="?", choices=sorted(CONNECTABLE_PLATFORMS)
+    )
+    first_post_parser.add_argument(
+        "--confirm",
+        action="store_true",
+        help="You looked at the published post: allow automatic publishing",
+    )
+    first_post_parser.add_argument(
+        "--undo", metavar="REASON", help="Withdraw the confirmation (manual only)"
+    )
+    first_post_parser.set_defaults(func=cmd_first_post)
 
     retention_parser = subparsers.add_parser(
         "retention", help="Archive old events, delete old screenshots"

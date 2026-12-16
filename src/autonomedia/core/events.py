@@ -74,6 +74,16 @@ _KINDS: tuple[EventKind, ...] = (
     EventKind("backup.restored", WARNING, "the database was replaced from a backup"),
     EventKind("schema.migrated", INFO, "the database schema moved to a new version"),
     EventKind(
+        "platform.confirmed",
+        INFO,
+        "the operator confirmed a platform's first post; it may publish by itself",
+    ),
+    EventKind(
+        "platform.unconfirmed",
+        WARNING,
+        "the operator withdrew a platform's confirmation; manual posts only",
+    ),
+    EventKind(
         "retention.pruned", INFO, "old events were archived or screenshots removed"
     ),
     EventKind("retention.failed", ERROR, "the daily retention run failed"),
