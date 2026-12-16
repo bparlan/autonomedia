@@ -1,5 +1,6 @@
 """Publish router: the one endpoint that clicks Publish."""
 
+import asyncio
 import logging
 from typing import Any
 
@@ -27,7 +28,7 @@ async def publish_content(
     """Validate the gates and schedule one publish attempt for one content."""
     await async_init_db()
     try:
-        check_publish_ready(content_id)
+        await asyncio.to_thread(check_publish_ready, content_id)
     except PublishError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -52,7 +53,7 @@ async def retry_content(
         )
     await async_init_db()
     try:
-        check_publish_ready(content_id)
+        await asyncio.to_thread(check_publish_ready, content_id)
     except PublishError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 

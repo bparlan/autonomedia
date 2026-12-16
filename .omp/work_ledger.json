@@ -379,7 +379,7 @@
         "docs/PLAYBOOK.md",
         "docs/ROADMAP.md",
         ".env.example",
-        "plans/autonomedia-mvp-plan-v2.md",
+        "_archive/2026-12-16_P0.5/plans/autonomedia-mvp-plan-v2.md",
         ".omp/work_ledger.json"
       ],
       "test_command": "just check && uv run python -m pytest -q",
@@ -393,7 +393,7 @@
       "decisions": [
         "Cleanup is a separate increment so the work ledger closes on a green, documented state instead of a bare merge."
       ],
-      "notes": "Closed 2026-12-11 in aa1a66e with a documentation-correction follow-up in the same closure window: README rewritten to the shipped flow; CHANGELOG 0.9.0; PLAYBOOK and ROADMAP corrected (GEMINI_API_KEY no longer exists in code); plans/autonomedia-mvp-plan-v2.md added as the frozen INC-01..INC-17 historical record; ledger INC-17 allowlist/shipped_in reconciled with the observed commit set. Worktrees for INC-04..INC-16 removed, only main remains. Green: 110 passed + 1 pre-existing xpassed, integration 3, e2e 7, ruff/mypy clean. origin/main is at e30800f; INC-13..INC-17 are unpushed by operator choice.",
+      "notes": "Closed 2026-12-11 in aa1a66e with a documentation-correction follow-up in the same closure window: README rewritten to the shipped flow; CHANGELOG 0.9.0; PLAYBOOK and ROADMAP corrected (GEMINI_API_KEY no longer exists in code); _archive/2026-12-16_P0.5/plans/autonomedia-mvp-plan-v2.md added as the frozen INC-01..INC-17 historical record; ledger INC-17 allowlist/shipped_in reconciled with the observed commit set. Worktrees for INC-04..INC-16 removed, only main remains. Green: 110 passed + 1 pre-existing xpassed, integration 3, e2e 7, ruff/mypy clean. origin/main is at e30800f; INC-13..INC-17 are unpushed by operator choice.",
       "shipped_in": "aa1a66e",
       "shipped_allowlist": [
         "README.md",
@@ -401,7 +401,7 @@
         "docs/PLAYBOOK.md",
         "docs/ROADMAP.md",
         ".env.example",
-        "plans/autonomedia-mvp-plan-v2.md",
+        "_archive/2026-12-16_P0.5/plans/autonomedia-mvp-plan-v2.md",
         ".omp/work_ledger.json"
       ]
     },
@@ -497,7 +497,7 @@
         "frontend/static/app.js",
         "src/autonomedia/",
         "tests/",
-        "plans/autonomedia-mvp-plan-v3.md",
+        "_archive/2026-12-16_P0.5/plans/autonomedia-mvp-plan-v3.md",
         ".omp/work_ledger.json"
       ],
       "test_command": "just check && uv run python -m pytest -q && uv run python -m pytest tests/integration -q && uv run python -m pytest tests/e2e/use_cases -q",

@@ -45,6 +45,6 @@ brainstorm → milestone → spec → verification → approve → implement →
 | M24 | Brand ledger; per-platform handle rendering; re-render; variants | **Closed** 2026-12-14 | `0.16.0` |
 | M25 | Per-idea repeat policy and lifetime window; schema self-heal | **Closed** 2026-12-14 | `0.17.0` |
 
-Historical detail: `plans/autonomedia-mvp-plan-v2.md` (INC-01..INC-17 commit table and
+Historical detail: `_archive/2026-12-16_P0.5/plans/autonomedia-mvp-plan-v2.md` (INC-01..INC-17 commit table and
 plan-vs-reality deltas). Retired milestone and system-map documents are in
 `_archive/legacy/` — reference only, never imported and never edited.

@@ -347,7 +347,7 @@ autonomedia/
 │   │   ├── scheduler.py    # scheduler loop (selects, composes; live publish gated)
 │   │   ├── run_manual.py   # One-shot manual compose entrypoint
 │   │   ├── agents/         # Local agent helpers (analytics_assistant)
-│   │   ├── ai/             # freellmapi/ (live draft rewrite), moderation/, ollama/, openrouter/
+│   │   ├── ai/             # freellmapi/ (live draft rewrite)
 │   │   ├── api/            # API helpers (health.py, router.py)
 │   │   ├── browser/        # Playwright provider (profile, fingerprint, human-speed typing)
 │   │   ├── checks/         # runtime checks

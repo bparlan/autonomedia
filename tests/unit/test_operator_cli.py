@@ -845,13 +845,12 @@ _ENV_EXAMPLE_KEYS = {
     "MASTODON_URL",
     "LINKEDIN_URL",
     "X_URL",
-    "TELEGRAM_BOT_TOKEN",
-    "TELEGRAM_CHAT_ID",
+    "FREELLMAPI_API_KEY",
 }
 
+# The only secret the runtime reads; the example must ship it empty.
 _SECRET_ENV_KEYS = {
-    "TELEGRAM_BOT_TOKEN",
-    "TELEGRAM_CHAT_ID",
+    "FREELLMAPI_API_KEY",
 }
 
 

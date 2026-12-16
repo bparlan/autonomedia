@@ -1,5 +1,6 @@
 # src/autonomedia/web/routers/schedule.py
 
+import asyncio
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query
@@ -34,7 +35,7 @@ async def get_schedule(
     if probe:
         results = await check_all()
         health = {item["platform"]: item.get("live") is True for item in results}
-    view = schedule_view(health=health)
+    view = await asyncio.to_thread(schedule_view, health=health)
     return {
         **view,
         "health_probed": probe,
@@ -43,7 +44,7 @@ async def get_schedule(
 
 
 @router.post("/schedule/mode")
-async def set_scheduler_mode(payload: ModeRequest) -> dict[str, Any]:
+def set_scheduler_mode(payload: ModeRequest) -> dict[str, Any]:
     """Persist an operator mode; a running loop reads it on its next tick."""
     set_mode(payload.mode)
     view = schedule_view()
@@ -51,20 +52,20 @@ async def set_scheduler_mode(payload: ModeRequest) -> dict[str, Any]:
 
 
 @router.post("/schedule/halt")
-async def halt_publishing(payload: HaltRequest | None = None) -> dict[str, Any]:
+def halt_publishing(payload: HaltRequest | None = None) -> dict[str, Any]:
     """Halt scheduling and publishing until an operator clears the halt."""
     reason = halt_scheduler(payload.reason if payload else None)
     return {"halted": reason}
 
 
 @router.post("/schedule/clear-halt")
-async def clear_halt_flag() -> dict[str, Any]:
+def clear_halt_flag() -> dict[str, Any]:
     """Clear the persisted halt after the operator inspected the cause."""
     reset_halt()
     return {"halted": False}
 
 
 @router.get("/schedule/next")
-async def get_next_scheduled() -> dict[str, Any] | None:
+def get_next_scheduled() -> dict[str, Any] | None:
     """Return the next eligible content without probing or publishing."""
     return select_next(schedule_view())

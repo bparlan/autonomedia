@@ -6,7 +6,7 @@ reviewed and its milestones are approved one by one.
 - **Baseline:** v0.13.0 (`95c5657`) plus the connection-health work. M19 closed
   (`docs/archive/M19-closure.md`).
 - **Supersedes:** the forward-looking M20/M21 sections of
-  `plans/autonomedia-mvp-plan-v3.md`. v3 remains the historical INC-01..INC-20
+  `_archive/2026-12-16_P0.5/plans/autonomedia-mvp-plan-v3.md`. v3 remains the historical INC-01..INC-20
   record and is not edited.
 - **Scope:** import the existing idea CSV, generate per-platform contents, gate
   publishing on per-content approval, pace repeats with backoff, and extend the

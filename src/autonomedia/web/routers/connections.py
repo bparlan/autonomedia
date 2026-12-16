@@ -8,6 +8,7 @@ Platforms page always show the same live answer. Connect, refresh and remove
 are the operator actions the Platforms page drives.
 """
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
@@ -122,7 +123,9 @@ async def refresh_platform(platform: str) -> dict[str, Any]:
     paths = {row["platform"]: row["profile_path"] for row in rows}
     profile_path = paths.get(platform) or str(settings.profile_dir(platform))
     row = _row(platform, profile_path)
-    upsert_connection(platform, profile_path, row["status"], row["verified_at"])
+    await asyncio.to_thread(
+        upsert_connection, platform, profile_path, row["status"], row["verified_at"]
+    )
     return row
 
 
@@ -131,11 +134,9 @@ async def remove_platform(platform: str, confirm: bool = False) -> dict[str, Any
     """Wipe one platform's profile and session; ``confirm`` is mandatory."""
     _require_platform(platform)
     if not confirm:
-        raise HTTPException(
-            status_code=400, detail="removal requires confirm=true"
-        )
+        raise HTTPException(status_code=400, detail="removal requires confirm=true")
     rows = await async_list_connections()
     paths = {row["platform"]: row["profile_path"] for row in rows}
     profile_path = paths.get(platform) or str(settings.profile_dir(platform))
-    record = revoke(platform, profile_path)
+    record = await asyncio.to_thread(revoke, platform, profile_path)  # rmtree
     return _row(platform, record["profile_path"])
