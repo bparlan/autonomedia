@@ -19,6 +19,7 @@ from autonomedia.core.database import (
     get_content,
     get_pool,
     init_db,
+    platform_halts,
     runtime_flag,
     save_content,
     schedule_snapshot,
@@ -211,14 +212,14 @@ def test_schedule_halt_endpoint_sets_and_clears_the_reason(client, db):
     )
 
     assert response.status_code == 200
-    assert response.json() == {"halted": "operator maintenance"}
+    assert response.json() == {"halted": "operator maintenance", "platform": None}
     assert runtime_flag("halt") == "operator maintenance"
     assert client.get("/api/schedule").json()["halted"] == "operator maintenance"
 
     cleared = client.post("/api/schedule/clear-halt")
 
     assert cleared.status_code == 200
-    assert cleared.json() == {"halted": False}
+    assert cleared.json() == {"halted": False, "platform": None}
     assert runtime_flag("halt") is None
 
 
@@ -366,7 +367,7 @@ async def test_live_tick_skips_a_compose_only_platform(db, monkeypatch):
     )
 
 
-async def test_three_failures_today_pause_the_content_and_halt(db):
+async def test_three_failures_today_pause_the_content_and_halt_its_platform(db):
     _idea_id, content_id = _due_content()
     conn = get_pool()
     for _ in range(3):
@@ -387,7 +388,8 @@ async def test_three_failures_today_pause_the_content_and_halt(db):
 
     content = get_content(content_id)
     assert content is not None and content["paused_at"] is not None
-    assert runtime_flag("halt") == "content failed three times today"
+    assert platform_halts() == {"mastodon": "content failed three times today"}
+    assert runtime_flag("halt") is None  # other platforms keep publishing (D6)
 
 
 def test_daily_platform_cap_blocks_a_due_approved_content(db, monkeypatch):
@@ -494,7 +496,7 @@ def test_link_used_within_the_window_blocks_the_other_content(db, monkeypatch):
 
 
 async def test_interrupted_attempt_halts_the_tick_without_publishing(db):
-    """An 11 min-old claim is stale: it halts and never reaches the publisher."""
+    """An 11 min-old claim is stale: it halts its platform, never publishes."""
     idea_id, content_id = _due_content()
     conn = get_pool()
     conn.execute(
@@ -513,7 +515,9 @@ async def test_interrupted_attempt_halts_the_tick_without_publishing(db):
     )
 
     assert selected is None
-    assert runtime_flag("halt") == "an interrupted publish attempt needs review"
+    assert platform_halts() == {
+        "mastodon": "an interrupted publish attempt needs review"
+    }
     status = db.execute(
         "SELECT status FROM post_history WHERE content_id = ?", (content_id,)
     ).fetchone()[0]

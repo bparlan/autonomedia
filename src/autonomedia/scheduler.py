@@ -24,8 +24,10 @@ from autonomedia.core.database import (
     async_has_compose_attempt,
     async_record_compose,
     clear_halt,
+    halt_platform,
     mark_stale_attempts,
     pause_content,
+    platform_halts,
     recent_failed_attempts,
     runtime_flag,
     schedule_snapshot,
@@ -90,10 +92,13 @@ def set_mode(mode: str) -> str:
     return mode
 
 
-def halt_scheduler(reason: str | None = None) -> str:
-    """Set the global publish halt with an operator-readable reason."""
+def halt_scheduler(reason: str | None = None, platform: str | None = None) -> str:
+    """Halt everything, or one ``platform``, with an operator-readable reason."""
     text = (reason or "").strip() or "operator halted from the rail"
-    set_runtime_flag("halt", text)
+    if platform is None:
+        set_runtime_flag("halt", text)
+    else:
+        halt_platform(platform, text)
     return text
 
 
@@ -244,6 +249,7 @@ def schedule_view(
     contents = snapshot["contents"]
     publishes = snapshot["publishes"]
     halt = runtime_flag("halt")
+    halted_platforms = platform_halts()
     saved_mode, mode_source = registry.resolve("scheduler_mode")
     active_mode = mode or saved_mode
 
@@ -290,6 +296,8 @@ def schedule_view(
 
         if halt:
             reasons.append(f"halted: {halt}")
+        if platform in halted_platforms:
+            reasons.append(f"platform halted: {halted_platforms[platform]}")
         if content["paused_at"] is not None:
             reasons.append("content paused")
         if content["idea_paused_at"] is not None:
@@ -406,7 +414,11 @@ def schedule_view(
                 "actionable": state == "ready",
                 "blocked_reason": reasons[0] if reasons else None,
                 "blocks": reasons,
-                "next_action": _next_action(reasons),
+                "next_action": (
+                    f"Clear the {platform} halt in Scheduler."
+                    if reasons and reasons[0].startswith("platform halted:")
+                    else _next_action(reasons)
+                ),
             }
         )
 
@@ -431,6 +443,7 @@ def schedule_view(
         "publish_enabled": settings.publish_enabled,
         "publishable_platforms": sorted(publishable),
         "halted": halt,
+        "platform_halts": halted_platforms,
         "rows": rows,
         "counts": {**snapshot["counts"], **row_counts},
     }
@@ -516,14 +529,14 @@ async def run_tick(
         )
         if failures >= 3:
             pause_content(selected["content_id"])
-            set_runtime_flag("halt", "content failed three times today")
+            halt_platform(selected["platform"], "content failed three times today")
             logger.error(
                 "Halted after %s failed attempts on %s",
                 failures,
                 selected["content_id"],
             )
     if outcome in (NEEDS_AUTH, NEEDS_REVIEW):
-        # finish_publish_attempt already set the halt; this makes the cause clear.
+        # finish_publish_attempt already halted the platform; say why here too.
         logger.error("Halted after %s on %s", outcome, selected["content_id"])
     return selected
 
@@ -617,9 +630,9 @@ def _record_quietly(kind: str, **data: Any) -> None:
         logger.exception("Could not record %s", kind)
 
 
-def reset_halt() -> None:
-    """Clear the persisted halt; exposed for the CLI and tests."""
-    clear_halt()
+def reset_halt(platform: str | None = None) -> None:
+    """Clear one platform's halt, or the global one; for the API and CLI."""
+    clear_halt(platform)
 
 
 # --- Explicit compose (no submit path) --------------------------------------

@@ -27,12 +27,12 @@ from autonomedia.core.database import (
     resume_content,
     resume_idea,
     resume_platform,
-    set_runtime_flag,
 )
 from autonomedia.core.instance import AlreadyRunning, instance_lock
 from autonomedia.core.logging import configure_logging
 from autonomedia.publish import run_publish
 from autonomedia.scheduler import (
+    halt_scheduler,
     reset_halt,
     run_standalone,
     schedule_view,
@@ -142,15 +142,16 @@ def cmd_resume(args: argparse.Namespace) -> None:
 
 
 def cmd_halt(args: argparse.Namespace) -> None:
-    """Set the persisted halt flag with a reason."""
-    set_runtime_flag("halt", args.reason)
-    print(f"halted: {args.reason}")
+    """Halt everything, or one platform with ``--platform``, with a reason."""
+    halt_scheduler(args.reason, args.platform)
+    scope = args.platform or "all platforms"
+    print(f"halted ({scope}): {args.reason}")
 
 
 def cmd_clear_halt(args: argparse.Namespace) -> None:
-    """Clear the persisted halt flag."""
-    reset_halt()
-    print("halt cleared")
+    """Clear one platform's halt (``--platform``) or the global halt."""
+    reset_halt(args.platform)
+    print(f"halt cleared ({args.platform or 'global'})")
 
 
 def cmd_schedule(args: argparse.Namespace) -> None:
@@ -160,7 +161,10 @@ def cmd_schedule(args: argparse.Namespace) -> None:
     if args.json:
         print(json.dumps(payload, indent=2))
         return
-    print(f"mode={view['mode']} halted={view['halted']!r} rows={len(view['rows'])}")
+    print(
+        f"mode={view['mode']} halted={view['halted']!r} "
+        f"platform_halts={view['platform_halts']!r} rows={len(view['rows'])}"
+    )
     for row in view["rows"]:
         state = "eligible" if row["eligible"] else row["blocked_reason"]
         print(
@@ -340,9 +344,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     halt_parser = subparsers.add_parser("halt", help="Stop the scheduler explicitly")
     halt_parser.add_argument("reason", help="Why the scheduler must stop")
+    halt_parser.add_argument(
+        "--platform", choices=sorted(CONNECTABLE_PLATFORMS), help="Halt only this one"
+    )
     halt_parser.set_defaults(func=cmd_halt)
 
     clear_parser = subparsers.add_parser("clear-halt", help="Clear the halt flag")
+    clear_parser.add_argument(
+        "--platform",
+        choices=sorted(CONNECTABLE_PLATFORMS),
+        help="Clear only this platform's halt (default: the global halt)",
+    )
     clear_parser.set_defaults(func=cmd_clear_halt)
 
     retention_parser = subparsers.add_parser(

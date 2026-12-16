@@ -83,6 +83,7 @@ def _platform_signal(
     platform: str,
     *,
     halt: str | None,
+    platform_halt: str | None,
     publishable: set[str],
     paused: bool,
     state: dict[str, Any],
@@ -96,6 +97,8 @@ def _platform_signal(
         return "grey", "paused"
     if halt:
         return "red", f"halted: {halt}"
+    if platform_halt:
+        return "red", f"halted: {platform_halt}"
     status = state["status"]
     if status == UNINITIALIZED:
         return "red", "not connected"
@@ -115,6 +118,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
     current = now or datetime.now(UTC)
     view = schedule_view(current)
     halt = runtime_flag("halt")
+    halted_platforms = view["platform_halts"]
     publishable = set(runtime_settings.publishable_platforms)
     caps = runtime_settings.sched_platform_caps
     publishes = schedule_snapshot(current)["publishes"]  # covers at least 72 h
@@ -128,6 +132,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
         signal, reason = _platform_signal(
             platform,
             halt=halt,
+            platform_halt=halted_platforms.get(platform),
             publishable=publishable,
             paused=platform in paused_platforms,
             state=states[platform],
@@ -189,6 +194,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
             **scheduler_state(runtime_flag("heartbeat"), current),
             "tick_seconds": runtime_settings.sched_tick_seconds,
             "halted": halt,
+            "platform_halts": halted_platforms,
         },
         "window": None,
         "next_up": next_up,

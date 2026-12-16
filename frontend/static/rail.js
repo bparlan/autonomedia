@@ -85,9 +85,14 @@ function renderScheduler(data) {
     if (scheduler.age_seconds != null) detail.push(`beat ${ago(scheduler.age_seconds)}`);
     byId('live-scheduler-detail').textContent = detail.join(' · ');
 
+    const lines = [];
+    if (scheduler.halted) lines.push(`Halted: ${scheduler.halted}`);
+    for (const [platform, why] of Object.entries(scheduler.platform_halts || {})) {
+        lines.push(`${platform} halted: ${why}`);
+    }
     const halt = byId('live-halt');
-    halt.hidden = !scheduler.halted;
-    halt.textContent = scheduler.halted ? `Halted: ${scheduler.halted}` : '';
+    halt.hidden = lines.length === 0;
+    halt.replaceChildren(...lines.map((line) => el('span', 'live-halt-line', line)));
 }
 
 function renderNext(data, now) {
@@ -181,6 +186,8 @@ function render(data) {
     renderEvents(data, now);
     byId('live-updated').textContent = `Updated ${clock(data.now)}`;
     byId('live-updated').dataset.tone = 'muted';
+    // The page-wide halt banners follow the same poll (app.js listens).
+    document.dispatchEvent(new CustomEvent('autonomedia:rail', { detail: data }));
 }
 
 export async function refreshRail() {

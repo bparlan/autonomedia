@@ -116,8 +116,9 @@ approval, pause and repeat history.
 6. **Published** — the click was observed and a permalink or timeline entry
    proved it. The attempt stores the URL, observed text and a screenshot.
 7. **Needs review / auth** — the click happened but the result could not be
-   proven, or the profile was not green. The run sets a global halt; nothing is
-   retried automatically. Clear the cause, then `just clear-halt`.
+   proven, or the profile was signed out. That platform is halted (the others
+   keep publishing); nothing is retried automatically. Clear the cause, then
+   clear its halt in the banner or with `clear-halt --platform <name>`.
 
 Idea statuses remain in `src/autonomedia/core/status.py` for compatibility, but
 publish no longer writes `publishing`/`published` on the idea. The rail derives
@@ -316,8 +317,10 @@ Packaged entry points: `autonomedia`, `autonomedia-ideas`, `autonomedia-schedule
 - `GET /api/schedule/next` — the next eligible content without probing.
 - `POST /api/schedule/mode` — persist an operator `off`/`dry`/`live` override
   that the running loop reads on its next tick.
-- `POST /api/schedule/halt` — stop scheduling until an explicit clear.
-- `POST /api/schedule/clear-halt` — clear the halt after inspecting the cause.
+- `POST /api/schedule/halt` — stop scheduling until an explicit clear;
+  `{"platform": "x"}` stops only that platform.
+- `POST /api/schedule/clear-halt` — clear the global halt, or one platform's
+  with `{"platform": "x"}`, after inspecting the cause.
 - `GET /api/connections` — per-platform session status derived from `session.json`.
 - `GET /api/connections/health` — read-only liveness probe: launches each
   connected profile headless and reads an authenticated-only endpoint with its

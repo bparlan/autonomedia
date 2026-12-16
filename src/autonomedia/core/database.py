@@ -98,6 +98,9 @@ __all__ = [
     "record_compose",
     "claim_content_for_publish",
     "clear_halt",
+    "halt_flag",
+    "halt_platform",
+    "platform_halts",
     "finish_publish_attempt",
     "get_pool",
     "list_connections",
@@ -1194,7 +1197,13 @@ def finish_publish_attempt(
                 conn, kind, attempt_id, url=url, error=error, evidence=evidence_path
             )
         if status in (NEEDS_AUTH, NEEDS_REVIEW):
-            _set_runtime_flag(conn, "halt", error or status)
+            row = conn.execute(
+                "SELECT platform FROM post_history WHERE id = ?", (attempt_id,)
+            ).fetchone()
+            if row is not None:
+                _set_runtime_flag(conn, halt_flag(row["platform"]), error or status)
+            else:  # no attempt row to name a platform: stop everything
+                _set_runtime_flag(conn, "halt", error or status)
         conn.commit()
 
 
@@ -1230,9 +1239,13 @@ def mark_stale_attempts(stale_minutes: int = 10) -> int:
         )
         for attempt_id in stale:
             _event_for_attempt(conn, "publish.interrupted", attempt_id)
-        if stale:
+            row = conn.execute(
+                "SELECT platform FROM post_history WHERE id = ?", (attempt_id,)
+            ).fetchone()
             _set_runtime_flag(
-                conn, "halt", "an interrupted publish attempt needs review"
+                conn,
+                halt_flag(row["platform"]) if row else "halt",
+                "an interrupted publish attempt needs review",
             )
         conn.commit()
         return len(stale)
@@ -1302,23 +1315,48 @@ def set_runtime_flag(name: str, value: str) -> None:
         conn.commit()
 
 
-def clear_halt() -> None:
-    """Clear the global publish halt after the operator reviewed the cause."""
+HALT_PREFIX = "halt:"
+
+
+def halt_flag(platform: str) -> str:
+    """The ``runtime_flags`` name of one platform's halt (decision D6)."""
+    return f"{HALT_PREFIX}{platform}"
+
+
+def halt_platform(platform: str, reason: str) -> None:
+    """Stop automated publishing on one platform until the operator clears it."""
+    set_runtime_flag(halt_flag(platform), reason)
+
+
+def platform_halts() -> dict[str, str]:
+    """Every halted platform and why."""
+    with _db_lock:
+        rows = get_pool().execute(
+            "SELECT name, value FROM runtime_flags WHERE name LIKE ? ORDER BY name",
+            (f"{HALT_PREFIX}%",),
+        ).fetchall()
+    return {row["name"][len(HALT_PREFIX) :]: row["value"] for row in rows}
+
+
+def clear_halt(platform: str | None = None) -> None:
+    """Clear one platform's halt, or the global halt when ``platform`` is None."""
+    name = "halt" if platform is None else halt_flag(platform)
     with _db_lock:
         conn = get_pool()
-        cursor = conn.execute("DELETE FROM runtime_flags WHERE name = 'halt'")
+        cursor = conn.execute("DELETE FROM runtime_flags WHERE name = ?", (name,))
         if cursor.rowcount:
-            _event(conn, "scheduler.resumed")
+            _event(conn, "scheduler.resumed", platform=platform)
         conn.commit()
 
 
 def _set_runtime_flag(conn: sqlite3.Connection, name: str, value: str) -> None:
-    if name == "halt":
+    if name == "halt" or name.startswith(HALT_PREFIX):
         current = conn.execute(
-            "SELECT value FROM runtime_flags WHERE name = 'halt'"
+            "SELECT value FROM runtime_flags WHERE name = ?", (name,)
         ).fetchone()
         if current is None or current[0] != value:
-            _event(conn, "scheduler.halted", reason=value)
+            platform = name[len(HALT_PREFIX) :] if name != "halt" else None
+            _event(conn, "scheduler.halted", platform=platform, reason=value)
     conn.execute(
         """
         INSERT INTO runtime_flags (name, value, updated_at)

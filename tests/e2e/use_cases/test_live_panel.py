@@ -72,3 +72,35 @@ def test_live_panel_refreshes_after_a_halt(page: Page, dashboard_base_url: str) 
         ).to_contain_text(re.compile("halt", re.I))
     finally:
         page.request.post(f"{dashboard_base_url}/api/schedule/clear-halt")
+
+
+def test_a_platform_halt_shows_everywhere_and_clears_alone(
+    page: Page, dashboard_base_url: str
+) -> None:
+    page.goto(f"{dashboard_base_url}/")
+    panel = page.get_by_role("region", name="Live status")
+    expect(panel.get_by_test_id("live-scheduler")).to_be_visible()
+
+    page.request.post(
+        f"{dashboard_base_url}/api/schedule/halt",
+        data={"reason": "e2e signed out", "platform": "bluesky"},
+    )
+    try:
+        page.evaluate("window.autonomediaRail.refresh()")
+        expect(panel.get_by_test_id("live-halt")).to_have_text(
+            re.compile("bluesky halted: e2e signed out")
+        )
+        banner = page.get_by_role("alert", name="Halted platforms")
+        expect(banner).to_contain_text("bluesky: e2e signed out")
+        expect(
+            page.get_by_role("alert").filter(has_text="Scheduler halted:")
+        ).to_be_hidden()
+
+        banner.get_by_role("button", name="Clear bluesky halt").click()
+        expect(banner).to_be_hidden()
+        expect(panel.get_by_test_id("live-halt")).to_be_hidden()
+    finally:
+        page.request.post(
+            f"{dashboard_base_url}/api/schedule/clear-halt",
+            data={"platform": "bluesky"},
+        )

@@ -120,8 +120,14 @@ def _age_seconds(stamp: Any) -> float | None:
 
 
 def _ignore_manual_blocks(block: str) -> bool:
-    """The global halt and the repeat interval are operator/scheduler calls."""
-    return block.startswith("halted:") or block == "repeat not due"
+    """Halts (global or per platform) and the repeat interval are the loop's.
+
+    An explicit operator publish is the operator's own call over them.
+    """
+    return (
+        block.startswith(("halted:", "platform halted:"))
+        or block == "repeat not due"
+    )
 
 
 def check_publish_ready(

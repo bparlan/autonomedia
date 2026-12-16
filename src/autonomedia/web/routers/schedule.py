@@ -4,10 +4,11 @@ import asyncio
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from autonomedia.browser.health import check_all
 from autonomedia.core import sessions
+from autonomedia.core.config import CONNECTABLE_PLATFORMS
 from autonomedia.scheduler import (
     halt_scheduler,
     reset_halt,
@@ -23,8 +24,23 @@ class ModeRequest(BaseModel):
     mode: Literal["off", "dry", "live"]
 
 
+def _known_platform(value: str | None) -> str | None:
+    if value is not None and value not in CONNECTABLE_PLATFORMS:
+        raise ValueError(f"unknown platform: {value}")
+    return value
+
+
 class HaltRequest(BaseModel):
     reason: str | None = None
+    platform: str | None = None  # None halts everything
+
+    _platform = field_validator("platform")(_known_platform)
+
+
+class ClearHaltRequest(BaseModel):
+    platform: str | None = None  # None clears the global halt
+
+    _platform = field_validator("platform")(_known_platform)
 
 
 @router.get("/schedule")
@@ -55,16 +71,18 @@ def set_scheduler_mode(payload: ModeRequest) -> dict[str, Any]:
 
 @router.post("/schedule/halt")
 def halt_publishing(payload: HaltRequest | None = None) -> dict[str, Any]:
-    """Halt scheduling and publishing until an operator clears the halt."""
-    reason = halt_scheduler(payload.reason if payload else None)
-    return {"halted": reason}
+    """Halt everything, or one platform, until an operator clears it."""
+    request = payload or HaltRequest()
+    reason = halt_scheduler(request.reason, request.platform)
+    return {"halted": reason, "platform": request.platform}
 
 
 @router.post("/schedule/clear-halt")
-def clear_halt_flag() -> dict[str, Any]:
-    """Clear the persisted halt after the operator inspected the cause."""
-    reset_halt()
-    return {"halted": False}
+def clear_halt_flag(payload: ClearHaltRequest | None = None) -> dict[str, Any]:
+    """Clear one platform's halt, or the global one, after inspecting the cause."""
+    request = payload or ClearHaltRequest()
+    reset_halt(request.platform)
+    return {"halted": False, "platform": request.platform}
 
 
 @router.get("/schedule/next")

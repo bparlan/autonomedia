@@ -140,6 +140,8 @@
             color: var(--fg);
             font-weight: 700;
         }
+        .platform-halt-list { margin: 0.35rem 0 0; padding: 0; list-style: none; display: grid; gap: 0.3rem; }
+        .platform-halt-list li::before { content: none; display: none; }
         /* Live panel (P1.4): rendered from GET /api/rail by rail.js. */
         .rail-live {
             margin-top: 0.5rem;
@@ -183,6 +185,7 @@
             color: var(--error-text);
             overflow-wrap: anywhere;
         }
+        .live-halt-line { display: block; }
         .live-block { margin-top: 0.6rem; }
         .live-next { margin: 0.15rem 0 0; display: grid; gap: 0.1rem; font-size: 0.72rem; }
         /* webtui sizes every li and p at the body size; the panel is denser. */

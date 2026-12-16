@@ -38,7 +38,7 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | Watch the runtime from the left panel | `GET /api/rail` — version, mode, safe mode, scheduler heartbeat (`running`/`stale`/`stopped`/`never`), next up, one signal per platform with today/cap, counts, alerts (warning/error events, 24 h) and the last 5 events; local reads only, never probes |
 | See how posting went | `GET /api/stats?days=` (1–365), the Stats page, `autonomedia-ideas stats [--days N] [--json]` — posts per platform per local day, publish outcomes (published, failed, signed out, ambiguous), median click-to-proof seconds, probe refusals, queue, fresh runway (approved never-published ÷ daily cap), recurring compliance (RefLink/SelfPromotion ideas inside 30 days per targeted platform) |
 | Inspect the publish queue | `GET /api/schedule?probe=`, `GET /api/schedule/next`, `autonomedia-ideas schedule` |
-| Pause and halt | `POST /api/contents/{id}/pause` and `/resume`, `POST /api/ideas/{id}/pause` and `/resume`, `POST /api/schedule/halt`, `POST /api/schedule/clear-halt`, CLI `pause`/`resume`/`halt`/`clear-halt` |
+| Pause and halt | `POST /api/contents/{id}/pause` and `/resume`, `POST /api/ideas/{id}/pause` and `/resume`, `POST /api/schedule/halt` and `/clear-halt` (optional `{"platform": …}`; without it the global halt), CLI `pause`/`resume`/`halt`/`clear-halt` |
 | Set the scheduler mode from the rail | `POST /api/schedule/mode` with `{"mode": "off"|"dry"|"live"}` — writes the `scheduler_mode` setting; a running loop reads it on its next tick |
 | Tune operator settings | `GET /api/settings`, `PUT /api/settings` (`{"values": {...}}`, all or nothing, `422` names each refused key), `DELETE /api/settings/{key}` (back to `.env` or default); Settings page in the rail; CLI `autonomedia-ideas settings [list|get|set|reset]`. One registry (`src/autonomedia/core/config/registry.py`) declares every key; resolution is safe mode > saved > `.env` > default |
 | Publish one approved draft | `POST /api/contents/{content_id}/publish` -> `202`; explicit retry via `/retry` with `confirm=true` |
@@ -82,7 +82,7 @@ These are requirements, not descriptions; each has a test in
 - **INV-6 — One click, one attempt, one outcome.** A content claim is atomic; the attempt row
   is written before the browser launches; a partial unique index rejects a second `published`
   row for the same idea/platform; `published` requires a permalink or timeline proof, otherwise
-  the outcome is `needs_review` and the global halt is set with no automatic retry.
+  the outcome is `needs_review` and that platform is halted with no automatic retry.
 - **INV-7 — Publish is outside the compose retry budget.** No publish path increments
   `attempt_count` or trips `MAX_ATTEMPTS`.
 - **INV-8 — Approval binds to the approved text.** Editing a draft appends a new spec row and
@@ -138,6 +138,11 @@ These are requirements, not descriptions; each has a test in
   `storage/archive/events/events-YYYY-MM.jsonl.gz` and deletes them only after the archive is
   written; it deletes screenshots older than `screenshots_days` except the evidence of a
   published post. `post_history` is never pruned (`tests/unit/test_retention.py`).
+- **INV-20 — A failure halts its own platform (D6).** Signed out, an ambiguous outcome, an
+  interrupted attempt and three failures in a day set `halt:<platform>`; only that platform's
+  rows are blocked and the loop keeps ticking for the others. The operator's Halt now and CLI
+  `halt` without `--platform` stay global. Clearing is per platform; an explicit operator
+  publish is not blocked by either halt (`tests/unit/test_platform_halt.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

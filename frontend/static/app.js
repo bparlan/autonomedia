@@ -1738,6 +1738,34 @@ function renderHalt(data) {
     reason.textContent = data.halted
         ? String(data.halted)
         : 'an interrupted publish attempt needs review';
+
+    // Per-platform halts (P2.2): one line and one Clear button each.
+    const halts = Object.entries(data.platform_halts || {});
+    document.getElementById('platform-halts').hidden = halts.length === 0;
+    const list = document.getElementById('platform-halt-list');
+    // Rebuild only on change: the 20 s poll must not swap a button mid-click.
+    const signature = JSON.stringify(halts);
+    if (list.dataset.signature !== signature) {
+        list.dataset.signature = signature;
+        list.replaceChildren(
+            ...halts.map(([platform, why]) => {
+                const item = document.createElement('li');
+                const text = document.createElement('span');
+                text.textContent = `${platform}: ${why}`;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = 'Clear';
+                button.setAttribute('aria-label', `Clear ${platform} halt`);
+                button.addEventListener('click', () => clearSchedulerHalt(button, platform));
+                item.append(text, ' ', button);
+                return item;
+            }),
+        );
+    }
+    const summary = [];
+    if (data.halted) summary.push(`everything: ${data.halted}`);
+    for (const [platform] of halts) summary.push(platform);
+    document.getElementById('sched-halted').textContent = summary.length ? summary.join(', ') : 'no';
 }
 
 function renderSchedulerControls(data) {
@@ -1979,7 +2007,6 @@ async function loadScheduler() {
         document.getElementById('sched-eligible-count').textContent =
             String(counts.actionable ?? actionableCount);
         document.getElementById('sched-blocked-count').textContent = String(waitingCount);
-        document.getElementById('sched-halted').textContent = data.halted ? 'yes' : 'no';
         const eligible = visibleRows.find((row) => row.state === 'ready');
         document.getElementById('sched-next').textContent = eligible
             ? `${eligible.idea_topic || eligible.idea_id} on ${eligible.platform} now`
@@ -2614,6 +2641,10 @@ for (const button of document.querySelectorAll('[data-picker-target]')) {
         );
     });
 }
+document.addEventListener('autonomedia:rail', (event) => {
+    const scheduler = event.detail.scheduler || {};
+    renderHalt({ halted: scheduler.halted, platform_halts: scheduler.platform_halts });
+});
 updateHealth();
 startRail();
 bindStats();
@@ -2766,10 +2797,14 @@ document.addEventListener('keydown', (event) => {
         rows[next].scrollIntoView({ block: 'nearest' });
     }
 });
-async function clearSchedulerHalt(button) {
+async function clearSchedulerHalt(button, platform = null) {
     button.disabled = true;
     try {
-        const response = await fetch('/api/schedule/clear-halt', { method: 'POST' });
+        const response = await fetch('/api/schedule/clear-halt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ platform }),
+        });
         if (!response.ok) {
             const detail = await response.json().catch(() => ({}));
             throw new Error(detail.detail || `HTTP ${response.status}`);

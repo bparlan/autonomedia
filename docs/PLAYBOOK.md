@@ -46,8 +46,8 @@
   types that row, clicks one control, and closes as `published`,
   `needs_review` or `needs_auth`. `published` requires a permalink or a matching
   timeline entry. There is no automatic retry, and publishing never touches
-  `attempt_count`. An unproven click sets the global halt; clear it only after
-  inspecting the screenshot.
+  `attempt_count`. An unproven click halts that platform only (the others keep
+  publishing); clear it only after inspecting the screenshot.
 - Login state lives only in the persistent browser profile and its
   `session.json`, created by a connect — the dashboard's Platforms page or
   `just connect <platform>`. The runtime reads no API token, logs no cookie, and
@@ -206,8 +206,8 @@ Watch the content or `GET /api/ideas/<id>/posts` for the outcome:
 | Outcome | Meaning | Operator action |
 |---|---|---|
 | `published` | Permalink or timeline entry proved the post | None; `published_url` and screenshot are stored |
-| `needs_review` | Clicked, but the result could not be proven; halt set | Inspect the screenshot/profile, clear the halt, retry explicitly or post manually |
-| `needs_auth` | Profile not green, or composer missing; halt set | `just connect <platform>`, clear the halt, retry explicitly |
+| `needs_review` | Clicked, but the result could not be proven; that platform halted | Inspect the screenshot/profile, clear its halt, retry explicitly or post manually |
+| `needs_auth` | Composer missing (signed out); that platform halted | `just connect <platform>`, clear its halt, retry explicitly |
 | `409` before launch | Disabled, unapproved, paused, already claimed, no draft, unresolved brand token, or platform not enabled | Fix the gate; nothing was posted |
 | `429` before launch | Inside `PUBLISH_MIN_INTERVAL_SECONDS` | Wait; nothing was posted |
 
@@ -291,9 +291,16 @@ uv run autonomedia-ideas schedule            # human-readable queue
 uv run autonomedia-ideas schedule --json     # full view + selected row
 uv run autonomedia-ideas pause <content-id>  # or --idea/--platform
 uv run autonomedia-ideas resume <content-id>
-uv run autonomedia-ideas halt "why"          # persisted stop flag
-uv run autonomedia-ideas clear-halt
+uv run autonomedia-ideas halt "why"          # stop everything
+uv run autonomedia-ideas halt --platform x "why"   # stop one platform
+uv run autonomedia-ideas clear-halt          # clear the global halt
+uv run autonomedia-ideas clear-halt --platform x
 ```
+
+Automatic halts are per platform (decision D6): a sign-out, an ambiguous
+outcome, an interrupted attempt or three failures in a day stop only the
+platform involved. They show in the **Halted platforms** banner (every page),
+the Live block and the Scheduler page, each with its own Clear button.
 
 The dashboard is a fixed rail plus view tabs. The rail shows version, halt
 state, `db`/`runtime`/`tests`/`src` indicators (`ok`, `missing`, `unknown`), and
