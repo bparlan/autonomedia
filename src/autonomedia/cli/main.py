@@ -17,7 +17,7 @@ from pathlib import Path
 
 from autonomedia.browser.connect import connect, revoke
 from autonomedia.browser.health import check_all
-from autonomedia.core import backup
+from autonomedia.core import backup, events
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, load_settings, registry
 from autonomedia.core.database import (
     init_db,
@@ -78,6 +78,7 @@ def cmd_revoke(args: argparse.Namespace) -> None:
 def cmd_health(args: argparse.Namespace) -> None:
     """Probe each connected profile against its platform, changing nothing."""
     results = asyncio.run(check_all(platforms=args.platforms or None))
+    events.record_probe_results(results)
     if args.json:
         print(json.dumps(results, indent=2))
     else:

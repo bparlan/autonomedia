@@ -20,8 +20,9 @@ import shutil
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
-from autonomedia.core import database
+from autonomedia.core import database, events
 from autonomedia.core.config import settings
 
 logger = logging.getLogger("autonomedia.backup")
@@ -105,16 +106,32 @@ def create(reason: str) -> Path:
         path.unlink(missing_ok=True)
         raise
     removed = prune(settings.backups_keep)
-    logger.info(
-        "backup written",
-        extra={
-            "path": str(path),
-            "bytes": path.stat().st_size,
-            "reason": slug,
-            "pruned": len(removed),
-        },
-    )
+    detail = {
+        "path": str(path),
+        "bytes": path.stat().st_size,
+        "reason": slug,
+        "pruned": len(removed),
+    }
+    logger.info("backup written", extra=detail)
+    _record_if_logged("backup.created", **detail)
     return path
+
+
+def _record_if_logged(kind: str, **data: Any) -> None:
+    """Record an event when the database already has an event log.
+
+    A backup taken before the migration that creates ``events`` (or from
+    inside ``migrate``) cannot go through ``events.record``, which migrates;
+    it writes on the open connection instead, or is only logged.
+    """
+    with database._db_lock:
+        conn = database.get_pool()
+        has_log = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'"
+        ).fetchone()
+        if has_log:
+            events.insert(conn, kind, **data)
+            conn.commit()
 
 
 def restore(source: Path) -> Path:
@@ -138,6 +155,7 @@ def restore(source: Path) -> Path:
     logger.warning(
         "database restored", extra={"source": str(source), "safety": str(safety)}
     )
+    events.record("backup.restored", source=str(source), safety=str(safety))
     return safety
 
 
@@ -153,6 +171,7 @@ async def run_maintenance(stop: asyncio.Event, *, interval: float = 3600) -> Non
                 await asyncio.to_thread(create, "daily")
             except (BackupError, OSError) as exc:
                 logger.error("daily backup failed", extra={"error": str(exc)})
+                await asyncio.to_thread(events.record, "backup.failed", error=str(exc))
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:

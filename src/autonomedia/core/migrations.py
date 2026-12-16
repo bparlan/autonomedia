@@ -20,6 +20,7 @@ import logging
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 logger = logging.getLogger("autonomedia.migrations")
 
@@ -42,8 +43,34 @@ def _v1_baseline(conn: sqlite3.Connection) -> None:
     database._migrate_schema(conn)
 
 
+def _v2_events(conn: sqlite3.Connection) -> None:
+    """Add the event log; drop ``posting_logs``, which nothing ever wrote.
+
+    Its rows, if any install has some, are carried over as ``legacy`` data on
+    a ``schema.migrated`` event rather than silently lost.
+    """
+    from autonomedia.core import events  # local: keep this module import-light
+
+    conn.executescript(events.SCHEMA)
+    tables = {
+        row[0]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    legacy: list[dict[str, Any]] = []
+    if "posting_logs" in tables:
+        cursor = conn.execute("SELECT * FROM posting_logs ORDER BY id")
+        names = [column[0] for column in cursor.description]
+        legacy = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+        conn.execute("DROP TABLE posting_logs")
+    data: dict[str, Any] = {"version": 2, "summary": "event log"}
+    if legacy:
+        data["posting_logs"] = legacy
+    events.insert(conn, "schema.migrated", **data)
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline schema (pre-versioning installs)", _v1_baseline),
+    Migration(2, "events table replaces posting_logs", _v2_events),
 )
 LATEST = MIGRATIONS[-1].version
 

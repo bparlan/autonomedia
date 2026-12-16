@@ -118,6 +118,11 @@ These are requirements, not descriptions; each has a test in
   `integrity_check`, before the first pending migration runs; restore verifies its source and
   backs up the current file first. The fresh schema equals `tests/fixtures/schema/v<LATEST>.sql`
   (`tests/unit/test_migrations_backups.py`).
+- **INV-15 — Every runtime step leaves an event.** Publish claims and outcomes, halts and
+  resumes, scheduler decisions, probe verdict changes, compose results, setting changes,
+  backups and process start/stop each write one `events` row of a registered kind; a publish
+  outcome and its event commit together. Unknown kinds are refused
+  (`tests/unit/test_events.py`).
 
 ## Runtime planes
 

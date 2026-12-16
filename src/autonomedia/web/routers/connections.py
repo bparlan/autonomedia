@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from autonomedia.browser.connect import ConnectTimeoutError, connect, revoke
 from autonomedia.browser.health import check_all
 from autonomedia.browser.session import connection_status, read_session
+from autonomedia.core import events
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META, settings
 from autonomedia.core.database import async_list_connections, upsert_connection
 from autonomedia.core.status import PLANNED
@@ -96,6 +97,7 @@ async def list_connections() -> list[dict[str, Any]]:
 async def connection_health() -> dict[str, Any]:
     """Probe the connected profiles against their platforms; read-only."""
     results = await check_all()
+    await asyncio.to_thread(events.record_probe_results, results)
     return {"checked_at": datetime.now(UTC).isoformat(), "results": results}
 
 

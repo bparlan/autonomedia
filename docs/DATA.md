@@ -229,21 +229,39 @@ CREATE TABLE IF NOT EXISTS post_history (
 
 ---
 
-## posting_logs
+## events
 
-Per-platform compose log used by the browser layer (status, optional screenshot
-path, error). Nothing reads it on a request path yet.
+The event log (schema v2; it replaced the never-written `posting_logs`). One
+append-only row per thing the runtime did or decided; the timeline, left panel,
+alerts and stats read it. Owned by `core/events.py`.
+
+- `kind` comes from the closed registry `events.KINDS`; recording an unregistered
+  kind raises, and `tests/unit/test_events.py` fails when source code names one.
+- `level` (`info` / `warning` / `error`) is copied from the kind at write time, so
+  alerts filter on one column.
+- `ts` is UTC ISO-8601 with milliseconds. `data` is a JSON object.
+- Publish events (`publish.claimed`, `publish.published`, `publish.failed`,
+  `publish.needs_auth`, `publish.needs_review`, `publish.interrupted`) and the
+  halt (`scheduler.halted`, `scheduler.resumed`) commit in the same transaction
+  as the `post_history` or `runtime_flags` change they describe.
+- `scheduler.decision` and `probe.changed` are written only when they differ from
+  the previous one, so a dry or blocked loop does not add a row every tick.
 
 ```sql
-CREATE TABLE IF NOT EXISTS posting_logs (
+CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    level TEXT NOT NULL,
+    platform TEXT,
     idea_id TEXT,
-    platform TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending',
-    screenshot_path TEXT,
-    error_log TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    content_id TEXT,
+    attempt_id INTEGER,          -- post_history.id of the publish attempt
+    data TEXT NOT NULL DEFAULT '{}'
 );
+CREATE INDEX events_ts ON events (ts);
+CREATE INDEX events_kind_ts ON events (kind, ts);
+CREATE INDEX events_platform_ts ON events (platform, ts);
 ```
 
 ---

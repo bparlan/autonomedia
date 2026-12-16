@@ -18,6 +18,7 @@ from typing import Any
 
 from autonomedia.browser.session import connection_status
 from autonomedia.content.drafts import ensure_draft
+from autonomedia.core import events
 from autonomedia.core.config import load_settings, registry, settings
 from autonomedia.core.database import (
     async_has_compose_attempt,
@@ -460,7 +461,18 @@ async def run_tick(
     selected = select_next(view)
     if selected is None:
         return None
+
+    def decide(action: str) -> None:
+        events.record_decision(
+            selected["content_id"],
+            selected["platform"],
+            mode=active_mode,
+            action=action,
+            next_due=selected.get("next_due"),
+        )
+
     if active_mode == "dry":
+        decide("would_publish")
         logger.info(
             "Dry run: would publish %s on %s (next due %s)",
             selected["content_id"],
@@ -471,11 +483,13 @@ async def run_tick(
     if active_mode != "live":
         return None
     if not settings.publish_enabled:
+        decide("publish_disabled")
         logger.info(
             "Publish disabled; selected %s without acting", selected["content_id"]
         )
         return None
     if selected["platform"] not in settings.publishable_platforms:
+        decide("compose_only")
         logger.info(
             "Platform %s is compose-only; selected content stays queued",
             selected["platform"],
@@ -486,6 +500,7 @@ async def run_tick(
         from autonomedia.publish import run_publish
 
         publisher = run_publish
+    decide("publish")
     result = await publisher(selected["content_id"], "scheduler")
     outcome = result.get("outcome")
     if outcome == FAILED:
@@ -544,19 +559,30 @@ async def run_scheduler(
         if active_mode == "live":
             try:
                 results = await probe()
-                health = {
-                    item["platform"]: item.get("live") is True for item in results
-                }
-            except Exception:  # noqa: BLE001 - no probe means no live tick
+            except Exception as exc:  # noqa: BLE001 - no probe means no live tick
                 logger.exception("Health probe failed; skipping live tick")
+                _record_quietly("probe.failed", error=f"{type(exc).__name__}: {exc}")
                 await _pause(stop, settings.sched_tick_seconds)
                 continue
+            health = {item["platform"]: item.get("live") is True for item in results}
+            try:
+                events.record_probe_results(results)
+            except Exception:  # noqa: BLE001 - the verdicts still drive this tick
+                logger.exception("Could not record probe verdicts")
         try:
             await run_tick(mode=active_mode, health=health, publisher=publisher)
         except Exception:  # noqa: BLE001 - keep the loop alive
             logger.exception("Scheduler tick failed")
         await _pause(stop, settings.sched_tick_seconds)
     logger.info("Scheduler stopped")
+
+
+def _record_quietly(kind: str, **data: Any) -> None:
+    """Record an event from the loop's error path; never let it end the loop."""
+    try:
+        events.record(kind, **data)
+    except Exception:  # noqa: BLE001 - already handling a failure
+        logger.exception("Could not record %s", kind)
 
 
 def _default_health_probe() -> HealthProbe:
@@ -655,7 +681,13 @@ def run_standalone(mode: str | None = None) -> None:
     """Run only the loop, without the web app; refused while the app runs."""
     try:
         with instance_lock(role="scheduler"):
-            asyncio.run(run_scheduler(mode=mode))
+            events.record("app.started", role="scheduler")
+            clean = False
+            try:
+                asyncio.run(run_scheduler(mode=mode))
+                clean = True
+            finally:  # Ctrl-C is how a standalone loop usually ends
+                _record_quietly("app.stopped", role="scheduler", clean=clean)
     except AlreadyRunning as exc:
         sys.stderr.write(f"{exc}; it already runs the scheduler.\n")
         raise SystemExit(1) from None

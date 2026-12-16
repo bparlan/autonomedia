@@ -1,0 +1,262 @@
+"""The event log: one append-only row per thing the runtime did or decided.
+
+Every observable step (a publish attempt and its outcome, a scheduler
+decision, a halt, a probe verdict that changed, a setting change, a backup)
+writes one ``events`` row. The timeline, the left panel, alerts and stats read
+this table; nothing else needs to parse log files.
+
+Kinds are a closed registry (``KINDS``): recording an unknown kind raises, and
+a unit test fails when source code names a kind that is not registered. Add a
+kind here, with its level and one line saying what it means, before emitting
+it.
+
+This module never imports ``database`` at import time, because ``database``
+calls :func:`insert` inside its own transactions (so a publish outcome and its
+event commit together or not at all).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+INFO = "info"
+WARNING = "warning"
+ERROR = "error"
+LEVELS = (INFO, WARNING, ERROR)
+
+
+@dataclass(frozen=True)
+class EventKind:
+    name: str
+    level: str
+    summary: str
+
+
+_KINDS: tuple[EventKind, ...] = (
+    EventKind("app.started", INFO, "the runtime process started"),
+    EventKind("app.stopped", INFO, "the runtime process stopped; data.clean says how"),
+    EventKind(
+        "scheduler.decision",
+        INFO,
+        "a tick selected a content row and said what it did with it",
+    ),
+    EventKind("scheduler.halted", ERROR, "publishing stopped until reviewed"),
+    EventKind("scheduler.resumed", INFO, "the operator cleared the halt"),
+    EventKind("publish.claimed", INFO, "a publish attempt reserved a content row"),
+    EventKind("publish.published", INFO, "a post went out and was verified"),
+    EventKind("publish.failed", WARNING, "a publish attempt failed and may retry"),
+    EventKind(
+        "publish.needs_auth", ERROR, "a publish attempt found the session signed out"
+    ),
+    EventKind(
+        "publish.needs_review",
+        ERROR,
+        "a publish outcome is ambiguous; someone must look before the next post",
+    ),
+    EventKind(
+        "publish.interrupted",
+        ERROR,
+        "an attempt was cut off before its outcome was recorded",
+    ),
+    EventKind("probe.changed", INFO, "a platform's session verdict changed"),
+    EventKind("probe.failed", ERROR, "the session probe itself crashed"),
+    EventKind("compose.prepared", INFO, "a draft was typed into a composer"),
+    EventKind("compose.failed", WARNING, "typing a draft into a composer failed"),
+    EventKind("settings.changed", INFO, "an operator setting was saved"),
+    EventKind("settings.reset", INFO, "an operator setting returned to its default"),
+    EventKind("backup.created", INFO, "a verified database backup was written"),
+    EventKind("backup.failed", ERROR, "a scheduled backup could not be written"),
+    EventKind("backup.restored", WARNING, "the database was replaced from a backup"),
+    EventKind("schema.migrated", INFO, "the database schema moved to a new version"),
+)
+KINDS: dict[str, EventKind] = {kind.name: kind for kind in _KINDS}
+
+# One kind per publish outcome written by ``finish_publish_attempt``.
+PUBLISH_OUTCOME_KINDS = {
+    "published": "publish.published",
+    "failed": "publish.failed",
+    "needs_auth": "publish.needs_auth",
+    "needs_review": "publish.needs_review",
+}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    level TEXT NOT NULL,
+    platform TEXT,
+    idea_id TEXT,
+    content_id TEXT,
+    attempt_id INTEGER,
+    data TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS events_ts ON events (ts);
+CREATE INDEX IF NOT EXISTS events_kind_ts ON events (kind, ts);
+CREATE INDEX IF NOT EXISTS events_platform_ts ON events (platform, ts);
+"""
+
+
+class UnknownEventKind(ValueError):
+    """Raised for a kind missing from ``KINDS``; register it first."""
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+def insert(
+    conn: sqlite3.Connection,
+    kind: str,
+    *,
+    platform: str | None = None,
+    idea_id: str | None = None,
+    content_id: str | None = None,
+    attempt_id: int | None = None,
+    **data: Any,
+) -> int:
+    """Append one event on ``conn`` without committing; the caller commits."""
+    spec = KINDS.get(kind)
+    if spec is None:
+        raise UnknownEventKind(f"unregistered event kind {kind!r}")
+    cursor = conn.execute(
+        "INSERT INTO events "
+        "(ts, kind, level, platform, idea_id, content_id, attempt_id, data) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            _now(),
+            kind,
+            spec.level,
+            platform,
+            idea_id,
+            content_id,
+            attempt_id,
+            json.dumps(data, default=str, sort_keys=True),
+        ),
+    )
+    return int(cursor.lastrowid or 0)
+
+
+def record(
+    kind: str,
+    *,
+    platform: str | None = None,
+    idea_id: str | None = None,
+    content_id: str | None = None,
+    attempt_id: int | None = None,
+    **data: Any,
+) -> int:
+    """Append one event in its own transaction and return its id."""
+    from autonomedia.core import database
+
+    with database._db_lock:
+        conn = database.init_db()
+        event_id = insert(
+            conn,
+            kind,
+            platform=platform,
+            idea_id=idea_id,
+            content_id=content_id,
+            attempt_id=attempt_id,
+            **data,
+        )
+        conn.commit()
+        return event_id
+
+
+def _row(row: sqlite3.Row) -> dict[str, Any]:
+    item = dict(row)
+    item["data"] = json.loads(item["data"] or "{}")
+    return item
+
+
+def recent(
+    limit: int = 50,
+    *,
+    kinds: Iterable[str] | None = None,
+    platform: str | None = None,
+    since: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Newest events first, optionally filtered by kind, platform and time."""
+    from autonomedia.core import database
+
+    clauses: list[str] = []
+    params: list[Any] = []
+    if kinds is not None:
+        wanted = list(kinds)
+        clauses.append(f"kind IN ({', '.join('?' for _ in wanted)})")
+        params.extend(wanted)
+    if platform is not None:
+        clauses.append("platform = ?")
+        params.append(platform)
+    if since is not None:
+        clauses.append("ts >= ?")
+        params.append(since.astimezone(UTC).isoformat(timespec="milliseconds"))
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with database._db_lock:
+        conn = database.init_db()
+        rows = conn.execute(
+            f"SELECT * FROM events {where} ORDER BY id DESC LIMIT ?",
+            (*params, max(1, limit)),
+        ).fetchall()
+    return [_row(row) for row in rows]
+
+
+def latest(kind: str, *, platform: str | None = None) -> dict[str, Any] | None:
+    """The newest event of ``kind`` (for ``platform`` when given)."""
+    found = recent(1, kinds=[kind], platform=platform)
+    return found[0] if found else None
+
+
+def record_decision(
+    content_id: str, platform: str, *, mode: str, action: str, **data: Any
+) -> int | None:
+    """Record a tick's decision unless it repeats the previous one.
+
+    A dry or blocked scheduler selects the same row every tick; one event per
+    change keeps the timeline readable instead of one row a minute. A
+    ``publish`` decision acts, so every one is recorded, retries included.
+    """
+    previous = latest("scheduler.decision")
+    if (
+        action != "publish"
+        and previous is not None
+        and previous["content_id"] == content_id
+        and previous["data"].get("mode") == mode
+        and previous["data"].get("action") == action
+    ):
+        return None
+    return record(
+        "scheduler.decision",
+        platform=platform,
+        content_id=content_id,
+        mode=mode,
+        action=action,
+        **data,
+    )
+
+
+def record_probe_results(results: Iterable[dict[str, Any]]) -> list[int]:
+    """Record one ``probe.changed`` per platform whose verdict differs from last."""
+    written: list[int] = []
+    for result in results:
+        platform = str(result["platform"])
+        live = result.get("live")
+        previous = latest("probe.changed", platform=platform)
+        if previous is not None and previous["data"].get("live") == live:
+            continue
+        written.append(
+            record(
+                "probe.changed",
+                platform=platform,
+                live=live,
+                was=None if previous is None else previous["data"].get("live"),
+                reason=result.get("reason", ""),
+            )
+        )
+    return written

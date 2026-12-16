@@ -18,6 +18,8 @@ from typing import Any
 from autonomedia.browser.session import connection_status
 from autonomedia.core.brand_handles import canonical_handle, split_handle
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORMS, settings
+from autonomedia.core.events import PUBLISH_OUTCOME_KINDS
+from autonomedia.core.events import insert as _event
 from autonomedia.core.status import (
     ATTEMPTING,
     COMPOSED,
@@ -225,6 +227,7 @@ CREATE TABLE IF NOT EXISTS contents (
     UNIQUE(idea_id, platform, spec_id)
 );
 
+-- v1 baseline only: migration v2 drops it in favour of ``events``.
 CREATE TABLE IF NOT EXISTS posting_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     idea_id TEXT,
@@ -274,14 +277,20 @@ def get_pool() -> sqlite3.Connection:
         conn.execute("PRAGMA busy_timeout = 5000")
         if path != ":memory:":
             conn.execute("PRAGMA journal_mode = WAL")
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='ideas';"
-        )
-        if not cursor.fetchone():
-            cursor.executescript(INIT_SCHEMA)
-        conn.commit()
-        _conn = conn
+        from autonomedia.core.migrations import migrate  # imports this module
+
+        with _db_lock:
+            _conn = conn  # set first: a migration's backup reads it back
+            try:
+                # Every opening brings the file to the latest schema, so a CLI
+                # command that writes before ``init_db`` never meets a missing
+                # table. A no-op (one pragma read) when already current.
+                migrate(conn)
+            except Exception:
+                _conn = None
+                conn.close()
+                raise
+            conn.commit()
     return _conn
 
 
@@ -1035,6 +1044,15 @@ def record_compose(
                 evidence_path,
             ),
         )
+        _event(
+            conn,
+            "compose.prepared" if success else "compose.failed",
+            platform=platform,
+            idea_id=idea_id,
+            content_id=content_id,
+            error=error,
+            evidence=evidence_path,
+        )
         row = conn.execute(
             "SELECT status, attempt_count FROM ideas WHERE id = ?", (idea_id,)
         ).fetchone()
@@ -1111,8 +1129,29 @@ def claim_content_for_publish(content_id: str) -> int | None:
         except sqlite3.IntegrityError:
             conn.rollback()
             return None
+        attempt_id = int(cursor.lastrowid or 0)
+        _event_for_attempt(conn, "publish.claimed", attempt_id)
         conn.commit()
-        return int(cursor.lastrowid or 0)
+        return attempt_id
+
+
+def _event_for_attempt(
+    conn: sqlite3.Connection, kind: str, attempt_id: int, **data: Any
+) -> None:
+    """Write one event naming the attempt, its content, idea and platform."""
+    row = conn.execute(
+        "SELECT idea_id, platform, content_id FROM post_history WHERE id = ?",
+        (attempt_id,),
+    ).fetchone()
+    _event(
+        conn,
+        kind,
+        platform=row["platform"] if row else None,
+        idea_id=row["idea_id"] if row else None,
+        content_id=row["content_id"] if row else None,
+        attempt_id=attempt_id,
+        **data,
+    )
 
 
 def finish_publish_attempt(
@@ -1149,6 +1188,11 @@ def finish_publish_attempt(
                 attempt_id,
             ),
         )
+        kind = PUBLISH_OUTCOME_KINDS.get(status)
+        if kind is not None:
+            _event_for_attempt(
+                conn, kind, attempt_id, url=url, error=error, evidence=evidence_path
+            )
         if status in (NEEDS_AUTH, NEEDS_REVIEW):
             _set_runtime_flag(conn, "halt", error or status)
         conn.commit()
@@ -1163,26 +1207,35 @@ def mark_stale_attempts(stale_minutes: int = 10) -> int:
     """
     with _db_lock:
         conn = get_pool()
-        cursor = conn.execute(
-            """
-            UPDATE post_history
-            SET status = ?, error_log = ?
-            WHERE status = ?
-              AND created_at <= datetime('now', ?)
-            """,
-            (
-                NEEDS_REVIEW,
-                "attempt was interrupted before its outcome was recorded",
-                ATTEMPTING,
-                f"-{max(1, stale_minutes)} minutes",
-            ),
+        stale = [
+            int(row[0])
+            for row in conn.execute(
+                "SELECT id FROM post_history WHERE status = ? "
+                "AND created_at <= datetime('now', ?)",
+                (ATTEMPTING, f"-{max(1, stale_minutes)} minutes"),
+            ).fetchall()
+        ]
+        # Update exactly the rows selected above: reading the clock twice could
+        # park a row that crossed the threshold in between without its event.
+        conn.executemany(
+            "UPDATE post_history SET status = ?, error_log = ? WHERE id = ?",
+            [
+                (
+                    NEEDS_REVIEW,
+                    "attempt was interrupted before its outcome was recorded",
+                    attempt_id,
+                )
+                for attempt_id in stale
+            ],
         )
-        if cursor.rowcount:
+        for attempt_id in stale:
+            _event_for_attempt(conn, "publish.interrupted", attempt_id)
+        if stale:
             _set_runtime_flag(
                 conn, "halt", "an interrupted publish attempt needs review"
             )
         conn.commit()
-        return int(cursor.rowcount or 0)
+        return len(stale)
 
 
 # --- Pause and halt controls ------------------------------------------------
@@ -1253,11 +1306,19 @@ def clear_halt() -> None:
     """Clear the global publish halt after the operator reviewed the cause."""
     with _db_lock:
         conn = get_pool()
-        conn.execute("DELETE FROM runtime_flags WHERE name = 'halt'")
+        cursor = conn.execute("DELETE FROM runtime_flags WHERE name = 'halt'")
+        if cursor.rowcount:
+            _event(conn, "scheduler.resumed")
         conn.commit()
 
 
 def _set_runtime_flag(conn: sqlite3.Connection, name: str, value: str) -> None:
+    if name == "halt":
+        current = conn.execute(
+            "SELECT value FROM runtime_flags WHERE name = 'halt'"
+        ).fetchone()
+        if current is None or current[0] != value:
+            _event(conn, "scheduler.halted", reason=value)
     conn.execute(
         """
         INSERT INTO runtime_flags (name, value, updated_at)

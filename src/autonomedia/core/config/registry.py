@@ -491,15 +491,16 @@ def save(values: Mapping[str, Any]) -> dict[str, Any]:
     database.write_settings(
         {key: json.dumps(to_json(SPECS[key], value)) for key, value in clean.items()}
     )
+    from autonomedia.core import events
+
     for key, value in clean.items():
-        logger.info(
-            "setting changed",
-            extra={
-                "setting": key,
-                "old": to_json(SPECS[key], before[key]),
-                "new": to_json(SPECS[key], value),
-            },
-        )
+        change = {
+            "setting": key,
+            "old": to_json(SPECS[key], before[key]),
+            "new": to_json(SPECS[key], value),
+        }
+        logger.info("setting changed", extra=change)
+        events.record("settings.changed", **change)
     return clean
 
 
@@ -512,6 +513,9 @@ def reset(key: str) -> None:
     database.init_db()
     database.delete_setting(key)
     logger.info("setting reset", extra={"setting": key})
+    from autonomedia.core import events
+
+    events.record("settings.reset", setting=key)
 
 
 def describe() -> dict[str, Any]:

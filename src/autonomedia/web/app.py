@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 
@@ -10,7 +11,7 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from autonomedia import __version__
-from autonomedia.core import backup
+from autonomedia.core import backup, events
 from autonomedia.core.config import PROJECT_ROOT
 from autonomedia.core.database import init_db
 
@@ -50,6 +51,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not getattr(app.state, "run_scheduler", False):
         yield
         return
+    await asyncio.to_thread(
+        events.record,
+        "app.started",
+        role="app",
+        version=__version__,
+        launched_by=os.environ.get("AUTONOMEDIA_LAUNCHED_BY", "hand"),
+    )
     stop = asyncio.Event()
     task = asyncio.create_task(scheduler.run_scheduler(stop=stop), name="scheduler")
     maintenance = asyncio.create_task(backup.run_maintenance(stop), name="maintenance")
@@ -68,6 +76,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             with suppress(asyncio.CancelledError):
                 await task
         logger.info("scheduler loop stopped")
+        await asyncio.to_thread(events.record, "app.stopped", role="app", clean=True)
 
 
 app = FastAPI(
