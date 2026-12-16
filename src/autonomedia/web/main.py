@@ -2,10 +2,12 @@
 
 import ipaddress
 import logging
+import sys
 
 import uvicorn
 
 from autonomedia.core.config import load_settings, settings
+from autonomedia.core.instance import AlreadyRunning, instance_lock
 from autonomedia.core.logging import configure_logging
 
 from .app import app
@@ -28,6 +30,7 @@ def _is_loopback(host: str) -> bool:
 
 
 def main() -> None:
+    """``autonomedia``: the dashboard and the scheduler loop in one process."""
     load_settings()
     configure_logging()
     host, port = bind_address()
@@ -36,7 +39,13 @@ def main() -> None:
             "binding beyond loopback; the API has no login",
             extra={"host": host, "allowed_hosts": sorted(settings.allowed_hosts)},
         )
-    uvicorn.run(app, host=host, port=port)
+    try:
+        with instance_lock(role="app", url=f"http://{host}:{port}/"):
+            app.state.run_scheduler = True
+            uvicorn.run(app, host=host, port=port)
+    except AlreadyRunning as exc:
+        sys.stderr.write(f"{exc}\n")
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

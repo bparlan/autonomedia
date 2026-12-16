@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import sys
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -29,6 +30,7 @@ from autonomedia.core.database import (
     schedule_snapshot,
     set_runtime_flag,
 )
+from autonomedia.core.instance import AlreadyRunning, instance_lock
 from autonomedia.core.logging import configure_logging
 from autonomedia.core.platform.base import ProfileMissing
 from autonomedia.core.status import (
@@ -112,9 +114,7 @@ def _jitter_seconds(content_id: str) -> int:
     )
 
 
-def repeat_interval_days(
-    content: dict[str, Any], pool_size: int
-) -> float:
+def repeat_interval_days(content: dict[str, Any], pool_size: int) -> float:
     """Return the repeat interval for one content at its current cycle count."""
     # ``or`` would turn an explicit 0 into a week; 0 means due next tick.
     cooldown_hours = content.get("cooldown_hours")
@@ -137,9 +137,7 @@ def next_due(content: dict[str, Any], now: datetime) -> datetime:
     if last is None:
         return now
     jitter = timedelta(seconds=_jitter_seconds(str(content["id"])))
-    interval = timedelta(
-        days=repeat_interval_days(content, int(content["pool_size"]))
-    )
+    interval = timedelta(days=repeat_interval_days(content, int(content["pool_size"])))
     return last + interval + jitter
 
 
@@ -295,9 +293,7 @@ def schedule_view(
         if content["platform_paused_at"] is not None:
             reasons.append("platform paused")
         if platform not in settings.publishable_platforms:
-            reasons.append(
-                f"platform {platform} is compose-only (PUBLISH_PLATFORMS)"
-            )
+            reasons.append(f"platform {platform} is compose-only (PUBLISH_PLATFORMS)")
         if active_mode == "live" and not settings.publish_enabled:
             reasons.append("publishing is disabled (PUBLISH_ENABLED=false)")
         if health is not None and health.get(platform) is not True:
@@ -318,8 +314,7 @@ def schedule_view(
             expiring = sorted(
                 at
                 for at in (
-                    _parse_timestamp(publish.get("last_posted_at"))
-                    for publish in today
+                    _parse_timestamp(publish.get("last_posted_at")) for publish in today
                 )
                 if at is not None
             )
@@ -354,9 +349,7 @@ def schedule_view(
                     for publish in publishes
                     if (publish.get("link_url") or "").strip() == link
                     and claims_link(publish, content)
-                    and _in_window(
-                        publish, current, settings.sched_link_window_hours
-                    )
+                    and _in_window(publish, current, settings.sched_link_window_hours)
                 )
                 if at is not None
             ]
@@ -456,9 +449,7 @@ async def run_tick(
     active_mode = mode or effective_mode()
     stale = mark_stale_attempts() if active_mode == "live" else 0
     if stale:
-        logger.error(
-            "Halted: %s interrupted publish attempt(s) need review", stale
-        )
+        logger.error("Halted: %s interrupted publish attempt(s) need review", stale)
 
     view = schedule_view(
         current,
@@ -515,23 +506,39 @@ async def run_tick(
     return selected
 
 
+async def _pause(stop: asyncio.Event | None, seconds: float) -> None:
+    """Sleep one tick, or less when the process is shutting down."""
+    if stop is None:
+        await asyncio.sleep(seconds)
+        return
+    try:
+        await asyncio.wait_for(stop.wait(), timeout=seconds)
+    except TimeoutError:
+        pass
+
+
 async def run_scheduler(
     *,
     mode: str | None = None,
     publisher: Publisher | None = None,
     health_probe: HealthProbe | None = None,
+    stop: asyncio.Event | None = None,
 ) -> None:
-    """Loop forever: probe health, select one content, sleep one tick."""
+    """Loop until ``stop`` is set: probe health, select one content, sleep.
+
+    ``stop`` is checked only between ticks, so shutdown never interrupts a
+    publish halfway; without it the loop runs until cancelled.
+    """
     probe = health_probe or _default_health_probe()
-    while True:
+    while stop is None or not stop.is_set():
         active_mode = mode or effective_mode()
         if runtime_flag("halt"):
             logger.error("Scheduler halted: %s", runtime_flag("halt"))
-            await asyncio.sleep(settings.sched_tick_seconds)
+            await _pause(stop, settings.sched_tick_seconds)
             continue
         if active_mode == "off":
             logger.info("Scheduler off; nothing selected")
-            await asyncio.sleep(settings.sched_tick_seconds)
+            await _pause(stop, settings.sched_tick_seconds)
             continue
         health: dict[str, bool] | None = None
         if active_mode == "live":
@@ -542,13 +549,14 @@ async def run_scheduler(
                 }
             except Exception:  # noqa: BLE001 - no probe means no live tick
                 logger.exception("Health probe failed; skipping live tick")
-                await asyncio.sleep(settings.sched_tick_seconds)
+                await _pause(stop, settings.sched_tick_seconds)
                 continue
         try:
             await run_tick(mode=active_mode, health=health, publisher=publisher)
         except Exception:  # noqa: BLE001 - keep the loop alive
             logger.exception("Scheduler tick failed")
-        await asyncio.sleep(settings.sched_tick_seconds)
+        await _pause(stop, settings.sched_tick_seconds)
+    logger.info("Scheduler stopped")
 
 
 def _default_health_probe() -> HealthProbe:
@@ -643,11 +651,21 @@ async def process_idea(
         )
 
 
+def run_standalone(mode: str | None = None) -> None:
+    """Run only the loop, without the web app; refused while the app runs."""
+    try:
+        with instance_lock(role="scheduler"):
+            asyncio.run(run_scheduler(mode=mode))
+    except AlreadyRunning as exc:
+        sys.stderr.write(f"{exc}; it already runs the scheduler.\n")
+        raise SystemExit(1) from None
+
+
 def main() -> None:
     """Run the scheduler loop until interrupted."""
     load_settings()
     configure_logging()
-    asyncio.run(run_scheduler())
+    run_standalone()
 
 
 if __name__ == "__main__":

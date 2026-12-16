@@ -45,7 +45,7 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | System health | `GET /api/health` — version, database and section status, no browser launch |
 | Operator UI | `frontend/public/index.html` + `frontend/static/app.js` (vanilla, no build step) |
 | Platform coverage | six connectable/composable handlers: `mastodon`, `linkedin`, `x`, `threads`, `bluesky`, `facebook_pages`; `PUBLISH_PLATFORMS` defaults to `mastodon` |
-| Operator CLI | `just init-db`, `just connect`, `just revoke`, `just serve`, `just run-scheduler` |
+| Operator CLI | `just init-db`, `just connect`, `just revoke`, `just start` (dashboard + scheduler, one process), `just run-scheduler` (loop only), `just install-agent` / `uninstall-agent` / `agent-status` (start at login) |
 
 Draft text is model-written once per idea/platform: explicit `{{brand:key}}` tokens are
 resolved to that platform's ledger handle first, `ai/freellmapi` may then rewrite the resolved
@@ -106,6 +106,12 @@ These are requirements, not descriptions; each has a test in
   `Settings` properties all read that registry. A save validates every value before writing any.
   `AUTONOMEDIA_SAFE_MODE=1` forces `publish_enabled` off and refuses saving it
   (`tests/unit/test_settings_registry.py`, `tests/unit/test_settings_api.py`).
+- **INV-13 — One scheduler per database, from any directory.** `autonomedia` runs the
+  dashboard and the loop in one process under an exclusive `flock` on `autonomedia.lock` next to
+  the database; a second app or a standalone scheduler exits `1` naming the owner. The kernel
+  releases the lock on exit, so a crash never strands it. Shutdown stops the loop between ticks,
+  never mid-publish (60 s grace). Default and relative paths resolve from the project root, never
+  the working directory (`tests/unit/test_runtime_process.py`).
 
 ## Runtime planes
 

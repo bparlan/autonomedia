@@ -91,10 +91,12 @@ def _due_content(
 def test_main_configures_logging_then_awaits_the_loop(monkeypatch):
     calls: list[str] = []
 
-    async def fake_loop() -> None:
+    async def fake_loop(**_kwargs) -> None:
         calls.append("loop")
 
     monkeypatch.setattr(scheduler, "run_scheduler", fake_loop)
+    # main() loads .env; the operator's file must not leak into the suite.
+    monkeypatch.setattr(scheduler, "load_settings", lambda: None)
     monkeypatch.setattr(
         scheduler, "configure_logging", lambda *a, **k: calls.append("logging")
     )

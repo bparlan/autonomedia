@@ -102,8 +102,9 @@ curl -s -X POST http://localhost:8000/api/contents/<content-id>/approve
 uv run autonomedia-ideas schedule --json
 just compose-one-shot <idea-id> mastodon
 
-# Inspect the dashboard
-just serve   # http://localhost:8000
+# Dashboard + scheduler in one process (a second copy is refused)
+just start   # http://127.0.0.1:8000
+just install-agent   # optional: start at login; logs in storage/logs/launchd.*.log
 ```
 
 ## Publishing one approved draft (M21)
@@ -359,7 +360,7 @@ React build and no server-side template engine.
 ### 4. Integration Phase:
 
 -   **Route registration:** one app (`src/autonomedia/web/app.py`), routers under it.
--   **Environment:** `autonomedia-serve` must start from a clean `uv sync` with defaults.
+-   **Environment:** `autonomedia` must start from a clean `uv sync` with defaults.
 
 ## Common Pitfalls (Idea-Centric UI Development)
 

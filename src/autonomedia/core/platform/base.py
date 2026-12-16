@@ -9,11 +9,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from autonomedia.core.config import settings
+from autonomedia.core.config import PROJECT_ROOT, settings
 
 logger = logging.getLogger("platform_base")
 
-EVIDENCE_DIR = Path("storage/screenshots")
+EVIDENCE_DIR = PROJECT_ROOT / "storage" / "screenshots"
 
 
 class ProfileMissing(RuntimeError):

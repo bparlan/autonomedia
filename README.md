@@ -248,12 +248,16 @@ uv run autonomedia-ideas generate                              # fill missing dr
 uv run autonomedia-ideas schedule --json                       # queue + blocking reasons
 just compose-one-shot <idea-id> mastodon # type the draft into the composer, never click
 uv run autonomedia-ideas publish <content-id>                  # explicit, one click
-just run-scheduler              # loop; SCHEDULER_MODE=off by default
-just serve                      # http://localhost:8000
+just start                      # dashboard + scheduler, http://127.0.0.1:8000
+just install-agent              # start at login (macOS LaunchAgent); uninstall-agent
 ```
 
-Packaged entry points mirror these: `autonomedia-ideas`, `autonomedia-scheduler`,
-`autonomedia-serve`.
+`just start` (`autonomedia`) runs the dashboard and the scheduler loop in one process and
+takes a lock next to the database, so a second copy exits with the running one's address.
+The scheduler mode is a setting (Settings page), `off` by default. `just run-scheduler`
+(`autonomedia-scheduler`) runs the loop alone, headless, and is refused while `start` runs.
+Packaged entry points: `autonomedia`, `autonomedia-ideas`, `autonomedia-scheduler`;
+`autonomedia-serve` is an alias of `autonomedia`.
 
 ### Dashboard and API
 
@@ -487,8 +491,9 @@ shows the attempt:
 ### 5. Run the Scheduler in Dry Mode
 
 ```bash
-SCHEDULER_MODE=dry just run-scheduler
-curl -s http://localhost:8000/api/schedule | jq '.selected, .halted'
+uv run autonomedia-ideas settings set scheduler_mode dry   # or: Settings page
+just start
+curl -s http://127.0.0.1:8000/api/schedule | jq '.selected, .halted'
 ```
 
 A dry tick logs the selected content and changes nothing. Set

@@ -1,13 +1,17 @@
 # src/autonomedia/web/app.py
 
-from collections.abc import Awaitable, Callable
-from pathlib import Path
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from autonomedia import __version__
+from autonomedia.core.config import PROJECT_ROOT
+from autonomedia.core.database import init_db
 
 from .guard import RequestGuard
 from .routers import (
@@ -23,11 +27,52 @@ from .routers import (
     settings,
 )
 
+logger = logging.getLogger("autonomedia.web")
+
+FRONTEND_DIR = PROJECT_ROOT / "frontend"
+# How long shutdown waits for a tick in progress (a publish mid-click) before
+# cancelling it. The login agent's ExitTimeOut is longer than this.
+SHUTDOWN_GRACE_SECONDS = 60.0
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Migrate on boot; run the scheduler loop when ``autonomedia`` asked for it.
+
+    A plain ``uvicorn autonomedia.web.app:app`` (tests, E2E) never schedules:
+    only ``autonomedia.web.main`` sets ``app.state.run_scheduler`` after it
+    holds the instance lock.
+    """
+    from autonomedia import scheduler  # local: tests patch run_scheduler
+
+    await asyncio.to_thread(init_db)
+    if not getattr(app.state, "run_scheduler", False):
+        yield
+        return
+    stop = asyncio.Event()
+    task = asyncio.create_task(scheduler.run_scheduler(stop=stop), name="scheduler")
+    logger.info("scheduler loop started")
+    try:
+        yield
+    finally:
+        stop.set()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), SHUTDOWN_GRACE_SECONDS)
+        except TimeoutError:
+            logger.warning("scheduler tick outlived the shutdown grace; cancelling")
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        logger.info("scheduler loop stopped")
+
+
 app = FastAPI(
     title="Autonomedia API",
     description="Main API for Autonomedia services",
     version=__version__,
+    lifespan=lifespan,
 )
+app.state.run_scheduler = False
 
 
 @app.middleware("http")
@@ -55,10 +100,10 @@ app.include_router(compose.router, prefix="/api")
 app.include_router(publish.router, prefix="/api")
 app.include_router(schedule.router, prefix="/api")
 app.include_router(settings.router, prefix="/api")
-app.mount("/static", StaticFiles(directory="frontend/static"), name="static")
+app.mount("/static", StaticFiles(directory=FRONTEND_DIR / "static"), name="static")
 
 
 @app.get("/", response_class=HTMLResponse)
 def read_root() -> HTMLResponse:
-    index = Path("frontend/public/index.html")
+    index = FRONTEND_DIR / "public" / "index.html"
     return HTMLResponse(index.read_text(encoding="utf-8"))

@@ -6,13 +6,13 @@ raises degrades that section to ``unknown`` instead of failing the request.
 
 import json
 import re
-from pathlib import Path
 
 from autonomedia import __version__
+from autonomedia.core.config import PROJECT_ROOT
 from autonomedia.core.database import get_pool
 from autonomedia.core.status import MISSING, OK, UNKNOWN
 
-LEDGER_PATH = Path(".omp/work_ledger.json")
+LEDGER_PATH = PROJECT_ROOT / ".omp" / "work_ledger.json"
 _INC_PATTERN = re.compile(r"INC-(\d+)")
 
 
@@ -26,7 +26,7 @@ def _db() -> str:
 
 def _dir(path: str) -> str:
     try:
-        return OK if Path(path).is_dir() else MISSING
+        return OK if (PROJECT_ROOT / path).is_dir() else MISSING
     except Exception:
         return UNKNOWN
 

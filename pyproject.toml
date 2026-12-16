@@ -28,6 +28,7 @@ dependencies = [
 version = {attr = "autonomedia.__version__"}
 
 [project.scripts]
+autonomedia = "autonomedia.web.main:main"
 autonomedia-serve = "autonomedia.web.main:main"
 autonomedia-scheduler = "autonomedia.scheduler:main"
 autonomedia-ideas = "autonomedia.cli.main:main"
@@ -63,6 +64,7 @@ ignore = []
 [tool.ruff.lint.per-file-ignores]
 # CLI user-facing output, not debugging
 "src/autonomedia/cli/main.py" = ["T201"]
+"scripts/launch_agent.py" = ["T201"]
 
 [tool.ruff.format]
 quote-style = "double"

@@ -28,7 +28,7 @@ from playwright.async_api import Page
 from autonomedia.browser.provider import BrowserProvider
 from autonomedia.browser.session import connection_status, read_session
 from autonomedia.content.brands import UNRESOLVED_CLOSE, UNRESOLVED_MARKER
-from autonomedia.core.config import settings
+from autonomedia.core.config import PROJECT_ROOT, settings
 from autonomedia.core.database import (
     claim_content_for_publish,
     finish_publish_attempt,
@@ -80,7 +80,7 @@ def is_permalink(platform: str, url: str) -> bool:
     pattern = PERMALINKS.get(platform)
     return bool(pattern and pattern.search(url))
 CONFIRM_TIMEOUT_SECONDS = 20.0
-SCREENSHOT_DIR = Path("storage/screenshots")
+SCREENSHOT_DIR = PROJECT_ROOT / "storage" / "screenshots"
 
 
 class PublishError(RuntimeError):

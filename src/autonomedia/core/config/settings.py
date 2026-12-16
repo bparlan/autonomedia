@@ -16,8 +16,20 @@ from dotenv import load_dotenv
 from . import registry
 from .platforms import PLATFORM_META
 
+# src/autonomedia/core/config/settings.py -> repository root. Default and
+# relative paths hang off it, so a process started from any directory (a
+# login agent starts in /) opens the same database, profiles and screenshots.
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
+
 DEFAULT_DB_PATH = Path("runtime/autonomedia.db")
 DEFAULT_BROWSER_DATA_DIR = Path("runtime/browser_profiles")
+
+
+def project_path(value: str | Path) -> Path:
+    """An absolute path; a relative one is taken from the project root."""
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else PROJECT_ROOT / path
+
 
 _DEFAULT_URLS = {name: spec.login_url for name, spec in PLATFORM_META.items()}
 
@@ -47,11 +59,14 @@ class Settings:
 
     @property
     def db_path(self) -> Path:
-        return Path(os.getenv("AUTONOMEDIA_DB_PATH", str(DEFAULT_DB_PATH)))
+        raw = os.getenv("AUTONOMEDIA_DB_PATH", str(DEFAULT_DB_PATH))
+        return Path(raw) if raw == ":memory:" else project_path(raw)
 
     @property
     def browser_data_dir(self) -> Path:
-        return Path(os.getenv("BROWSER_DATA_DIR", str(DEFAULT_BROWSER_DATA_DIR)))
+        return project_path(
+            os.getenv("BROWSER_DATA_DIR", str(DEFAULT_BROWSER_DATA_DIR))
+        )
 
     def platform_url(self, platform: str) -> str:
         if platform not in _DEFAULT_URLS:
@@ -61,7 +76,7 @@ class Settings:
     def profile_dir(self, platform: str) -> Path:
         override = os.getenv(f"{platform.upper()}_BROWSER_DATA_DIR")
         if override:
-            return Path(override)
+            return project_path(override)
         return self.browser_data_dir / platform
 
     # --- Operator settings: resolved by the registry (saved > env > default) ---
@@ -160,7 +175,6 @@ class Settings:
     @property
     def freellmapi_reasoning_effort(self) -> str:
         return str(registry.get("freellmapi_reasoning_effort"))
-
 
     # Legacy uppercase names kept for platform handlers written against them.
     @property

@@ -6,7 +6,7 @@ from autonomedia import scheduler
 def test_main_configures_logging_then_awaits_the_loop(monkeypatch):
     calls: list[str] = []
 
-    async def fake_loop() -> None:
+    async def fake_loop(**_kwargs) -> None:
         calls.append("loop")
 
     monkeypatch.setattr(scheduler, "run_scheduler", fake_loop)

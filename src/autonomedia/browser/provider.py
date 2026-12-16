@@ -6,6 +6,9 @@ from typing import Any
 from playwright.async_api import async_playwright
 
 from autonomedia.browser.session import fingerprint, read_session
+from autonomedia.core.config import PROJECT_ROOT
+
+FAILURE_DIR = PROJECT_ROOT / "storage" / "screenshots"
 
 logger = logging.getLogger("browser_provider")
 
@@ -126,7 +129,8 @@ class BrowserProvider:
     async def _capture_failure(self, exception):
         """Captures screenshots and logs on failure."""
         if self.task_id and self.context and self.context.pages:
-            screenshot_path = f"storage/screenshots/{self.task_id}_failure.png"
+            FAILURE_DIR.mkdir(parents=True, exist_ok=True)
+            screenshot_path = str(FAILURE_DIR / f"{self.task_id}_failure.png")
             await self.context.pages[0].screenshot(path=screenshot_path)
             logger.error(
                 f"Captured failure artifacts for {self.task_id} at {screenshot_path}"

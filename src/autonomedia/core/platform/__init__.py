@@ -9,6 +9,7 @@ import logging
 import re
 from typing import Any
 
+from autonomedia.core.config import settings
 from autonomedia.core.platform.base import PlatformHandler
 
 
@@ -167,7 +168,7 @@ async def compose(
         raise ValueError("Content cannot be empty")
 
     platform_name = options.get("platform")
-    browser_data_dir = options.get("browser_data_dir", "./runtime/browser_profiles")
+    browser_data_dir = options.get("browser_data_dir", str(settings.browser_data_dir))
     task_id = options.get("task_id")
 
     normalized_content = await normalize_content(content, options)

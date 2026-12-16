@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from autonomedia.browser.session import connection_status
-from autonomedia.core.config import PLATFORMS, settings
+from autonomedia.core.config import PLATFORMS, project_path, settings
 from autonomedia.core.database import (
     async_get_content,
     async_get_idea,
@@ -158,7 +158,8 @@ async def compose_evidence(idea_id: str, platform: str) -> FileResponse:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="no evidence screenshot for the latest compose attempt",
         )
-    path = Path(stored).resolve()  # noqa: ASYNC240 - local stat, like the DB layer
+    # Older rows store paths relative to the project; newer ones are absolute.
+    path = project_path(stored).resolve()  # noqa: ASYNC240 - local stat
     evidence_root = Path(EVIDENCE_DIR).resolve()  # noqa: ASYNC240 - local stat
     if evidence_root not in path.parents or not path.is_file():
         raise HTTPException(

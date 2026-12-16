@@ -12,8 +12,11 @@ help:
 	@echo "  just connect PLATFORM    # Open the platform so the operator can sign in"
 	@echo "  just revoke PLATFORM     # Delete the profile and its session.json"
 	@echo "  just health          # Probe each connected profile against the platform"
-	@echo "  just run-scheduler   # Start the background scheduler (runs forever)"
-	@echo "  just serve          # Start the web server and dashboard"
+	@echo "  just start        # Dashboard + scheduler in one process (http://127.0.0.1:8000)"
+	@echo "  just install-agent    # Start Autonomedia at login (macOS LaunchAgent)"
+	@echo "  just uninstall-agent  # Stop it and remove the LaunchAgent"
+	@echo "  just agent-status     # What launchd reports for the agent"
+	@echo "  just run-scheduler   # Scheduler only, no dashboard; refused while 'start' runs"
 	@echo "  just test-e2e     # Run Playwright use-case E2E suite (self-contained)"
 	@echo "  just verify       # Run the full local gate (static + collect + unit + integration + E2E)"
 	@echo "  just mutate       # Mutation-test cross-module behavior (see [tool.mutmut])"
@@ -41,11 +44,23 @@ connect platform:
 revoke platform:
 	@uv run autonomedia-ideas revoke {{platform}}
 
+# One process: dashboard and scheduler loop, one instance per database.
+start:
+	@uv run autonomedia
+
+alias serve := start
+
 run-scheduler:
 	@uv run autonomedia-scheduler
 
-serve:
-	@uv run autonomedia-serve
+install-agent:
+	@uv run python scripts/launch_agent.py install
+
+uninstall-agent:
+	@uv run python scripts/launch_agent.py uninstall
+
+agent-status:
+	@uv run python scripts/launch_agent.py status
 
 test-e2e:
 	@uv run playwright install chromium

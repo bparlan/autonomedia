@@ -23,10 +23,11 @@ just init-db                # idempotent schema creation
 
 | Task | Command |
 |---|---|
-| Web UI + API | `just serve` (`autonomedia-serve`) |
+| Dashboard + API + scheduler (one process) | `just start` (`autonomedia`); a second copy exits naming the running one |
+| Start at login (macOS) | `just install-agent`; `just agent-status`; `just uninstall-agent` |
 | Operator CLI | `uv run autonomedia-ideas --help` |
-| Recreate/upgrade schema | `just init-db` |
-| Scheduler | `just run-scheduler` — `SCHEDULER_MODE=off\|dry\|live`; live publishes only when enabled |
+| Recreate/upgrade schema | `just init-db` (also runs on every start) |
+| Scheduler only, headless | `just run-scheduler`; mode is the `scheduler_mode` setting (`off\|dry\|live`); refused while `start` runs |
 | E2E suite | `just test-e2e` |
 
 ## Environment

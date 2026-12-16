@@ -31,7 +31,7 @@ from autonomedia.core.logging import configure_logging
 from autonomedia.publish import run_publish
 from autonomedia.scheduler import (
     reset_halt,
-    run_scheduler,
+    run_standalone,
     schedule_view,
     select_next,
 )
@@ -48,7 +48,7 @@ def cmd_init_db(args: argparse.Namespace) -> None:
 def cmd_scheduler(args: argparse.Namespace) -> None:
     """Run the content scheduler; off unless ``SCHEDULER_MODE`` says otherwise."""
     print("Starting Autonomedia scheduler...")
-    asyncio.run(run_scheduler(mode=args.mode))
+    run_standalone(mode=args.mode)
 
 
 def cmd_connect(args: argparse.Namespace) -> None:
