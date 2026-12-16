@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 from pydantic import BaseModel
 
-from autonomedia.core.database import async_init_db
+from autonomedia.core.database import async_init_db, get_content, latest_publish_attempt
 from autonomedia.publish import PublishError, check_publish_ready, run_publish
 
 logger = logging.getLogger("api_publish")
@@ -39,6 +39,14 @@ async def publish_content(
         "status": "publishing",
         "attempt": "scheduled",
     }
+
+
+@router.get("/{content_id}/publish")
+def publish_status(content_id: str) -> dict[str, Any]:
+    """The latest publish attempt, so the page can follow a background publish."""
+    if get_content(content_id) is None:
+        raise HTTPException(status_code=404, detail=f"content {content_id} not found")
+    return {"content_id": content_id, "attempt": latest_publish_attempt(content_id)}
 
 
 @router.post("/{content_id}/retry", status_code=status.HTTP_202_ACCEPTED)

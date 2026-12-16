@@ -199,3 +199,51 @@ def test_second_request_still_answers_accepted_but_cannot_claim_again(
         row for row in get_post_history(idea_id) if row["status"] == "attempting"
     ]
     assert len(attempts) == 1
+
+
+# --- following a manual publish from the Contents page ---------------------------
+def _approved_content(platform: str = "mastodon") -> tuple[str, str]:
+    idea_id = store_idea("Topic", "Body", [platform])
+    content_id = save_content(idea_id, platform, "Draft body.")["id"]
+    approve_content(content_id)
+    return idea_id, content_id
+
+
+def test_attempt_status_is_empty_before_any_publish(client):
+    _idea_id, content_id = _approved_content()
+    assert client.get(f"/api/contents/{content_id}/publish").json() == {
+        "content_id": content_id,
+        "attempt": None,
+    }
+
+
+def test_attempt_status_follows_the_latest_publish_attempt(client):
+    from autonomedia.core.database import finish_publish_attempt, record_compose
+    from autonomedia.core.status import PUBLISHED
+
+    idea_id, content_id = _approved_content()
+    record_compose(idea_id, "mastodon", success=True, content_id=content_id)
+    attempt_id = claim_content_for_publish(content_id)
+
+    in_flight = client.get(f"/api/contents/{content_id}/publish").json()["attempt"]
+    assert (in_flight["id"], in_flight["status"]) == (attempt_id, "attempting")
+
+    finish_publish_attempt(
+        attempt_id, content_id, PUBLISHED, url="https://m.example/@me/9"
+    )
+    done = client.get(f"/api/contents/{content_id}/publish").json()["attempt"]
+    assert done["status"] == "published"
+    assert done["published_url"] == "https://m.example/@me/9"
+
+
+def test_a_composer_check_is_not_a_publish_attempt(client):
+    from autonomedia.core.database import record_compose
+
+    idea_id, content_id = _approved_content()
+    record_compose(idea_id, "mastodon", success=True, content_id=content_id)
+
+    assert client.get(f"/api/contents/{content_id}/publish").json()["attempt"] is None
+
+
+def test_attempt_status_of_an_unknown_content_is_404(client):
+    assert client.get("/api/contents/nope/publish").status_code == 404

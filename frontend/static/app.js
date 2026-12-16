@@ -1572,7 +1572,86 @@ function contentActionRow(draft, versionsHost) {
     );
     stateButton.addEventListener('click', () => setContentState(draft.id, stateAction, stateButton));
     actions.appendChild(stateButton);
+    if (draft.draft_status === 'approved') {
+        const publishBtn = document.createElement('button');
+        publishBtn.type = 'button';
+        publishBtn.className = 'primary';
+        publishBtn.textContent = 'Publish now';
+        publishBtn.setAttribute(
+            'aria-label',
+            `Publish the ${draft.platform} draft for ${draft.idea_id} now`,
+        );
+        const note = document.createElement('span');
+        note.className = 'publish-note';
+        note.setAttribute('role', 'status');
+        publishBtn.addEventListener('click', () => publishNow(draft, publishBtn, note));
+        actions.append(publishBtn, note);
+    }
     return actions;
+}
+
+// Manual publish (the first post on a platform, or any explicit post). The
+// server clicks Publish in the background; the row follows the attempt.
+const PUBLISH_POLL_MS = 3000;
+const PUBLISH_WAIT_MS = 5 * 60 * 1000;
+
+async function publishNow(draft, button, note) {
+    const ok = await confirmAction({
+        title: `Publish to ${draft.platform} now?`,
+        message: 'This posts the approved draft publicly from your account. '
+            + 'A browser opens the platform, types it, clicks Publish and looks for the post.',
+        confirmLabel: 'Publish now',
+        danger: true,
+    });
+    if (!ok) return;
+    button.disabled = true;
+    note.textContent = 'Publishing…';
+    note.dataset.tone = 'muted';
+    try {
+        const response = await fetch(`/api/contents/${draft.id}/publish`, { method: 'POST' });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        await followPublish(draft, note);
+    } catch (err) {
+        note.textContent = '';
+        await noticeAction({ title: 'Publish refused', message: err.message });
+    } finally {
+        button.disabled = false;
+        refreshRail();
+    }
+}
+
+async function followPublish(draft, note) {
+    const started = Date.now();
+    let seenAttempt = null;
+    while (Date.now() - started < PUBLISH_WAIT_MS) {
+        await new Promise((resolve) => setTimeout(resolve, PUBLISH_POLL_MS));
+        const response = await fetch(`/api/contents/${draft.id}/publish`);
+        if (!response.ok) continue;
+        const { attempt } = await response.json();
+        if (!attempt) continue;
+        if (seenAttempt === null) seenAttempt = attempt.id;
+        if (attempt.status === 'attempting') {
+            note.textContent = 'Publishing… (browser at work)';
+            continue;
+        }
+        if (attempt.status === 'published') {
+            note.replaceChildren('Published: ');
+            const link = document.createElement('a');
+            link.href = attempt.published_url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'open post';
+            note.append(link);
+            note.dataset.tone = 'ok';
+        } else {
+            note.textContent = `${attempt.status}: ${attempt.error_log || 'see the event log'}`;
+            note.dataset.tone = 'error';
+        }
+        loadConnections();
+        return;
+    }
+    note.textContent = 'Still running; check Last activity in the panel.';
 }
 
 function buildContentDetailRow(draft, open) {

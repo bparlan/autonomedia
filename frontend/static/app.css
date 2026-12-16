@@ -152,6 +152,10 @@
         .first-post-detail { grid-column: 2 / -1; grid-row: 2; font-size: 0.7rem; overflow-wrap: anywhere; }
         .first-post-help { grid-column: 2 / -1; color: var(--warning); font-size: 0.72rem; }
         .first-post-link { grid-column: 3; grid-row: 1; color: var(--accent); }
+        .publish-note { font-size: 0.75rem; color: var(--muted); }
+        .publish-note[data-tone="ok"] { color: var(--success); }
+        .publish-note[data-tone="error"] { color: var(--error-text); }
+        .publish-note a { color: var(--accent); }
         .platform-halt-list { margin: 0.35rem 0 0; padding: 0; list-style: none; display: grid; gap: 0.3rem; }
         .platform-halt-list li::before { content: none; display: none; }
         /* Live panel (P1.4): rendered from GET /api/rail by rail.js. */

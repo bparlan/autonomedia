@@ -40,7 +40,8 @@ _HELP = {
     "checked": "Press Check on the Platforms page; it must come back live.",
     "composer": "Run a composer check: the draft is typed in and never submitted.",
     "approved": "Approve one draft for this platform in Contents.",
-    "published": "Press Publish now on that draft and wait for the proof link.",
+    "published": "In Contents, press Publish now on that approved draft and wait "
+    "for the proof link.",
     "confirmed": "Open the link, check the post yourself, then confirm it here.",
 }
 

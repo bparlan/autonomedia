@@ -95,6 +95,7 @@ __all__ = [
     "has_compose_attempt",
     "latest_compose_attempt",
     "latest_posts_for_ideas",
+    "latest_publish_attempt",
     "record_compose",
     "claim_content_for_publish",
     "clear_halt",
@@ -985,6 +986,23 @@ def has_compose_attempt(idea_id: str, platform: str, content_id: str) -> bool:
             (idea_id, platform, COMPOSED, content_id),
         ).fetchone()
     return row is not None
+
+
+PUBLISH_STATUSES = (ATTEMPTING, PUBLISHED, FAILED, NEEDS_AUTH, NEEDS_REVIEW)
+
+
+def latest_publish_attempt(content_id: str) -> dict[str, Any] | None:
+    """The newest publish attempt for one content (compose checks excluded)."""
+    placeholders = ", ".join("?" for _ in PUBLISH_STATUSES)
+    with _db_lock:
+        row = get_pool().execute(
+            "SELECT id, platform, status, published_url, error_log, evidence_path, "
+            "created_at, last_posted_at FROM post_history "
+            f"WHERE content_id = ? AND status IN ({placeholders}) "
+            "ORDER BY id DESC LIMIT 1",
+            (content_id, *PUBLISH_STATUSES),
+        ).fetchone()
+        return dict(row) if row else None
 
 
 def latest_compose_attempt(idea_id: str, platform: str) -> dict[str, Any] | None:
