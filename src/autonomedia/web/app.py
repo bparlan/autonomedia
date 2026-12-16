@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from autonomedia import __version__
 
+from .guard import RequestGuard
 from .routers import (
     brands,
     compose,
@@ -38,6 +39,10 @@ async def no_cache_dashboard(
         response.headers["Cache-Control"] = "no-store"
     return response
 
+
+# Added last, so it runs first: refuse foreign hosts and cross-site writes
+# before any other middleware or route sees the request.
+app.add_middleware(RequestGuard)
 
 app.include_router(health.router, prefix="/api")
 app.include_router(ideas.router, prefix="/api")

@@ -94,6 +94,12 @@ These are requirements, not descriptions; each has a test in
   handle resolves to its stored baseline hashtag (derived from the display name when blank), and an
   unknown key is stored as `⟨unresolved:<key>⟩` and rejected by the publish gate. A handle edit
   never mutates a stored draft; only an explicit re-render appends a new unapproved spec.
+- **INV-11 — Only this machine and this page drive the API.** The server binds `127.0.0.1` by
+  default; a `Host` outside loopback plus `AUTONOMEDIA_ALLOWED_HOSTS` is refused with `400`; any
+  request, of any method, whose `Sec-Fetch-Site` is not `same-origin`/`none`, or whose `Origin`
+  differs from `Host`, is refused with `403`, except a cross-site link navigating to a non-`/api`
+  page (some GETs launch signed-in Chromium) (`src/autonomedia/web/guard.py`,
+  `tests/unit/test_request_guard.py`).
 
 ## Runtime planes
 

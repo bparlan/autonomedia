@@ -19,8 +19,28 @@ DEFAULT_BROWSER_DATA_DIR = Path("runtime/browser_profiles")
 _DEFAULT_URLS = {name: spec.login_url for name, spec in PLATFORM_META.items()}
 
 
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
 class Settings:
     """Resolved configuration for one process environment."""
+
+    @property
+    def host(self) -> str:
+        """Bind address; loopback so nothing off this machine reaches the API."""
+        return os.getenv("AUTONOMEDIA_HOST", "127.0.0.1").strip() or "127.0.0.1"
+
+    @property
+    def port(self) -> int:
+        return int(os.getenv("AUTONOMEDIA_PORT", "8000"))
+
+    @property
+    def allowed_hosts(self) -> set[str]:
+        """Host header names served: loopback plus ``AUTONOMEDIA_ALLOWED_HOSTS``."""
+        extra = os.getenv("AUTONOMEDIA_ALLOWED_HOSTS", "")
+        return set(LOOPBACK_HOSTS) | {
+            name.strip().lower() for name in extra.split(",") if name.strip()
+        }
 
     @property
     def db_path(self) -> Path:
