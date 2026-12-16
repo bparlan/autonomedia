@@ -2,6 +2,7 @@
 
 import { refreshRail, startRail } from './rail.js';
 import { loadSettings } from './settings.js';
+import { bindStats, loadStats } from './stats.js';
 import { confirmAction, noticeAction, promptAction } from './ui.js';
 
 function indicator(name, status) {
@@ -385,7 +386,7 @@ async function applyPolicy() {
 }
 
 // Sidebar navigation: swap views without a page reload.
-const VIEW_NAMES = ['ideas', 'contents', 'brands', 'platforms', 'scheduler', 'settings'];
+const VIEW_NAMES = ['ideas', 'contents', 'brands', 'platforms', 'scheduler', 'stats', 'settings'];
 
 function switchView(viewName) {
     for (const name of VIEW_NAMES) {
@@ -409,6 +410,8 @@ function switchView(viewName) {
         loadBrands();
     } else if (viewName === 'scheduler') {
         loadScheduler();
+    } else if (viewName === 'stats') {
+        loadStats();
     } else if (viewName === 'settings') {
         loadSettings();
     }
@@ -2605,6 +2608,7 @@ for (const button of document.querySelectorAll('[data-picker-target]')) {
 }
 updateHealth();
 startRail();
+bindStats();
 loadConnections();
 refreshIdeaSurface();
 function refreshHealthSurface() {

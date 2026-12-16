@@ -38,6 +38,9 @@ from autonomedia.scheduler import (
     schedule_view,
     select_next,
 )
+from autonomedia.stats import DEFAULT_DAYS as DEFAULT_STATS_DAYS
+from autonomedia.stats import RECURRING_WINDOW_DAYS
+from autonomedia.stats import collect as collect_stats
 
 
 def cmd_init_db(args: argparse.Namespace) -> None:
@@ -166,6 +169,50 @@ def cmd_schedule(args: argparse.Namespace) -> None:
         )
 
 
+OVERDUE_LINES = 20
+
+
+def cmd_stats(args: argparse.Namespace) -> None:
+    """Print posting and publishing statistics; reads only."""
+    payload = collect_stats(days=args.days)
+    if args.json:
+        print(json.dumps(payload, indent=2))
+        return
+    totals = payload["totals"]
+    print(
+        f"last {payload['days']} days ({payload['timezone']}): "
+        f"{totals['posts']} posts, {totals['attempts']} attempts, "
+        f"{totals['ambiguous']} ambiguous, {totals['probe_refusals']} probe refusals, "
+        f"queue {totals['queue']}"
+    )
+    print(
+        f"{'platform':<15}{'posts':>6}{'ok/att':>8}{'proof s':>9}"
+        f"{'queue':>7}{'fresh':>7}{'runway d':>10}{'recurring':>11}"
+    )
+    for row in payload["platforms"]:
+        proof = row["proof_seconds"]["median"]
+        recurring = row["recurring"]
+        print(
+            f"{row['platform']:<15}{row['posts']:>6}"
+            f"{row['outcomes']['published']:>4}/{row['attempts']:<3}"
+            f"{'—' if proof is None else proof:>9}"
+            f"{row['queue']:>7}{row['fresh']:>7}"
+            f"{'—' if row['runway_days'] is None else row['runway_days']:>10}"
+            f"{recurring['within']:>6}/{recurring['targets']:<4}"
+        )
+    overdue = payload["recurring"]["overdue"]
+    if overdue:
+        window = RECURRING_WINDOW_DAYS
+        print(f"recurring overdue ({len(overdue)}, window {window} days):")
+        for row in overdue[:OVERDUE_LINES]:
+            days = row["days_since"]
+            since = "never" if days is None else f"{days}d ago"
+            idea = f"{row['topic']} ({row['idea_id']})"
+            print(f"  {row['platform']:<15}{since:<11}{idea}")
+        if len(overdue) > OVERDUE_LINES:
+            print(f"  … and {len(overdue) - OVERDUE_LINES} more (--json lists all)")
+
+
 def cmd_publish(args: argparse.Namespace) -> None:
     """Publish one approved content explicitly; this clicks Publish."""
     if not args.yes:
@@ -279,6 +326,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     clear_parser = subparsers.add_parser("clear-halt", help="Clear the halt flag")
     clear_parser.set_defaults(func=cmd_clear_halt)
+
+    stats_parser = subparsers.add_parser(
+        "stats", help="Posts per day, outcomes, queue, runway, recurring"
+    )
+    stats_parser.add_argument(
+        "--days", type=int, default=DEFAULT_STATS_DAYS, help="Window in days"
+    )
+    stats_parser.add_argument("--json", action="store_true", help="Print JSON")
+    stats_parser.set_defaults(func=cmd_stats)
 
     publish_parser = subparsers.add_parser(
         "publish", help="Publish one approved content (explicit, clicks Publish)"

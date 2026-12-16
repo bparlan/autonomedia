@@ -59,6 +59,9 @@
                     </span>
                 </button>
                 <div class="rail-section">System</div>
+                <button type="button" class="nav-item" data-view="stats" aria-label="Stats">
+                    <span class="nav-label">Stats</span>
+                </button>
                 <button type="button" class="nav-item" data-view="settings" aria-label="Settings">
                     <span class="nav-label">Settings</span>
                 </button>
@@ -379,6 +382,75 @@
                     <p class="muted">Sessions are established here. Sign in through the browser window that opens; the runtime never types credentials. Status is derived live from each local profile and its <code>session.json</code>. Removing a platform wipes its profile and recorded account.</p>
                     <div class="grid" id="platform-grid" aria-live="polite">
                         <p class="muted">Loading platforms…</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-stats" class="view" role="region" aria-label="Stats view" hidden>
+                <div class="card">
+                    <div class="view-head">
+                        <h2 class="page-title">Stats</h2>
+                        <div class="stats-controls">
+                            <label for="stats-days">Window</label>
+                            <select id="stats-days">
+                                <option value="7">7 days</option>
+                                <option value="30" selected>30 days</option>
+                                <option value="90">90 days</option>
+                            </select>
+                            <button id="stats-refresh-btn" type="button">Refresh</button>
+                        </div>
+                    </div>
+                    <p id="stats-summary" class="view-summary" role="status" aria-live="polite">Loading…</p>
+                </div>
+                <div class="card">
+                    <h3>Platforms</h3>
+                    <p class="muted">Outcomes and click-to-proof time come from the event log, so they start at the events upgrade; posts come from the full post history. Fresh = approved and never published; runway = fresh ÷ daily cap.</p>
+                    <div class="table-wrap">
+                        <table class="stats-table" aria-label="Platform statistics">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Platform</th>
+                                    <th scope="col">Posts</th>
+                                    <th scope="col">Published / attempts</th>
+                                    <th scope="col">Failed</th>
+                                    <th scope="col">Ambiguous</th>
+                                    <th scope="col">Signed out</th>
+                                    <th scope="col">Proof (median s)</th>
+                                    <th scope="col">Probe refusals</th>
+                                    <th scope="col">Queue</th>
+                                    <th scope="col">Fresh</th>
+                                    <th scope="col">Runway (days)</th>
+                                    <th scope="col">Recurring in 30 d</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stats-platforms"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card">
+                    <h3>Recurring overdue</h3>
+                    <p id="stats-recurring-note" class="muted"></p>
+                    <div class="table-wrap">
+                        <table class="stats-table" aria-label="Recurring overdue">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Idea</th>
+                                    <th scope="col">Type</th>
+                                    <th scope="col">Platform</th>
+                                    <th scope="col">Last posted</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stats-overdue"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card">
+                    <h3>Posts per day</h3>
+                    <div class="table-wrap">
+                        <table class="stats-table stats-daily" aria-label="Posts per day">
+                            <thead id="stats-daily-head"></thead>
+                            <tbody id="stats-daily"></tbody>
+                        </table>
                     </div>
                 </div>
             </section>

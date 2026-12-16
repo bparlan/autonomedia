@@ -456,6 +456,13 @@
         .facts dt { color: var(--muted); }
         .facts dd { margin: 0; }
         .table-wrap { overflow: auto; margin-top: 1rem; }
+        .stats-controls { display: flex; align-items: center; gap: 0.5rem; }
+        .stats-controls label { margin: 0; }
+        .stats-table { min-width: 40rem; }
+        .stats-table th, .stats-table td { padding: 0.3rem 0.55rem; text-align: right; white-space: nowrap; }
+        .stats-table th[scope="row"], .stats-table thead th:first-child { text-align: left; }
+        .stats-table th[scope="row"] { font-weight: 500; text-transform: none; letter-spacing: 0; }
+        .stats-daily td.stats-hit { color: var(--fg); font-weight: 700; }
         .brand-table { font-size: 0.82rem; table-layout: fixed; min-width: 64rem; width: 100%; }
         .brand-table th, .brand-table td { white-space: nowrap; padding: 0.45rem 0.35rem; overflow: hidden; text-overflow: ellipsis; }
         .brand-table .empty-state { white-space: normal; }

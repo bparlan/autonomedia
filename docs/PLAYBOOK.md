@@ -122,6 +122,21 @@ The **Live** block refreshes every 20 s (not while the tab is hidden) from
   newest five events. Hover any line for its kind and exact time.
 - Times are shown in the timezone from Settings.
 
+## Stats
+
+The Stats page (or `uv run autonomedia-ideas stats`, `--json` for everything)
+answers "how is posting going":
+
+- **Posts** come from the full post history, on local dates (Settings timezone).
+- **Outcomes, proof time, probe refusals** come from the event log, so they
+  start at the events upgrade (schema v2). *Ambiguous* = needs review or an
+  interrupted attempt: each one halted publishing.
+- **Fresh / runway**: approved drafts never published, and how many days of the
+  daily cap they cover. A low runway means approve more drafts.
+- **Recurring overdue**: every RefLink or SelfPromotion idea that has not reached
+  a platform it targets in 30 days. The rail's *Overdue* and *Runway* counts are
+  the same numbers, limited to publishing platforms.
+
 ## Where the logs are
 
 - `storage/logs/autonomedia.jsonl`: one JSON object per line from the running

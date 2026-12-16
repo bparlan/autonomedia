@@ -1,0 +1,288 @@
+"""Operating statistics: what was posted, how publishing went, what is left.
+
+One read-only function, :func:`collect`, feeds ``autonomedia stats``,
+``GET /api/stats``, the Stats page and two of the rail's counts, so every
+surface shows the same numbers.
+
+Sources:
+
+* ``post_history`` for posts per day and recurring compliance: it holds every
+  publish since the first install, before the event log existed.
+* ``events`` for outcomes, click-to-proof time and probe refusals: only the
+  event log separates an ambiguous outcome from a failure and pairs a claim
+  with its proof.
+* the schedule view for queue depth and fresh runway.
+
+Recurring ideas are, until Phase 3 adds an explicit kind, the idea types
+``RefLink`` and ``SelfPromotion``: each must reach every platform it targets at
+least once in ``RECURRING_WINDOW_DAYS``.
+"""
+
+from __future__ import annotations
+
+import json
+import statistics
+from collections import Counter, defaultdict
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from autonomedia.core import events
+from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META
+from autonomedia.core.config import settings as runtime_settings
+from autonomedia.core.database import _db_lock, get_pool
+from autonomedia.scheduler import schedule_view
+
+RECURRING_TYPES = frozenset({"RefLink", "SelfPromotion"})
+RECURRING_WINDOW_DAYS = 30
+DEFAULT_DAYS = 30
+MAX_DAYS = 365
+OUTCOMES = ("published", "failed", "needs_auth", "needs_review", "interrupted")
+
+
+def _parse(value: Any) -> datetime | None:
+    if not value:
+        return None
+    text = str(value)
+    try:
+        parsed = datetime.fromisoformat(text if "T" in text else text.replace(" ", "T"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _zone() -> ZoneInfo:
+    try:
+        return ZoneInfo(runtime_settings.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def _published_rows() -> list[dict[str, Any]]:
+    with _db_lock:
+        rows = (
+            get_pool()
+            .execute(
+                "SELECT idea_id, platform, last_posted_at FROM post_history "
+                "WHERE status = 'published' AND last_posted_at IS NOT NULL"
+            )
+            .fetchall()
+        )
+    return [dict(row) for row in rows]
+
+
+def _recurring_ideas() -> list[dict[str, Any]]:
+    placeholders = ", ".join("?" for _ in RECURRING_TYPES)
+    with _db_lock:
+        rows = (
+            get_pool()
+            .execute(
+                f"SELECT id, topic, type, platforms FROM ideas "
+                f"WHERE type IN ({placeholders}) AND paused_at IS NULL "
+                f"ORDER BY topic COLLATE NOCASE",
+                sorted(RECURRING_TYPES),
+            )
+            .fetchall()
+        )
+    ideas = []
+    for row in rows:
+        try:
+            targets = json.loads(row["platforms"] or "[]")
+        except ValueError:
+            targets = []
+        ideas.append({**dict(row), "targets": [str(p) for p in targets]})
+    return ideas
+
+
+def _daily(published: list[dict[str, Any]], days: int, now: datetime) -> dict[str, Any]:
+    zone = _zone()
+    today = now.astimezone(zone).date()
+    dates = [today - timedelta(days=offset) for offset in range(days - 1, -1, -1)]
+    index = {day: position for position, day in enumerate(dates)}
+    rows = {platform: [0] * days for platform in CONNECTABLE_PLATFORMS}
+    for publish in published:
+        at = _parse(publish["last_posted_at"])
+        if at is None:
+            continue
+        day: date = at.astimezone(zone).date()
+        if day in index and publish["platform"] in rows:
+            rows[publish["platform"]][index[day]] += 1
+    return {"dates": [day.isoformat() for day in dates], "rows": rows}
+
+
+def _outcomes(
+    since: datetime,
+) -> tuple[dict[str, Counter[str]], dict[str, list[float]]]:
+    kinds = ["publish.claimed", *(f"publish.{name}" for name in OUTCOMES)]
+    found = events.recent(100_000, kinds=kinds, since=since)
+    outcomes: dict[str, Counter[str]] = defaultdict(Counter)
+    claimed: dict[int, datetime] = {}
+    proofs: dict[str, list[float]] = defaultdict(list)
+    for event in reversed(found):  # oldest first, so a claim precedes its proof
+        platform = event["platform"] or "unknown"
+        at = _parse(event["ts"])
+        name = event["kind"].split(".", 1)[1]
+        if name == "claimed":
+            outcomes[platform]["attempts"] += 1
+            if event["attempt_id"] is not None and at is not None:
+                claimed[int(event["attempt_id"])] = at
+            continue
+        outcomes[platform][name] += 1
+        start = claimed.get(int(event["attempt_id"] or 0))
+        if name == "published" and start is not None and at is not None:
+            proofs[platform].append((at - start).total_seconds())
+    return outcomes, proofs
+
+
+def _recurring(
+    published: list[dict[str, Any]], now: datetime
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    last: dict[tuple[str, str], datetime] = {}
+    for publish in published:
+        at = _parse(publish["last_posted_at"])
+        key = (publish["idea_id"], publish["platform"])
+        if at is not None and (key not in last or at > last[key]):
+            last[key] = at
+    window = timedelta(days=RECURRING_WINDOW_DAYS)
+    overdue: list[dict[str, Any]] = []
+    per_platform: dict[str, dict[str, Any]] = {}
+    for idea in _recurring_ideas():
+        for platform in idea["targets"]:
+            seen = last.get((idea["id"], platform))
+            bucket = per_platform.setdefault(platform, {"targets": 0, "within": 0})
+            bucket["targets"] += 1
+            if seen is not None and now - seen <= window:
+                bucket["within"] += 1
+                continue
+            overdue.append(
+                {
+                    "idea_id": idea["id"],
+                    "topic": idea["topic"],
+                    "type": idea["type"],
+                    "platform": platform,
+                    "last_posted_at": seen.isoformat() if seen else None,
+                    "days_since": (now - seen).days if seen else None,
+                }
+            )
+    for bucket in per_platform.values():
+        bucket["compliance_pct"] = round(100 * bucket["within"] / bucket["targets"])
+    overdue.sort(
+        key=lambda row: (row["days_since"] is not None, -(row["days_since"] or 0))
+    )
+    return overdue, per_platform
+
+
+def collect(days: int = DEFAULT_DAYS, now: datetime | None = None) -> dict[str, Any]:
+    """Every statistic over the last ``days`` local days (recurring: 30 days)."""
+    days = max(1, min(int(days), MAX_DAYS))
+    current = now or datetime.now(UTC)
+    since = current - timedelta(days=days)
+    published = _published_rows()
+    in_window = [
+        row
+        for row in published
+        if (at := _parse(row["last_posted_at"])) is not None and at >= since
+    ]
+    posts = Counter(row["platform"] for row in in_window)
+    outcomes, proofs = _outcomes(since)
+    refusals = Counter(
+        event["platform"]
+        for event in events.recent(100_000, kinds=["probe.changed"], since=since)
+        if event["data"].get("live") is False
+    )
+    crashes = len(events.recent(100_000, kinds=["probe.failed"], since=since))
+    view = schedule_view(current)
+    queue: Counter[str] = Counter()
+    fresh: Counter[str] = Counter()
+    for row in view["rows"]:
+        if row["paused"]:
+            continue
+        queue[row["platform"]] += 1
+        if not row["published_count"]:
+            fresh[row["platform"]] += 1
+    caps = runtime_settings.sched_platform_caps
+    publishable = set(runtime_settings.publishable_platforms)
+    overdue, recurring = _recurring(published, current)
+
+    platforms = []
+    for platform in CONNECTABLE_PLATFORMS:
+        counts = outcomes.get(platform, Counter())
+        attempts = counts["attempts"]
+        proof = proofs.get(platform, [])
+        cap = caps.get(platform)
+        meta = PLATFORM_META.get(platform)
+        platforms.append(
+            {
+                "platform": platform,
+                "label": meta.label if meta else platform,
+                "publishable": platform in publishable,
+                "posts": posts[platform],
+                "attempts": attempts,
+                "outcomes": {name: counts[name] for name in OUTCOMES},
+                "ambiguous": counts["needs_review"] + counts["interrupted"],
+                "success_rate": round(counts["published"] / attempts, 3)
+                if attempts
+                else None,
+                "proof_seconds": {
+                    "count": len(proof),
+                    "median": round(statistics.median(proof), 1) if proof else None,
+                    "max": round(max(proof), 1) if proof else None,
+                },
+                "probe_refusals": refusals[platform],
+                "queue": queue[platform],
+                "fresh": fresh[platform],
+                "cap": cap,
+                "runway_days": round(fresh[platform] / cap, 1) if cap else None,
+                "recurring": recurring.get(
+                    platform, {"targets": 0, "within": 0, "compliance_pct": None}
+                ),
+            }
+        )
+
+    targets = sum(bucket["targets"] for bucket in recurring.values())
+    within = sum(bucket["within"] for bucket in recurring.values())
+    return {
+        "now": current.isoformat(),
+        "days": days,
+        "timezone": runtime_settings.timezone,
+        "platforms": platforms,
+        "daily": _daily(in_window, days, current),
+        "recurring": {
+            "window_days": RECURRING_WINDOW_DAYS,
+            "types": sorted(RECURRING_TYPES),
+            "overdue": overdue,
+            "compliance_pct": round(100 * within / targets) if targets else None,
+        },
+        "totals": {
+            "posts": len(in_window),
+            "attempts": sum(row["attempts"] for row in platforms),
+            "ambiguous": sum(row["ambiguous"] for row in platforms),
+            "probe_refusals": sum(refusals.values()),
+            "probe_crashes": crashes,
+            "queue": sum(queue.values()),
+        },
+    }
+
+
+def rail_counts(payload: dict[str, Any]) -> dict[str, Any]:
+    """The two rail counts, limited to platforms that publish.
+
+    A compose-only platform never posts by itself, so its overdue targets and
+    runway are not something the operator can act on from the queue.
+    """
+    publishable = {
+        row["platform"] for row in payload["platforms"] if row["publishable"]
+    }
+    runways = [
+        row["runway_days"]
+        for row in payload["platforms"]
+        if row["publishable"] and row["runway_days"] is not None
+    ]
+    return {
+        "recurring_overdue": sum(
+            1
+            for row in payload["recurring"]["overdue"]
+            if row["platform"] in publishable
+        ),
+        "runway_days": min(runways) if runways else None,
+    }

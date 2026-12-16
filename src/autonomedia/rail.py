@@ -4,9 +4,9 @@ The panel polls this every 20 s, so it reads only local state: the database,
 the session files and the heartbeat. It never launches a browser; a platform's
 liveness comes from the last recorded probe verdict (``probe.changed``).
 
-Fields a later phase owns are present and ``None`` (``window`` in Phase 5,
-``recurring_overdue`` in Phase 3, ``runway_days`` in Phase 4), so the panel
-can lay them out now and fill them in without an API change.
+``window`` belongs to Phase 5 and is ``None`` until then, so the panel can lay
+it out now. ``recurring_overdue`` and ``runway_days`` come from
+``stats.rail_counts`` so the panel and the Stats page never disagree.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from autonomedia import __version__
+from autonomedia import __version__, stats
 from autonomedia.browser.session import connection_status
 from autonomedia.core import events
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META, registry
@@ -199,8 +199,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
                 list_contents(latest_only=True, status="draft", limit=None)
             ),
             "approved_queue": sum(1 for row in view["rows"] if not row["paused"]),
-            "recurring_overdue": None,
-            "runway_days": None,
+            **stats.rail_counts(stats.collect(days=1, now=current)),
         },
         "alerts": alerts,
         "activity": [_event_view(event) for event in events.recent(ACTIVITY_LIMIT)],

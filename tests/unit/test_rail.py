@@ -124,7 +124,7 @@ def test_rail_payload_shape():
         "recurring_overdue",
         "runway_days",
     }
-    assert payload["counts"]["recurring_overdue"] is None  # Phase 3
+    assert payload["counts"]["recurring_overdue"] == 0  # no recurring ideas yet
     assert payload["window"] is None  # Phase 5
     assert payload["alerts"] == []
     assert isinstance(payload["activity"], list)
