@@ -135,6 +135,21 @@ def test_the_seeded_connection_row_is_not_a_verification():
     assert sessions.session_state("mastodon", now=NOW)["status"] == "stale"
 
 
+def test_a_relative_recorded_path_resolves_from_the_project_not_the_cwd(
+    tmp_path, monkeypatch
+):
+    """Old rows store ``runtime/browser_profiles/<p>``; launchd starts in ``/``."""
+    monkeypatch.setattr(sessions, "project_path", lambda value: tmp_path / value)
+    write_session(tmp_path / "runtime/browser_profiles/mastodon", "@me", now=NOW)
+    upsert_connection("mastodon", "runtime/browser_profiles/mastodon", "green", None)
+    monkeypatch.chdir("/")
+
+    state = sessions.session_state("mastodon", now=NOW)
+
+    assert state["status"] == "green"
+    assert state["profile_path"] == str(tmp_path / "runtime/browser_profiles/mastodon")
+
+
 def test_max_age_is_an_operator_setting():
     registry.save({"session_max_age_hours": 72})
     _connect("mastodon", NOW - timedelta(hours=48))

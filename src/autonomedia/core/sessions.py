@@ -37,7 +37,7 @@ from typing import Any
 
 from autonomedia.browser.session import read_session
 from autonomedia.core import database, events
-from autonomedia.core.config import CONNECTABLE_PLATFORMS, settings
+from autonomedia.core.config import CONNECTABLE_PLATFORMS, project_path, settings
 from autonomedia.core.status import EXPIRED, GREEN, UNINITIALIZED
 
 logger = logging.getLogger("autonomedia.sessions")
@@ -65,8 +65,14 @@ def _hours(delta: timedelta) -> float:
 
 
 def profile_path(platform: str, connection: dict[str, Any] | None = None) -> Path:
+    """The recorded profile, anchored at the project like every runtime path.
+
+    Rows written before P0.3 hold paths relative to the project
+    (``runtime/browser_profiles/x``); a login agent runs with ``/`` as its
+    working directory, so a bare ``Path`` would find no profile at all.
+    """
     stored = (connection or {}).get("profile_path")
-    return Path(stored) if stored else settings.profile_dir(platform)
+    return project_path(stored) if stored else settings.profile_dir(platform)
 
 
 def session_state(
