@@ -88,6 +88,21 @@ function platformCard(row, typedHandles) {
     card.className = 'platform-card';
     card.dataset.platform = row.platform;
 
+    // Connection status border color: green for connected, red for
+    // error/expired, yellow for review-worthy states, muted otherwise.
+    const statusClass = {
+        green: 'connected',
+        expired: 'expired',
+        uninitialized: 'error',
+        planned: 'error',
+        error: 'error',
+        needs_review: 'needs_review',
+        paused: 'paused',
+        blocked: 'blocked',
+        retired: 'retired'
+    }[row.status];
+    if (statusClass) card.classList.add(`platform-card--${statusClass}`);
+
     const heading = document.createElement('h3');
     heading.textContent = row.label || row.platform;
     card.appendChild(heading);
@@ -367,67 +382,6 @@ async function applyPolicy() {
     }
 }
 
-function formatPreview(result, outputPre) {
-    if (!result.results) {
-        outputPre.textContent = 'Server returned a non-draft response.';
-        return;
-    }
-    outputPre.textContent = '';
-    const header = document.createElement('div');
-    header.textContent = `Drafts generated for idea ${result.idea_id} - stored locally; nothing posted online.`;
-    outputPre.appendChild(header);
-    for (const [platform, entry] of Object.entries(result.results || {})) {
-        const section = document.createElement('div');
-        section.style.marginTop = '0.75rem';
-        const title = document.createElement('strong');
-        title.textContent = platform;
-        const body = document.createElement('div');
-        body.textContent = entry.rewrite || entry.error || '';
-        body.style.whiteSpace = 'pre-wrap';
-        section.appendChild(title);
-        section.appendChild(body);
-        outputPre.appendChild(section);
-    }
-}
-
-async function triggerPost() {
-    const ideaIdInput = document.getElementById('idea-id-input');
-    const outputPre = document.getElementById('output-pre');
-    const triggerBtn = document.getElementById('trigger-btn');
-    
-    const ideaId = ideaIdInput.value.trim();
-    const status = document.getElementById('preview-status');
-    status.textContent = '';
-    if (!ideaId) {
-        status.textContent = 'Please enter an idea ID.';
-        ideaIdInput.focus();
-        return;
-    }
-    
-    const selected = selectedPlatforms('preview-platforms');
-    const platforms = selected.length ? selected : null;
-    
-    triggerBtn.disabled = true;
-    outputPre.textContent = `Generating drafts for ${ideaId}...`;
-    
-    try {
-        const response = await fetch(`/api/ideas/${ideaId}/preview`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ platforms: platforms })
-        });
-        
-        const result = await response.json();
-        formatPreview(result, outputPre);
-    } catch (err) {
-        outputPre.textContent = `Error: ${err.message}`;
-    } finally {
-        triggerBtn.disabled = false;
-        // Refresh health status in case database or environment changed
-        updateHealth();
-    }
-}
-
 // Sidebar navigation: swap views without a page reload.
 const VIEW_NAMES = ['ideas', 'contents', 'brands', 'platforms', 'scheduler'];
 
@@ -563,7 +517,24 @@ function isEditing() {
     return Boolean(element && element.matches(EDITABLE_SELECTOR));
 }
 
-function statusChip(status, label = status) {
+const STATUS_LABELS = {
+    pending_rewrite: 'needs draft',
+    needs_review: 'needs review',
+    ready_to_post: 'ready',
+    publishing: 'publishing',
+    published: 'published',
+    failed: 'failed',
+    needs_auth: 'needs sign-in',
+    composed: 'composed',
+    draft: 'draft',
+    approved: 'approved',
+    paused: 'paused',
+    retired: 'retired',
+    idea_paused: 'idea paused',
+    platform_paused: 'platform paused',
+};
+
+function statusChip(status, label = STATUS_LABELS[status] || status) {
     const chip = document.createElement('span');
     chip.className = `chip ${status || 'unknown'}`;
     chip.textContent = label || status || 'unknown';
@@ -810,6 +781,13 @@ function contentCard(idea, draft) {
 
     const actions = document.createElement('div');
     actions.className = 'row-actions';
+    const editButton = document.createElement('button');
+    editButton.type = 'button';
+    editButton.textContent = 'Edit';
+    editButton.setAttribute('aria-label', `Edit ${draft.platform} draft for ${idea.id}`);
+    editButton.title = 'Append a new spec and revoke this draft’s approval.';
+    editButton.addEventListener('click', () => openDraftDialog(draft, refreshIdeaSurface));
+    actions.appendChild(editButton);
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = draftStateLabel(action);
@@ -1246,8 +1224,31 @@ function ideaActionsCell(idea) {
     return cell;
 }
 
+function ideaFocusKey() {
+    const tbody = document.getElementById('ideas-tbody');
+    const active = document.activeElement;
+    if (!tbody || !active || !tbody.contains(active)) return null;
+    return active.getAttribute('aria-label');
+}
+
+function restoreIdeaFocus(key) {
+    if (!key) return;
+    const tbody = document.getElementById('ideas-tbody');
+    const match = Array.from(tbody.querySelectorAll('[aria-label]'))
+        .find((node) => node.getAttribute('aria-label') === key);
+    if (match) {
+        match.focus();
+        return;
+    }
+    const expanded = expandedIdeas.values().next().value;
+    if (expanded) {
+        tbody.querySelector(`[data-idea-toggle="${CSS.escape(expanded)}"]`)?.focus();
+    }
+}
+
 async function loadIdeas() {
     const tbody = document.getElementById('ideas-tbody');
+    const focusKey = ideaFocusKey();
     const fragment = document.createDocumentFragment();
     updateIdeasSummary();
     try {
@@ -1284,13 +1285,17 @@ async function loadIdeas() {
             row.appendChild(cell);
             fragment.appendChild(row);
             tbody.replaceChildren(fragment);
+            restoreIdeaFocus(focusKey);
             return;
         }
         for (const idea of ideas) {
             const row = document.createElement('tr');
+            row.className = 'idea-row';
             const ideaCell = document.createElement('td');
             const topic = document.createElement('div');
+            topic.className = 'idea-topic';
             topic.textContent = idea.topic || '(untitled)';
+            topic.title = idea.topic || '(untitled)';
             const shortId = document.createElement('span');
             shortId.className = 'muted-id';
             shortId.textContent = idea.id;
@@ -1329,6 +1334,7 @@ async function loadIdeas() {
             fragment.appendChild(buildIdeaDetailRow(idea, expandedIdeas.has(idea.id)));
         }
         tbody.replaceChildren(fragment);
+        restoreIdeaFocus(focusKey);
         scheduleIdeasPoll(ideas);
     } catch (err) {
         const row = document.createElement('tr');
@@ -1476,7 +1482,7 @@ async function saveDraftDialog() {
     }
 }
 
-function contentActionRow(draft, bodyCell, versionsHost) {
+function contentActionRow(draft, versionsHost) {
     const actions = document.createElement('div');
     actions.className = 'row-actions';
     if (!draft.is_latest) {
@@ -1490,7 +1496,7 @@ function contentActionRow(draft, bodyCell, versionsHost) {
     editBtn.type = 'button';
     editBtn.textContent = 'Edit';
     editBtn.setAttribute('aria-label', `Edit draft for ${draft.idea_id} on ${draft.platform}`);
-    editBtn.addEventListener('click', () => toggleDraftEditor(bodyCell, draft));
+    editBtn.addEventListener('click', () => openDraftDialog(draft, loadContents));
     actions.appendChild(editBtn);
     const checkBtn = document.createElement('button');
     checkBtn.type = 'button';
@@ -1579,7 +1585,7 @@ function buildContentDetailRow(draft, open) {
     actionHeading.textContent = 'Actions';
     const actionHost = document.createElement('div');
     const versionsHost = document.createElement('div');
-    actionHost.appendChild(contentActionRow(draft, bodySection, versionsHost));
+    actionHost.appendChild(contentActionRow(draft, versionsHost));
     const note = document.createElement('p');
     note.className = 'attempt-note';
     note.textContent = draft.is_latest
@@ -2061,44 +2067,6 @@ async function loadScheduler() {
         row.appendChild(cell);
         tbody.replaceChildren(row);
     }
-}
-
-function toggleDraftEditor(cell, draft) {
-    const existing = cell.querySelector('.draft-editor-wrap');
-    if (existing) {
-        existing.remove();
-        return;
-    }
-    const editor = document.createElement('div');
-    editor.className = 'draft-editor-wrap';
-    const textarea = document.createElement('textarea');
-    textarea.className = 'draft-editor';
-    textarea.value = draft.body;
-    textarea.setAttribute('aria-label', `Draft body for ${draft.idea_id} on ${draft.platform}`);
-    const save = document.createElement('button');
-    save.type = 'button';
-    save.textContent = 'Save as new spec';
-    save.addEventListener('click', async () => {
-        save.disabled = true;
-        try {
-            const response = await fetch(
-                `/api/contents/${encodeURIComponent(draft.idea_id)}/${encodeURIComponent(draft.platform)}`,
-                {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ body: textarea.value }),
-                },
-            );
-            const result = await response.json();
-            if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
-            await loadContents();
-        } catch (err) {
-            save.disabled = false;
-            await noticeAction({ title: 'Save failed', message: err.message });
-        }
-    });
-    editor.append(textarea, save);
-    cell.appendChild(editor);
 }
 
 // Composer check: type one stored draft into the real post box, never submit.
@@ -2621,7 +2589,6 @@ async function loadBrands() {
 
 // Initial update
 buildPlatformPicker('create-platforms');
-buildPlatformPicker('preview-platforms');
 for (const button of document.querySelectorAll('[data-picker-target]')) {
     button.addEventListener('click', () => {
         setPlatformPicker(
@@ -2650,13 +2617,22 @@ document.addEventListener('visibilitychange', () => {
     refreshIdeaSurface();
 });
 
-document.getElementById('trigger-btn').addEventListener('click', triggerPost);
 document.getElementById('create-btn').addEventListener('click', createIdea);
 document.getElementById('policy-btn').addEventListener('click', applyPolicy);
-function openIdeaDialog(seedId) {
+document.getElementById('draft-dialog-save')?.addEventListener('click', saveDraftDialog);
+document.getElementById('draft-dialog-cancel')?.addEventListener('click', closeDraftDialog);
+document.getElementById('close-draft-dialog')?.addEventListener('click', closeDraftDialog);
+document.getElementById('draft-dialog')?.addEventListener('close', () => {
+    if (!draftDialogContext) return;
+    draftDialogContext = null;
+    if (draftDialogReturnFocus && typeof draftDialogReturnFocus.focus === 'function') {
+        draftDialogReturnFocus.focus();
+    }
+    draftDialogReturnFocus = null;
+});
+function openIdeaDialog() {
     const dialog = document.getElementById('idea-dialog');
     if (!dialog) return;
-    if (seedId) document.getElementById('idea-id-input').value = seedId;
     if (!dialog.open) dialog.showModal();
     const topic = document.getElementById('topic-input');
     if (!topic.value) topic.focus();
@@ -2731,10 +2707,45 @@ document.getElementById('nav-toggle').addEventListener('click', () => {
     document.getElementById('nav-toggle').setAttribute('aria-expanded', String(open));
 });
 document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !document.body.classList.contains('nav-open')) return;
-    document.body.classList.remove('nav-open');
-    document.getElementById('nav-toggle').setAttribute('aria-expanded', 'false');
-    document.getElementById('nav-toggle').focus();
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    const typing = event.target instanceof HTMLElement
+        && (['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)
+            || event.target.isContentEditable);
+    if (event.key === 'Escape' && document.querySelector('dialog[open]')) return;
+    if (event.key === 'Escape') {
+        if (document.body.classList.contains('nav-open')) {
+            document.body.classList.remove('nav-open');
+            const toggle = document.getElementById('nav-toggle');
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.focus();
+        }
+        closeIdeaDetails();
+        closeSchedulerDetails();
+        return;
+    }
+    if (typing || document.querySelector('dialog[open]')) return;
+    if (event.key === 'n') {
+        event.preventDefault();
+        openIdeaDialog();
+    } else if (event.key === '/') {
+        const filter = document.querySelector('.view:not([hidden]) .filters');
+        if (!filter) return;
+        event.preventDefault();
+        filter.querySelector('input[type="text"]')?.focus();
+    } else if (event.key === 'j' || event.key === 'k') {
+        if (document.getElementById('view-ideas').hidden) return;
+        const rows = Array.from(document.querySelectorAll('#ideas-tbody [data-idea-role="disclosure"]'));
+        if (!rows.length) return;
+        event.preventDefault();
+        const current = rows.indexOf(document.activeElement);
+        let next;
+        if (current === -1) next = event.key === 'j' ? 0 : rows.length - 1;
+        else next = event.key === 'j'
+            ? Math.min(current + 1, rows.length - 1)
+            : Math.max(current - 1, 0);
+        rows[next].focus();
+        rows[next].scrollIntoView({ block: 'nearest' });
+    }
 });
 async function clearSchedulerHalt(button) {
     button.disabled = true;

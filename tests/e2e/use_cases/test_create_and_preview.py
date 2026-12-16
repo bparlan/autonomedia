@@ -1,7 +1,7 @@
 """Use-case: create idea, then generate its first stored drafts.
 
 The cross-feature journey: form -> POST /api/ideas -> dialog closes and the new
-row opens -> manual Generate drafts -> POST /api/ideas/{id}/preview ->
+row opens -> row-level Generate drafts -> POST /api/ideas/{id}/preview ->
 per-platform rewrite generation. A break in any link (JS wiring, API shape, DB
 round-trip, rewrite generation) fails here.
 """
@@ -39,19 +39,16 @@ def test_create_idea_then_preview_rewrites(
     expect(page.get_by_role("heading", name="Base content")).to_be_visible()
     expect(page.get_by_text("E2E Launch Topic", exact=True).first).to_be_visible()
 
-    page.get_by_role("button", name="New idea", exact=True).click()
-    preview_region = page.get_by_role("region", name="Generate drafts form")
-    expect(preview_region).to_be_visible()
-    expect(preview_region.get_by_label("Idea ID", exact=True)).to_have_value(idea_id)
-
     with page.expect_response("**/api/ideas/*/preview") as post_response_info:
-        preview_region.get_by_role(
-            "button", name="Generate drafts button"
-        ).click()
+        page.locator('.idea-row [data-idea-role="generate"]').click()
     assert post_response_info.value.ok
+    assert "mastodon" in post_response_info.value.json()["results"]
 
-    preview_output = page.get_by_role("log", name="Preview Output")
-    expect(preview_output).to_contain_text("Drafts generated for idea")
-    expect(preview_output).to_contain_text("stored locally")
-    expect(preview_output).to_contain_text("nothing posted online")
-    expect(preview_output).to_contain_text("mastodon")
+    detail = page.locator(f"#idea-detail-{idea_id}")
+    expect(detail).to_be_visible()
+    expect(
+        detail.get_by_text("1 draft(s) ready, 0 failed. Nothing posted.")
+    ).to_be_visible()
+    expect(detail.get_by_role("heading", name="Drafts (1)")).to_be_visible()
+    expect(detail.locator(".content-card h5")).to_contain_text("Mastodon")
+    expect(page.get_by_role("log", name="Preview Output")).to_have_count(0)

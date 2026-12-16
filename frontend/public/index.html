@@ -119,39 +119,7 @@
                             </fieldset>
                             <p id="create-status" class="form-error" role="status" aria-live="polite"></p>
                             <button id="create-btn" class="primary" type="button" aria-label="Create Idea button">Create Idea</button>
-                            <div class="output-block" id="create-output-block" hidden>
-                                <label id="create-output-label">Create Output</label>
-                                <pre id="create-output-pre" role="log" aria-label="Create Output" aria-live="polite">Ready.</pre>
-                            </div>
                         </div>
-                        <details class="dialog-details" id="drafts-details">
-                            <summary>Generate drafts for an existing idea</summary>
-                            <div role="region" aria-label="Generate drafts form">
-                            <h3 id="preview-card-title">Generate drafts</h3>
-                            <div class="form-group">
-                                <label for="idea-id-input">Idea ID</label>
-                                <input type="text" id="idea-id-input" placeholder="e.g. test-idea-123 or UUID">
-                            </div>
-                            <fieldset class="form-group">
-                                <legend>Target platforms</legend>
-                                <div class="picker-toolbar">
-                                    <button type="button" data-picker-target="preview-platforms" data-picker-action="select">Select all</button>
-                                    <button type="button" data-picker-target="preview-platforms" data-picker-action="clear">Clear</button>
-                                    <span class="muted" data-picker-count="preview-platforms" data-empty-label="all platforms">0 selected</span>
-                                </div>
-                                <div id="preview-platforms" class="platform-picker">
-                                    <span class="muted">If the platform choices do not load, reload the page.</span>
-                                </div>
-                                <p class="muted">Leave every platform unchecked to generate all targeted platforms. The first draft per platform is stored; nothing is posted.</p>
-                            </fieldset>
-                            <p id="preview-status" class="form-error" role="status" aria-live="polite"></p>
-                            <button id="trigger-btn" type="button" aria-label="Generate drafts button">Generate drafts</button>
-                            <div class="output-block">
-                                <label id="preview-output-label">Generated Drafts (stored locally, nothing posted online)</label>
-                                <pre id="output-pre" role="log" aria-label="Preview Output" aria-live="polite">Ready.</pre>
-                            </div>
-                            </div>
-                        </details>
                     </div>
                 </dialog>
 
@@ -164,13 +132,13 @@
                         <div class="filter-group">
                             <label for="ideas-status">Status</label>
                             <select id="ideas-status">
-                                <option value="" selected>All statuses</option>
-                                <option value="pending_rewrite">pending_rewrite</option>
-                                <option value="needs_review">needs_review</option>
-                                <option value="ready_to_post">ready_to_post</option>
-                                <option value="publishing">publishing</option>
-                                <option value="published">published</option>
-                                <option value="failed">failed</option>
+                                <option value="">All statuses</option>
+                                <option value="pending_rewrite">Needs draft</option>
+                                <option value="needs_review" selected>Needs review</option>
+                                <option value="ready_to_post">Ready</option>
+                                <option value="publishing">Publishing</option>
+                                <option value="published">Published</option>
+                                <option value="failed">Failed</option>
                             </select>
                         </div>
                         <div class="filter-group">
@@ -186,7 +154,8 @@
                         <button id="ideas-filter-btn" type="button">Apply filters</button>
                         <button id="refresh-ideas-btn" type="button">Refresh Ideas</button>
                     </div>
-                    <p class="muted">Coverage marks are the target toggles: solid is targeted, dashed is not, green has an approved draft, and a warning outline means no draft yet. Press a mark to add or remove that target. Generate drafts, then approve them from the row actions.</p>
+                    <p class="muted">Each mark is a target toggle: solid targeted, dashed not targeted, green an approved draft, dot a draft, hollow a pending draft, orange outline no draft yet. Press a mark to add or remove that target.</p>
+                    <p class="muted keys-hint">Keys: <kbd>n</kbd> new idea · <kbd>/</kbd> search · <kbd>j</kbd>/<kbd>k</kbd> queue · <kbd>Enter</kbd> open · <kbd>Esc</kbd> close details</p>
                     <div class="table-wrap">
                         <table class="ideas-table">
                             <thead>
@@ -222,7 +191,8 @@
                 </div>
 
                 <div class="card" role="region" aria-label="Idea interval policy form">
-                    <h2 id="policy-card-title">Interval Policy (/api/ideas/{idea_id}/policy)</h2>
+                    <h2 id="policy-card-title">Interval policy</h2>
+                    <p class="muted">Set how often an idea may repeat.</p>
                     <div class="form-group">
                         <label for="policy-idea-id">Idea ID</label>
                         <input type="text" id="policy-idea-id" placeholder="e.g. an existing idea id">
@@ -270,9 +240,9 @@
                             <label for="contents-status">Status</label>
                             <select id="contents-status">
                                 <option value="">All statuses</option>
-                                <option value="draft">draft</option>
-                                <option value="approved">approved</option>
-                                <option value="paused">paused</option>
+                                <option value="draft">Draft</option>
+                                <option value="approved">Approved</option>
+                                <option value="paused">Paused</option>
                             </select>
                         </div>
                         <button id="contents-filter-btn" type="button">Apply filters</button>
@@ -442,6 +412,25 @@
             </section>
         </main>
     </div>
+
+    <dialog id="draft-dialog" class="app-dialog wide" aria-labelledby="draft-dialog-title">
+        <div class="dialog-form">
+            <div class="dialog-head">
+                <h2 id="draft-dialog-title">Edit draft</h2>
+                <button id="close-draft-dialog" type="button">Close</button>
+            </div>
+            <p id="draft-dialog-message" class="muted"></p>
+            <div class="form-group">
+                <label for="draft-dialog-body">Draft body</label>
+                <textarea id="draft-dialog-body" rows="12"></textarea>
+            </div>
+            <p id="draft-dialog-status" class="form-error" role="status" aria-live="polite"></p>
+            <div class="dialog-actions">
+                <button id="draft-dialog-cancel" type="button">Cancel</button>
+                <button id="draft-dialog-save" class="primary" type="button">Save as new spec</button>
+            </div>
+        </div>
+    </dialog>
 
     <dialog id="action-dialog" class="app-dialog" aria-labelledby="action-dialog-title" aria-describedby="action-dialog-message">
         <form method="dialog" class="dialog-form">
