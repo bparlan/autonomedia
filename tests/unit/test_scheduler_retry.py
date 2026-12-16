@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from autonomedia import scheduler
 from autonomedia.browser.session import write_session
-from autonomedia.core.config import settings
+from autonomedia.core.config import registry, settings
 from autonomedia.core.database import (
     approve_content,
     close_connection,
@@ -166,7 +166,7 @@ def test_schedule_mode_endpoint_persists_an_operator_override(client, db, monkey
     body = response.json()
     assert (body["mode"], body["mode_source"]) == ("dry", "operator")
     assert body["configured_mode"] == "off"
-    assert runtime_flag("scheduler_mode") == "dry"
+    assert registry.resolve("scheduler_mode") == ("dry", "db")
     assert client.get("/api/schedule").json()["mode"] == "dry"
 
 
@@ -175,7 +175,7 @@ def test_schedule_mode_endpoint_rejects_an_unknown_mode(client, db):
     response = client.post("/api/schedule/mode", json={"mode": "publish"})
 
     assert response.status_code == 422
-    assert runtime_flag("scheduler_mode") is None
+    assert registry.resolve("scheduler_mode")[1] != "db"
 
 
 async def test_scheduler_loop_uses_the_persisted_operator_mode(db, monkeypatch):

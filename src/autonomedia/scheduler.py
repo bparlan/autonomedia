@@ -17,7 +17,7 @@ from typing import Any
 
 from autonomedia.browser.session import connection_status
 from autonomedia.content.drafts import ensure_draft
-from autonomedia.core.config import load_settings, settings
+from autonomedia.core.config import load_settings, registry, settings
 from autonomedia.core.database import (
     async_has_compose_attempt,
     async_record_compose,
@@ -74,16 +74,15 @@ SCHEDULER_MODES = ("off", "dry", "live")
 
 
 def effective_mode() -> str:
-    """Return the operator override when set, otherwise the env mode."""
-    override = runtime_flag("scheduler_mode")
-    return override if override in SCHEDULER_MODES else settings.scheduler_mode
+    """The saved operator mode, otherwise the environment or default."""
+    return settings.scheduler_mode
 
 
 def set_mode(mode: str) -> str:
-    """Persist an operator mode override so the running loop picks it up."""
+    """Persist an operator mode so the running loop picks it up next tick."""
     if mode not in SCHEDULER_MODES:
         raise ValueError(f"Unknown scheduler mode: {mode}")
-    set_runtime_flag("scheduler_mode", mode)
+    registry.save({"scheduler_mode": mode})
     return mode
 
 
@@ -244,10 +243,8 @@ def schedule_view(
     contents = snapshot["contents"]
     publishes = snapshot["publishes"]
     halt = runtime_flag("halt")
-    override = runtime_flag("scheduler_mode")
-    active_mode = mode or (
-        override if override in SCHEDULER_MODES else settings.scheduler_mode
-    )
+    saved_mode, mode_source = registry.resolve("scheduler_mode")
+    active_mode = mode or saved_mode
 
     pools: dict[str, int] = {}
     for content in contents:
@@ -428,10 +425,8 @@ def schedule_view(
     return {
         "now": current.isoformat(),
         "mode": active_mode,
-        "configured_mode": settings.scheduler_mode,
-        "mode_source": (
-            "operator" if override in SCHEDULER_MODES else "env"
-        ),
+        "configured_mode": registry.fallback("scheduler_mode")[0],
+        "mode_source": "operator" if mode_source == "db" else mode_source,
         "publish_enabled": settings.publish_enabled,
         "publishable_platforms": sorted(publishable),
         "halted": halt,

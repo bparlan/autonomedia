@@ -16,7 +16,7 @@ from collections.abc import Sequence
 
 from autonomedia.browser.connect import connect, revoke
 from autonomedia.browser.health import check_all
-from autonomedia.core.config import CONNECTABLE_PLATFORMS, load_settings
+from autonomedia.core.config import CONNECTABLE_PLATFORMS, load_settings, registry
 from autonomedia.core.database import (
     init_db,
     pause_content,
@@ -174,6 +174,39 @@ def cmd_publish(args: argparse.Namespace) -> None:
             return
     print(json.dumps(asyncio.run(run_publish(args.content_id, "cli")), indent=2))
 
+def _cli_value(text: str) -> object:
+    """JSON when it parses (numbers, true, {...}); otherwise the raw text."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
+
+
+def cmd_settings(args: argparse.Namespace) -> None:
+    """List, read, change or reset operator settings (same rules as the UI)."""
+    try:
+        if args.action == "set":
+            registry.save({args.key: _cli_value(args.value)})
+        elif args.action == "reset":
+            registry.reset(args.key)
+    except registry.SettingsError as exc:
+        for key, reason in exc.errors.items():
+            print(f"{key}: {reason}", file=sys.stderr)
+        sys.exit(2)
+    except KeyError:
+        print(f"{args.key}: unknown setting", file=sys.stderr)
+        sys.exit(2)
+    rows = registry.describe()["settings"]
+    if args.key:
+        rows = [row for row in rows if row["key"] == args.key]
+        if not rows:
+            print(f"{args.key}: unknown setting", file=sys.stderr)
+            sys.exit(2)
+    for row in rows:
+        value = json.dumps(row["value"])
+        print(f"{row['key']:<30} {value:<40} {row['source']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="autonomedia", description="Autonomedia CLI"
@@ -290,6 +323,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run", action="store_true", help="Report counts without writing"
     )
     generate_parser.set_defaults(func=cmd_generate_drafts)
+
+    settings_parser = subparsers.add_parser(
+        "settings", help="List, get, set or reset operator settings"
+    )
+    settings_parser.add_argument(
+        "action", nargs="?", default="list", choices=("list", "get", "set", "reset")
+    )
+    settings_parser.add_argument("key", nargs="?")
+    settings_parser.add_argument("value", nargs="?")
+    settings_parser.set_defaults(func=cmd_settings)
 
     return parser
 

@@ -251,7 +251,7 @@
         }
         .form-row .form-group { margin-bottom: 1.1rem; }
         .output-block { margin-top: 1rem; }
-        label { display: block; margin-bottom: 0.4rem; font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+        label, .setting-label { display: block; margin-bottom: 0.4rem; font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
         input[type="text"], input[type="number"], input[type="url"], textarea, select {
             width: 100%;
             padding: 0.45rem 0.55rem;
@@ -317,6 +317,19 @@
         .platform-card--blocked { border-color: var(--muted); }
         .platform-card--retired { border-color: var(--muted); }
         .muted { color: var(--muted); }
+        /* Settings view: generated from /api/settings */
+        .settings-group legend { font-weight: bold; text-transform: uppercase; }
+        .setting-meta { display: flex; gap: 0.5rem; align-items: center; margin: 0.25rem 0 0; }
+        .setting-help { margin: 0.25rem 0 0; font-size: 0.85rem; }
+        .settings-option, .settings-cell { text-transform: none; letter-spacing: 0; }
+        .settings-options { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+        .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.5rem; }
+        .settings-cell { display: grid; gap: 0.25rem; }
+        .field-error { color: var(--error); margin: 0.25rem 0 0; }
+        .chip.source-db { color: var(--success); border-color: var(--success); }
+        .chip.source-env { color: var(--warning); border-color: var(--warning); }
+        .chip.source-safe_mode { color: var(--error); border-color: var(--error); }
+        .link-button { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
         .facts {
             display: grid;
             grid-template-columns: max-content 1fr;

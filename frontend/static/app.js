@@ -1,5 +1,6 @@
 // frontend/static/app.js
 
+import { loadSettings } from './settings.js';
 import { confirmAction, noticeAction, promptAction } from './ui.js';
 
 function indicator(name, status) {
@@ -383,7 +384,7 @@ async function applyPolicy() {
 }
 
 // Sidebar navigation: swap views without a page reload.
-const VIEW_NAMES = ['ideas', 'contents', 'brands', 'platforms', 'scheduler'];
+const VIEW_NAMES = ['ideas', 'contents', 'brands', 'platforms', 'scheduler', 'settings'];
 
 function switchView(viewName) {
     for (const name of VIEW_NAMES) {
@@ -407,6 +408,8 @@ function switchView(viewName) {
         loadBrands();
     } else if (viewName === 'scheduler') {
         loadScheduler();
+    } else if (viewName === 'settings') {
+        loadSettings();
     }
 }
 
@@ -1739,11 +1742,13 @@ function renderSchedulerControls(data) {
 
     const note = document.getElementById('sched-control-note');
     if (!note) return;
-    const source = data.mode_source === 'operator'
-        ? `rail override (SCHEDULER_MODE=${data.configured_mode})`
-        : 'SCHEDULER_MODE';
+    const source = {
+        operator: `saved setting (without it: ${data.configured_mode})`,
+        env: 'SCHEDULER_MODE in .env',
+        default: 'the default',
+    }[data.mode_source] || data.mode_source;
     const publishNote = data.publish_enabled === false
-        ? ' PUBLISH_ENABLED=false blocks every live publish.'
+        ? ' Publishing is disabled in Settings; every live publish is blocked.'
         : '';
     const platformNote = mode === 'live' && Array.isArray(data.publishable_platforms)
         ? ` Live publishing is enabled for: ${data.publishable_platforms.join(', ') || 'no platforms'}.`

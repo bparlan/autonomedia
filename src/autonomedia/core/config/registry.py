@@ -1,0 +1,530 @@
+"""The settings registry: every operator-tunable value, declared once.
+
+One ``SettingSpec`` drives validation, the ``/api/settings`` payload, the
+Settings page (generated from that payload), the ``settings`` CLI and the
+``Settings`` properties the runtime reads. Adding a setting is one entry here
+plus, when its environment name is new, one line in ``.env.example``.
+
+Resolution, highest first:
+
+1. ``AUTONOMEDIA_SAFE_MODE`` — forces ``publish_enabled`` off; the brake that
+   still works when the database or the UI is wrong.
+2. saved — the ``settings`` table, written from the UI or CLI.
+3. environment — the spec's ``env`` name, parsed leniently: a bad value logs a
+   warning and falls back, it never crashes the runtime.
+4. the code default.
+
+Boot-time values (paths, host, port, secrets) are not settings; they stay in
+``.env`` and are read by ``Settings`` directly.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from .platforms import PLATFORM_META, PLATFORMS
+
+logger = logging.getLogger("autonomedia.settings")
+
+Kind = Literal[
+    "bool", "int", "float", "choice", "text", "timezone", "platforms", "platform_ints"
+]
+Source = Literal["safe_mode", "db", "env", "default"]
+
+GROUPS = ("General", "Publishing", "Pacing", "Drafts", "Advanced")
+TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
+FALSE_WORDS = frozenset({"0", "false", "no", "off"})
+SAFE_MODE_ENV = "AUTONOMEDIA_SAFE_MODE"
+
+DEFAULT_PLATFORM_CAPS = {
+    "x": 3,
+    "linkedin": 1,
+    "mastodon": 4,
+    "bluesky": 6,
+    "threads": 3,
+    "facebook_pages": 2,
+}
+
+
+@dataclass(frozen=True)
+class SettingSpec:
+    key: str
+    group: str
+    label: str
+    help: str
+    kind: Kind
+    default: Any
+    env: str | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    choices: tuple[str, ...] = ()
+    unit: str = ""
+
+
+REGISTRY: tuple[SettingSpec, ...] = (
+    SettingSpec(
+        "timezone",
+        "General",
+        "Timezone",
+        "IANA name such as Europe/Istanbul. Posting windows and the rail clock "
+        "use it; daylight saving is handled.",
+        "timezone",
+        "UTC",
+    ),
+    SettingSpec(
+        "scheduler_mode",
+        "Publishing",
+        "Scheduler mode",
+        "off: the loop does nothing. dry: it logs what it would post. "
+        "live: it may publish when publishing is enabled.",
+        "choice",
+        "off",
+        env="SCHEDULER_MODE",
+        choices=("off", "dry", "live"),
+    ),
+    SettingSpec(
+        "publish_enabled",
+        "Publishing",
+        "Publishing enabled",
+        "Master switch for the only irreversible action. "
+        "AUTONOMEDIA_SAFE_MODE=1 in .env forces it off.",
+        "bool",
+        False,
+        env="PUBLISH_ENABLED",
+    ),
+    SettingSpec(
+        "publishable_platforms",
+        "Publishing",
+        "Platforms allowed to publish",
+        "Enable a platform only after one supervised real post.",
+        "platforms",
+        frozenset({"mastodon"}),
+        env="PUBLISH_PLATFORMS",
+    ),
+    SettingSpec(
+        "publish_min_interval_seconds",
+        "Publishing",
+        "Retry cool-down per platform",
+        "Shortest time between two publish attempts on one platform.",
+        "float",
+        30.0,
+        env="PUBLISH_MIN_INTERVAL_SECONDS",
+        minimum=0,
+        unit="seconds",
+    ),
+    SettingSpec(
+        "sched_platform_caps",
+        "Pacing",
+        "Daily cap per platform",
+        "Most posts one platform receives per day.",
+        "platform_ints",
+        DEFAULT_PLATFORM_CAPS,
+        env="SCHED_PLATFORM_CAPS",
+        minimum=0,
+        maximum=100,
+        unit="posts/day",
+    ),
+    SettingSpec(
+        "sched_min_gap_minutes",
+        "Pacing",
+        "Gap on one platform",
+        "Minimum time between two posts on the same platform.",
+        "float",
+        90.0,
+        env="SCHED_MIN_GAP_MINUTES",
+        minimum=0,
+        unit="minutes",
+    ),
+    SettingSpec(
+        "sched_global_gap_minutes",
+        "Pacing",
+        "Gap across platforms",
+        "Minimum time between any two posts.",
+        "float",
+        15.0,
+        env="SCHED_GLOBAL_GAP_MINUTES",
+        minimum=0,
+        unit="minutes",
+    ),
+    SettingSpec(
+        "sched_link_window_hours",
+        "Pacing",
+        "Same-link window",
+        "A link posted within this window blocks the same link again.",
+        "float",
+        72.0,
+        env="SCHED_LINK_WINDOW_HOURS",
+        minimum=0,
+        unit="hours",
+    ),
+    SettingSpec(
+        "sched_link_window_scope",
+        "Pacing",
+        "Same-link scope",
+        "global: any platform claims the link. idea: the same idea. "
+        "platform: the same platform.",
+        "choice",
+        "global",
+        env="SCHED_LINK_WINDOW_SCOPE",
+        choices=("global", "idea", "platform"),
+    ),
+    SettingSpec(
+        "sched_max_interval_days",
+        "Pacing",
+        "Longest repeat interval",
+        "Upper bound for any idea's repeat interval.",
+        "float",
+        112.0,
+        env="SCHED_MAX_INTERVAL_DAYS",
+        minimum=1,
+        unit="days",
+    ),
+    SettingSpec(
+        "llm_enabled",
+        "Drafts",
+        "Model rewrites",
+        "Off renders each idea verbatim with no network call.",
+        "bool",
+        True,
+        env="AUTONOMEDIA_LLM",
+    ),
+    SettingSpec(
+        "freellmapi_model",
+        "Drafts",
+        "Model",
+        "Model name passed to the gateway; auto lets it choose.",
+        "text",
+        "auto",
+        env="FREELLMAPI_MODEL",
+    ),
+    SettingSpec(
+        "freellmapi_reasoning_effort",
+        "Drafts",
+        "Reasoning effort",
+        "Passed to the gateway with every rewrite.",
+        "text",
+        "low",
+        env="FREELLMAPI_REASONING_EFFORT",
+    ),
+    SettingSpec(
+        "brand_stale_days",
+        "Drafts",
+        "Brand check age",
+        "A brand handle checked longer ago than this shows as stale.",
+        "int",
+        90,
+        env="BRAND_STALE_DAYS",
+        minimum=0,
+        unit="days",
+    ),
+    SettingSpec(
+        "compose_hold_seconds",
+        "Drafts",
+        "Composer hold",
+        "How long a composer check keeps the typed draft on screen.",
+        "float",
+        5.0,
+        env="COMPOSE_HOLD_SECONDS",
+        minimum=0,
+        maximum=600,
+        unit="seconds",
+    ),
+    SettingSpec(
+        "sched_tick_seconds",
+        "Advanced",
+        "Scheduler tick",
+        "How often the scheduler loop wakes up.",
+        "float",
+        60.0,
+        env="SCHED_TICK_SECONDS",
+        minimum=1,
+        maximum=3600,
+        unit="seconds",
+    ),
+    SettingSpec(
+        "sched_soft_pool",
+        "Advanced",
+        "Soft pool size",
+        "Approved contents per platform below which the queue warns.",
+        "int",
+        10,
+        env="SCHED_SOFT_POOL",
+        minimum=1,
+        unit="contents",
+    ),
+)
+
+SPECS: dict[str, SettingSpec] = {spec.key: spec for spec in REGISTRY}
+
+
+class SettingsError(ValueError):
+    """Validation failed; ``errors`` maps each refused key to its reason."""
+
+    def __init__(self, errors: Mapping[str, str]) -> None:
+        super().__init__("; ".join(f"{k}: {v}" for k, v in errors.items()))
+        self.errors = dict(errors)
+
+
+# --- coercion -----------------------------------------------------------------
+def _bounded(spec: SettingSpec, number: float) -> None:
+    if spec.minimum is not None and number < spec.minimum:
+        raise ValueError(f"must be at least {spec.minimum:g}")
+    if spec.maximum is not None and number > spec.maximum:
+        raise ValueError(f"must be at most {spec.maximum:g}")
+
+
+def _number(spec: SettingSpec, raw: Any, integer: bool) -> int | float:
+    if isinstance(raw, bool):
+        raise ValueError("must be a number")
+    if isinstance(raw, str):
+        raw = raw.strip()
+        try:
+            raw = int(raw) if integer else float(raw)
+        except ValueError:
+            raise ValueError("must be a number") from None
+    if integer and isinstance(raw, float) and raw.is_integer():
+        raw = int(raw)
+    if integer and not isinstance(raw, int):
+        raise ValueError("must be a whole number")
+    if not isinstance(raw, int | float):
+        raise ValueError("must be a number")
+    _bounded(spec, raw)
+    return int(raw) if integer else float(raw)
+
+
+def _platform_set(raw: Any) -> frozenset[str]:
+    items = raw.split(",") if isinstance(raw, str) else raw
+    if not isinstance(items, list | tuple | set | frozenset):
+        raise ValueError("must be a list of platforms")
+    names = frozenset(str(item).strip().lower() for item in items if str(item).strip())
+    unknown = sorted(names - set(PLATFORMS))
+    if unknown:
+        raise ValueError(f"unknown platform: {', '.join(unknown)}")
+    return names
+
+
+def _platform_ints(spec: SettingSpec, raw: Any) -> dict[str, int]:
+    if isinstance(raw, str):
+        raw = json.loads(raw)
+    if not isinstance(raw, dict):
+        raise ValueError("must map platforms to numbers")
+    unknown = sorted(set(raw) - set(PLATFORMS))
+    if unknown:
+        raise ValueError(f"unknown platform: {', '.join(unknown)}")
+    merged = {name: int(spec.default.get(name, 0)) for name in PLATFORMS}
+    for name, value in raw.items():
+        try:
+            merged[name] = int(_number(spec, value, integer=True))
+        except ValueError as exc:
+            raise ValueError(f"{name} {exc}") from None
+    return merged
+
+
+def coerce(spec: SettingSpec, raw: Any) -> Any:
+    """Validate one value from the API, CLI or database; raise ``ValueError``."""
+    if spec.kind == "bool":
+        if isinstance(raw, bool):
+            return raw
+        word = str(raw).strip().lower()
+        if word in TRUE_WORDS:
+            return True
+        if word in FALSE_WORDS:
+            return False
+        raise ValueError("must be true or false")
+    if spec.kind in ("int", "float"):
+        return _number(spec, raw, integer=spec.kind == "int")
+    if spec.kind == "choice":
+        word = str(raw).strip().lower()
+        if word not in spec.choices:
+            raise ValueError(f"must be one of: {', '.join(spec.choices)}")
+        return word
+    if spec.kind == "text":
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError("must be non-empty text")
+        return raw.strip()
+    if spec.kind == "timezone":
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError("must be an IANA timezone name such as Europe/Istanbul")
+        try:
+            ZoneInfo(raw.strip())
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(
+                f"'{raw}' is not an IANA timezone name (for example Europe/Istanbul)"
+            ) from None
+        return raw.strip()
+    if spec.kind == "platforms":
+        return _platform_set(raw)
+    if spec.kind == "platform_ints":
+        return _platform_ints(spec, raw)
+    raise ValueError(f"unsupported kind {spec.kind}")
+
+
+def to_json(spec: SettingSpec, value: Any) -> Any:
+    """A JSON-safe form of a resolved value (sets become sorted lists)."""
+    return sorted(value) if spec.kind == "platforms" else value
+
+
+def _from_env(spec: SettingSpec, text: str) -> Any:
+    """Parse an environment value as leniently as the old env-only reader."""
+    if spec.kind == "bool":
+        word = text.strip().lower()
+        # Preserve the historic reading: an unknown word means "not the
+        # non-default", so a typo never flips a switch.
+        return word in TRUE_WORDS if spec.default is False else word not in FALSE_WORDS
+    if spec.kind in ("int", "float"):
+        number = float(text.strip())
+        if spec.minimum is not None:
+            number = max(spec.minimum, number)
+        if spec.maximum is not None:
+            number = min(spec.maximum, number)
+        return int(number) if spec.kind == "int" else number
+    if spec.kind == "platforms":
+        # Historic reading: any comma-separated names, unknown ones included.
+        return frozenset(p.strip().lower() for p in text.split(",") if p.strip())
+    if spec.kind == "platform_ints":
+        parsed = json.loads(text)
+        merged = dict(spec.default)
+        merged.update(
+            {
+                str(k): int(v)
+                for k, v in parsed.items()
+                if isinstance(v, int | float) and not isinstance(v, bool)
+            }
+        )
+        return merged
+    return coerce(spec, text)
+
+
+# --- resolution ---------------------------------------------------------------
+def safe_mode() -> bool:
+    return os.getenv(SAFE_MODE_ENV, "").strip().lower() in TRUE_WORDS
+
+
+def _locked(spec: SettingSpec) -> bool:
+    return spec.key == "publish_enabled" and safe_mode()
+
+
+def fallback(key: str) -> tuple[Any, Source]:
+    """The value without any saved override: environment, else the default."""
+    spec = SPECS[key]
+    raw = os.getenv(spec.env) if spec.env else None
+    if raw is not None and raw.strip():
+        try:
+            return _from_env(spec, raw), "env"
+        except (ValueError, TypeError, json.JSONDecodeError):
+            logger.warning(
+                "ignoring invalid environment value",
+                extra={"setting": key, "env": spec.env},
+            )
+    default = spec.default
+    return (dict(default) if isinstance(default, dict) else default), "default"
+
+
+def resolve(key: str) -> tuple[Any, Source]:
+    """The effective value of one setting and where it came from."""
+    from autonomedia.core import database  # local: database imports config
+
+    spec = SPECS[key]
+    if _locked(spec):
+        return False, "safe_mode"
+    saved = database.read_setting(key)
+    if saved is not None:
+        try:
+            return coerce(spec, json.loads(saved)), "db"
+        except (ValueError, TypeError):
+            logger.warning("ignoring invalid saved setting", extra={"setting": key})
+    return fallback(key)
+
+
+def get(key: str) -> Any:
+    return resolve(key)[0]
+
+
+def validate(values: Mapping[str, Any]) -> dict[str, Any]:
+    """Coerce every value or raise one ``SettingsError`` naming all failures."""
+    clean: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    for key, raw in values.items():
+        spec = SPECS.get(key)
+        if spec is None:
+            errors[key] = "unknown setting"
+        elif _locked(spec):
+            errors[key] = f"locked by {SAFE_MODE_ENV}"
+        else:
+            try:
+                clean[key] = coerce(spec, raw)
+            except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                errors[key] = str(exc)
+    if errors:
+        raise SettingsError(errors)
+    return clean
+
+
+def save(values: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate all, then persist all in one transaction (all or nothing)."""
+    from autonomedia.core import database
+
+    clean = validate(values)
+    if not clean:
+        return clean
+    database.init_db()  # the settings table may predate this process
+    before = {key: get(key) for key in clean}
+    database.write_settings(
+        {key: json.dumps(to_json(SPECS[key], value)) for key, value in clean.items()}
+    )
+    for key, value in clean.items():
+        logger.info(
+            "setting changed",
+            extra={
+                "setting": key,
+                "old": to_json(SPECS[key], before[key]),
+                "new": to_json(SPECS[key], value),
+            },
+        )
+    return clean
+
+
+def reset(key: str) -> None:
+    """Drop the saved value; the environment or default applies again."""
+    from autonomedia.core import database
+
+    if key not in SPECS:
+        raise KeyError(key)
+    database.init_db()
+    database.delete_setting(key)
+    logger.info("setting reset", extra={"setting": key})
+
+
+def describe() -> dict[str, Any]:
+    """The ``/api/settings`` payload: every spec with its live value."""
+    rows = []
+    for spec in REGISTRY:
+        value, source = resolve(spec.key)
+        options = list(PLATFORMS) if spec.kind in ("platforms", "platform_ints") else []
+        rows.append(
+            {
+                "key": spec.key,
+                "group": spec.group,
+                "label": spec.label,
+                "help": spec.help,
+                "kind": spec.kind,
+                "env": spec.env,
+                "unit": spec.unit,
+                "minimum": spec.minimum,
+                "maximum": spec.maximum,
+                "choices": list(spec.choices),
+                "options": options,
+                "option_labels": {name: PLATFORM_META[name].label for name in options},
+                "default": to_json(spec, spec.default),
+                "value": to_json(spec, value),
+                "source": source,
+                "locked": _locked(spec),
+            }
+        )
+    return {"safe_mode": safe_mode(), "groups": list(GROUPS), "settings": rows}

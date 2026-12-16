@@ -1,16 +1,19 @@
-"""Environment-backed runtime settings.
+"""Runtime settings.
+
+Boot values (paths, host, port, secrets) come from the environment. Operator
+settings resolve through ``registry`` (saved > environment > default).
 
 ``load_settings()`` is the single dotenv bootstrap: process entrypoints call it
 once and everything else reads the ``settings`` singleton. Values are resolved
 lazily, so tests can change the environment without re-importing.
 """
 
-import json
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 
+from . import registry
 from .platforms import PLATFORM_META
 
 DEFAULT_DB_PATH = Path("runtime/autonomedia.db")
@@ -61,27 +64,24 @@ class Settings:
             return Path(override)
         return self.browser_data_dir / platform
 
+    # --- Operator settings: resolved by the registry (saved > env > default) ---
+    @property
+    def timezone(self) -> str:
+        return str(registry.get("timezone"))
+
     @property
     def publish_enabled(self) -> bool:
         """Kill switch for the only irreversible action; off by default."""
-        return os.getenv("PUBLISH_ENABLED", "false").strip().lower() in {
-            "1",
-            "true",
-            "yes",
-            "on",
-        }
+        return bool(registry.get("publish_enabled"))
 
     @property
     def brand_stale_days(self) -> int:
         """Days after which a manual brand handle check is considered stale."""
-        try:
-            return max(0, int(os.getenv("BRAND_STALE_DAYS", "90")))
-        except ValueError:
-            return 90
+        return int(registry.get("brand_stale_days"))
 
     @property
     def publish_min_interval_seconds(self) -> float:
-        return float(os.getenv("PUBLISH_MIN_INTERVAL_SECONDS", "30"))
+        return float(registry.get("publish_min_interval_seconds"))
 
     @property
     def publishable_platforms(self) -> frozenset[str]:
@@ -90,84 +90,55 @@ class Settings:
         Defaults to Mastodon. Add a platform only after its composer and
         publish evidence passed one supervised real post.
         """
-        raw = os.getenv("PUBLISH_PLATFORMS", "mastodon")
-        return frozenset(
-            part.strip().lower() for part in raw.split(",") if part.strip()
-        )
+        return frozenset(registry.get("publishable_platforms"))
 
     @property
     def scheduler_mode(self) -> str:
         """``off``, ``dry`` or ``live``; off means no scheduler loop acts."""
-        mode = os.getenv("SCHEDULER_MODE", "off").strip().lower()
-        return mode if mode in {"off", "dry", "live"} else "off"
+        return str(registry.get("scheduler_mode"))
 
     @property
     def sched_platform_caps(self) -> dict[str, int]:
-        """Per-platform daily published cap; malformed JSON keeps defaults."""
-        default = {
-            "x": 3,
-            "linkedin": 1,
-            "mastodon": 4,
-            "bluesky": 6,
-            "threads": 3,
-            "facebook_pages": 2,
-        }
-        raw = os.getenv("SCHED_PLATFORM_CAPS")
-        if not raw:
-            return default
-        try:
-            parsed = json.loads(raw)
-        except json.JSONDecodeError:
-            return default
-        merged = dict(default)
-        merged.update(
-            {
-                str(key): int(value)
-                for key, value in parsed.items()
-                if isinstance(value, int | float)
-            }
-        )
-        return merged
+        """Per-platform daily published cap."""
+        return dict(registry.get("sched_platform_caps"))
 
     @property
     def sched_min_gap_minutes(self) -> float:
-        return float(os.getenv("SCHED_MIN_GAP_MINUTES", "90"))
+        return float(registry.get("sched_min_gap_minutes"))
 
     @property
     def sched_global_gap_minutes(self) -> float:
-        return float(os.getenv("SCHED_GLOBAL_GAP_MINUTES", "15"))
+        return float(registry.get("sched_global_gap_minutes"))
 
     @property
     def sched_link_window_hours(self) -> float:
-        return float(os.getenv("SCHED_LINK_WINDOW_HOURS", "72"))
+        return float(registry.get("sched_link_window_hours"))
 
     @property
     def sched_link_window_scope(self) -> str:
         """Which publishes claim a link: global (default), idea, or platform."""
-        raw = os.getenv("SCHED_LINK_WINDOW_SCOPE", "global").strip().lower()
-        return raw if raw in {"global", "idea", "platform"} else "global"
+        return str(registry.get("sched_link_window_scope"))
 
     @property
     def sched_soft_pool(self) -> int:
-        return max(1, int(os.getenv("SCHED_SOFT_POOL", "10")))
+        return int(registry.get("sched_soft_pool"))
 
     @property
     def sched_max_interval_days(self) -> float:
-        return float(os.getenv("SCHED_MAX_INTERVAL_DAYS", "112"))
+        return float(registry.get("sched_max_interval_days"))
 
     @property
     def sched_tick_seconds(self) -> float:
-        return max(1.0, float(os.getenv("SCHED_TICK_SECONDS", "60")))
+        return float(registry.get("sched_tick_seconds"))
+
+    @property
+    def compose_hold_seconds(self) -> float:
+        return float(registry.get("compose_hold_seconds"))
 
     @property
     def llm_enabled(self) -> bool:
         """Kill switch for the model rewrite; ``off`` renders the idea verbatim."""
-        return os.getenv("AUTONOMEDIA_LLM", "on").strip().lower() not in {
-            "0",
-            "false",
-            "no",
-            "off",
-        }
+        return bool(registry.get("llm_enabled"))
 
     @property
     def freellmapi_base_url(self) -> str:
@@ -184,11 +155,11 @@ class Settings:
 
     @property
     def freellmapi_model(self) -> str:
-        return os.getenv("FREELLMAPI_MODEL", "auto")
+        return str(registry.get("freellmapi_model"))
 
     @property
     def freellmapi_reasoning_effort(self) -> str:
-        return os.getenv("FREELLMAPI_REASONING_EFFORT", "low")
+        return str(registry.get("freellmapi_reasoning_effort"))
 
 
     # Legacy uppercase names kept for platform handlers written against them.

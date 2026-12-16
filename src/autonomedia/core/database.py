@@ -199,6 +199,12 @@ CREATE TABLE IF NOT EXISTS connections (
     paused_at TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS runtime_flags (
     name TEXT PRIMARY KEY,
     value TEXT,
@@ -1259,6 +1265,54 @@ def _set_runtime_flag(conn: sqlite3.Connection, name: str, value: str) -> None:
         """,
         (name, value),
     )
+
+
+# --- Settings: operator-tunable values, validated by core.config.registry ---
+def read_settings() -> dict[str, str]:
+    """Every saved setting as raw JSON text; empty before the first migration."""
+    with _db_lock:
+        try:
+            rows = get_pool().execute("SELECT key, value FROM settings").fetchall()
+        except sqlite3.OperationalError:  # table not created yet
+            return {}
+    return {row["key"]: row["value"] for row in rows}
+
+
+def read_setting(key: str) -> str | None:
+    """One saved setting as raw JSON text, or ``None`` when not saved."""
+    with _db_lock:
+        try:
+            row = (
+                get_pool()
+                .execute("SELECT value FROM settings WHERE key = ?", (key,))
+                .fetchone()
+            )
+        except sqlite3.OperationalError:  # table not created yet
+            return None
+    return None if row is None else str(row["value"])
+
+
+def write_settings(values: dict[str, str]) -> None:
+    """Upsert several settings in one transaction."""
+    with _db_lock:
+        conn = get_pool()
+        with conn:
+            conn.executemany(
+                """
+                INSERT INTO settings (key, value, updated_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(key) DO UPDATE SET
+                    value = excluded.value, updated_at = excluded.updated_at
+                """,
+                list(values.items()),
+            )
+
+
+def delete_setting(key: str) -> None:
+    with _db_lock:
+        conn = get_pool()
+        conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+        conn.commit()
 
 
 def release_claim(idea_id: str, status: str = NEEDS_REVIEW) -> None:
@@ -2324,6 +2378,16 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS ix_ideas_due ON ideas(status, scheduled_at)"
     )
     _migrate_legacy_platform_tables(conn)
+    # The rail's mode override was a runtime flag; it is a setting now.
+    row = conn.execute(
+        "SELECT value FROM runtime_flags WHERE name = 'scheduler_mode'"
+    ).fetchone()
+    if row is not None:
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES ('scheduler_mode', ?)",
+            (json.dumps(row["value"]),),
+        )
+        conn.execute("DELETE FROM runtime_flags WHERE name = 'scheduler_mode'")
 
 
 def _migrate_legacy_platform_tables(conn: sqlite3.Connection) -> None:

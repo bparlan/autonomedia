@@ -37,7 +37,8 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | Check a composer without posting | `POST /api/ideas/{id}/compose/{platform}` types the stored draft, reads the box back and screenshots it; `GET /api/ideas/{id}/compose/{platform}/evidence.png` serves that screenshot |
 | Inspect the publish queue | `GET /api/schedule?probe=`, `GET /api/schedule/next`, `autonomedia-ideas schedule` |
 | Pause and halt | `POST /api/contents/{id}/pause` and `/resume`, `POST /api/ideas/{id}/pause` and `/resume`, `POST /api/schedule/halt`, `POST /api/schedule/clear-halt`, CLI `pause`/`resume`/`halt`/`clear-halt` |
-| Set the scheduler mode from the rail | `POST /api/schedule/mode` with `{"mode": "off"|"dry"|"live"}` — a persisted operator override that a running loop reads on its next tick |
+| Set the scheduler mode from the rail | `POST /api/schedule/mode` with `{"mode": "off"|"dry"|"live"}` — writes the `scheduler_mode` setting; a running loop reads it on its next tick |
+| Tune operator settings | `GET /api/settings`, `PUT /api/settings` (`{"values": {...}}`, all or nothing, `422` names each refused key), `DELETE /api/settings/{key}` (back to `.env` or default); Settings page in the rail; CLI `autonomedia-ideas settings [list|get|set|reset]`. One registry (`src/autonomedia/core/config/registry.py`) declares every key; resolution is safe mode > saved > `.env` > default |
 | Publish one approved draft | `POST /api/contents/{content_id}/publish` -> `202`; explicit retry via `/retry` with `confirm=true` |
 | Run the scheduler | `autonomedia-ideas run --mode off` (or `dry`, `live`); `SCHEDULER_MODE` defaults to `off` |
 | Connection health per platform | `GET /api/connections` — `green` / `expired` / `uninitialized` / `unknown`, derived from `connections` + `session.json`, no browser launch |
@@ -100,6 +101,11 @@ These are requirements, not descriptions; each has a test in
   differs from `Host`, is refused with `403`, except a cross-site link navigating to a non-`/api`
   page (some GETs launch signed-in Chromium) (`src/autonomedia/web/guard.py`,
   `tests/unit/test_request_guard.py`).
+- **INV-12 — Settings are declared once and the brake beats them.** Every operator-tunable value
+  is a `SettingSpec` in `core/config/registry.py`; the API, the Settings page, the CLI and the
+  `Settings` properties all read that registry. A save validates every value before writing any.
+  `AUTONOMEDIA_SAFE_MODE=1` forces `publish_enabled` off and refuses saving it
+  (`tests/unit/test_settings_registry.py`, `tests/unit/test_settings_api.py`).
 
 ## Runtime planes
 

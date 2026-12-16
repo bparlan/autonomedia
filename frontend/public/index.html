@@ -58,6 +58,10 @@
                         <span class="sr-only"> Publish </span><span class="sr-only" id="status-publish" data-tone="muted">—</span>
                     </span>
                 </button>
+                <div class="rail-section">System</div>
+                <button type="button" class="nav-item" data-view="settings" aria-label="Settings">
+                    <span class="nav-label">Settings</span>
+                </button>
             </nav>
 
             <div class="rail-footer">
@@ -348,6 +352,16 @@
                         <p class="muted">Loading platforms…</p>
                     </div>
                 </div>
+            </section>
+
+            <section id="view-settings" class="view" role="region" aria-label="Settings view" hidden>
+                <div class="card">
+                    <h2 class="page-title">Settings</h2>
+                    <p class="muted">Stored in the local database and applied by a running scheduler on its next tick. A value marked <code>.env</code> comes from your <code>.env</code> file; saving here overrides it, and Reset returns to it.</p>
+                    <p id="settings-safe-mode" class="halt-banner" role="alert" hidden><strong>Safe mode:</strong> <code>AUTONOMEDIA_SAFE_MODE</code> is set in <code>.env</code>, so publishing stays off whatever is saved here.</p>
+                    <p id="settings-status" class="view-summary" role="status" aria-live="polite"></p>
+                </div>
+                <div id="settings-groups"></div>
             </section>
 
             <section id="view-scheduler" class="view" role="region" aria-label="Scheduler view" hidden>

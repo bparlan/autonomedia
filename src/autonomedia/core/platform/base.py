@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import os
 import random
 import re
 from abc import ABC, abstractmethod
@@ -10,10 +9,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from autonomedia.core.config import settings
+
 logger = logging.getLogger("platform_base")
 
 EVIDENCE_DIR = Path("storage/screenshots")
-DEFAULT_HOLD_SECONDS = 5.0
 
 
 class ProfileMissing(RuntimeError):
@@ -163,10 +163,7 @@ class PlatformHandler(ABC):
         """Seconds the composed draft stays on screen for a human to see."""
         if options and options.get("hold_seconds") is not None:
             return float(options["hold_seconds"])
-        try:
-            return float(os.getenv("COMPOSE_HOLD_SECONDS", DEFAULT_HOLD_SECONDS))
-        except ValueError:
-            return DEFAULT_HOLD_SECONDS
+        return settings.compose_hold_seconds
 
     async def capture_compose_evidence(
         self,

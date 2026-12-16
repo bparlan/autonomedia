@@ -20,6 +20,7 @@ from .routers import (
     preview,
     publish,
     schedule,
+    settings,
 )
 
 app = FastAPI(
@@ -53,6 +54,7 @@ app.include_router(brands.router, prefix="/api")
 app.include_router(compose.router, prefix="/api")
 app.include_router(publish.router, prefix="/api")
 app.include_router(schedule.router, prefix="/api")
+app.include_router(settings.router, prefix="/api")
 app.mount("/static", StaticFiles(directory="frontend/static"), name="static")
 
 
