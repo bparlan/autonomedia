@@ -112,6 +112,12 @@ These are requirements, not descriptions; each has a test in
   releases the lock on exit, so a crash never strands it. Shutdown stops the loop between ticks,
   never mid-publish (60 s grace). Default and relative paths resolve from the project root, never
   the working directory (`tests/unit/test_runtime_process.py`).
+- **INV-14 — The schema only moves forward, and never without a verified copy.** Schema
+  changes are numbered migrations recorded in `PRAGMA user_version`; a database newer than the
+  code is refused. A database holding data is backed up, and the backup passes
+  `integrity_check`, before the first pending migration runs; restore verifies its source and
+  backs up the current file first. The fresh schema equals `tests/fixtures/schema/v<LATEST>.sql`
+  (`tests/unit/test_migrations_backups.py`).
 
 ## Runtime planes
 

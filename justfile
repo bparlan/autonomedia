@@ -17,6 +17,7 @@ help:
 	@echo "  just uninstall-agent  # Stop it and remove the LaunchAgent"
 	@echo "  just agent-status     # What launchd reports for the agent"
 	@echo "  just run-scheduler   # Scheduler only, no dashboard; refused while 'start' runs"
+	@echo "  just backup [list|create|restore FILE]   # Verified database backups"
 	@echo "  just test-e2e     # Run Playwright use-case E2E suite (self-contained)"
 	@echo "  just verify       # Run the full local gate (static + collect + unit + integration + E2E)"
 	@echo "  just mutate       # Mutation-test cross-module behavior (see [tool.mutmut])"
@@ -52,6 +53,11 @@ alias serve := start
 
 run-scheduler:
 	@uv run autonomedia-scheduler
+
+# Database backups: verified copies in runtime/backups (also taken daily and
+# before every migration). Restore refuses while the app runs.
+backup action="list" path="":
+	@uv run autonomedia-ideas backup {{action}} {{path}}
 
 install-agent:
 	@uv run python scripts/launch_agent.py install

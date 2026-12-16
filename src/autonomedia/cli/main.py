@@ -13,9 +13,11 @@ import asyncio
 import json
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from autonomedia.browser.connect import connect, revoke
 from autonomedia.browser.health import check_all
+from autonomedia.core import backup
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, load_settings, registry
 from autonomedia.core.database import (
     init_db,
@@ -27,6 +29,7 @@ from autonomedia.core.database import (
     resume_platform,
     set_runtime_flag,
 )
+from autonomedia.core.instance import AlreadyRunning, instance_lock
 from autonomedia.core.logging import configure_logging
 from autonomedia.publish import run_publish
 from autonomedia.scheduler import (
@@ -91,9 +94,7 @@ def cmd_import_csv(args: argparse.Namespace) -> None:
     """Load the exported idea CSV once, leaving published state untouched."""
     from autonomedia.ingestion.csv_import import import_csv
 
-    report = import_csv(
-        args.csv, batch_id=args.batch, dry_run=args.dry_run
-    )
+    report = import_csv(args.csv, batch_id=args.batch, dry_run=args.dry_run)
     print(json.dumps(report, indent=2))
 
 
@@ -103,7 +104,6 @@ def cmd_generate_drafts(args: argparse.Namespace) -> None:
 
     report = asyncio.run(generate_drafts(dry_run=args.dry_run))
     print(json.dumps(report, indent=2))
-
 
 
 def _pause_target(args: argparse.Namespace, resume: bool) -> str:
@@ -174,6 +174,7 @@ def cmd_publish(args: argparse.Namespace) -> None:
             return
     print(json.dumps(asyncio.run(run_publish(args.content_id, "cli")), indent=2))
 
+
 def _cli_value(text: str) -> object:
     """JSON when it parses (numbers, true, {...}); otherwise the raw text."""
     try:
@@ -207,10 +208,33 @@ def cmd_settings(args: argparse.Namespace) -> None:
         print(f"{row['key']:<30} {value:<40} {row['source']}")
 
 
+def cmd_backup(args: argparse.Namespace) -> None:
+    """Create, list or restore verified database backups."""
+    if args.action == "list":
+        for path in backup.list_backups():
+            print(f"{path.stat().st_size:>10}  {path}")
+        return
+    if args.action == "create":
+        print(backup.create("manual"))
+        return
+    if not args.path:
+        print("restore needs the backup file path (see: backup list)", file=sys.stderr)
+        sys.exit(2)
+    try:
+        # Swapping the file under a running app would corrupt its view.
+        with instance_lock(role="restore"):
+            safety = backup.restore(Path(args.path))
+    except AlreadyRunning as exc:
+        print(f"{exc}; stop it before restoring.", file=sys.stderr)
+        sys.exit(1)
+    except backup.BackupError as exc:
+        print(f"restore refused: {exc}", file=sys.stderr)
+        sys.exit(2)
+    print(f"restored {args.path}; the previous database is saved as {safety}")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="autonomedia", description="Autonomedia CLI"
-    )
+    parser = argparse.ArgumentParser(prog="autonomedia", description="Autonomedia CLI")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     init_parser = subparsers.add_parser(
@@ -323,6 +347,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run", action="store_true", help="Report counts without writing"
     )
     generate_parser.set_defaults(func=cmd_generate_drafts)
+
+    backup_parser = subparsers.add_parser(
+        "backup", help="Create, list or restore verified database backups"
+    )
+    backup_parser.add_argument(
+        "action", nargs="?", default="list", choices=("list", "create", "restore")
+    )
+    backup_parser.add_argument("path", nargs="?", help="backup file to restore")
+    backup_parser.set_defaults(func=cmd_backup)
 
     settings_parser = subparsers.add_parser(
         "settings", help="List, get, set or reset operator settings"

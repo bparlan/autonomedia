@@ -37,7 +37,7 @@ Kind = Literal[
 ]
 Source = Literal["safe_mode", "db", "env", "default"]
 
-GROUPS = ("General", "Publishing", "Pacing", "Drafts", "Advanced")
+GROUPS = ("General", "Publishing", "Pacing", "Drafts", "Maintenance", "Advanced")
 TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
 FALSE_WORDS = frozenset({"0", "false", "no", "off"})
 SAFE_MODE_ENV = "AUTONOMEDIA_SAFE_MODE"
@@ -234,6 +234,19 @@ REGISTRY: tuple[SettingSpec, ...] = (
         minimum=0,
         maximum=600,
         unit="seconds",
+    ),
+    SettingSpec(
+        "backups_keep",
+        "Maintenance",
+        "Backups to keep",
+        "Newest database backups kept in runtime/backups; older ones are "
+        "deleted after each new backup.",
+        "int",
+        14,
+        env="AUTONOMEDIA_BACKUPS_KEEP",
+        minimum=1,
+        maximum=365,
+        unit="backups",
     ),
     SettingSpec(
         "sched_tick_seconds",

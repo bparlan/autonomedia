@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from autonomedia.core.config import PLATFORMS, registry, settings
-from autonomedia.core.database import init_db, set_runtime_flag
+from autonomedia.core.database import get_pool, init_db, set_runtime_flag
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -140,7 +140,10 @@ def test_string_forms_from_the_cli_are_coerced():
 
 
 def test_the_old_scheduler_mode_flag_moves_into_settings():
+    # A pre-versioning database: the flag is set and user_version is 0.
     set_runtime_flag("scheduler_mode", "dry")
+    get_pool().execute("PRAGMA user_version = 0")
+    get_pool().commit()
     init_db()
     assert registry.resolve("scheduler_mode") == ("dry", "db")
 

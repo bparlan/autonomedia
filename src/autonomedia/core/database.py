@@ -309,10 +309,12 @@ def _verified_platforms(raw: str | None) -> set[str]:
 
 
 def init_db() -> sqlite3.Connection:
+    """Bring the schema to the latest numbered migration (cheap when current)."""
+    from autonomedia.core.migrations import migrate  # local: it imports this module
+
     with _db_lock:
         conn = get_pool()
-        conn.executescript(INIT_SCHEMA)
-        _migrate_schema(conn)
+        migrate(conn)
         conn.commit()
         return conn
 

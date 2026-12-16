@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from autonomedia import __version__
+from autonomedia.core import backup
 from autonomedia.core.config import PROJECT_ROOT
 from autonomedia.core.database import init_db
 
@@ -51,11 +52,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         return
     stop = asyncio.Event()
     task = asyncio.create_task(scheduler.run_scheduler(stop=stop), name="scheduler")
+    maintenance = asyncio.create_task(backup.run_maintenance(stop), name="maintenance")
     logger.info("scheduler loop started")
     try:
         yield
     finally:
         stop.set()
+        with suppress(Exception):
+            await asyncio.wait_for(maintenance, 10)
         try:
             await asyncio.wait_for(asyncio.shield(task), SHUTDOWN_GRACE_SECONDS)
         except TimeoutError:

@@ -10,16 +10,20 @@ import re
 from autonomedia import __version__
 from autonomedia.core.config import PROJECT_ROOT
 from autonomedia.core.database import get_pool
-from autonomedia.core.status import MISSING, OK, UNKNOWN
+from autonomedia.core.status import FAILED, MISSING, OK, UNKNOWN
 
 LEDGER_PATH = PROJECT_ROOT / ".omp" / "work_ledger.json"
 _INC_PATTERN = re.compile(r"INC-(\d+)")
 
 
+def _quick_check() -> str:
+    """SQLite's fast structural check: ``ok`` or the first problem found."""
+    return str(get_pool().execute("PRAGMA quick_check").fetchone()[0])
+
+
 def _db() -> str:
     try:
-        get_pool().execute("SELECT 1").fetchone()
-        return OK
+        return OK if _quick_check() == "ok" else FAILED
     except Exception:
         return UNKNOWN
 

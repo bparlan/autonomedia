@@ -3,9 +3,24 @@
 # DATABASE PHILOSOPHY
 
 SQLite is the canonical data layer: one local file, no server, no network on a
-read path. The schema below is the generated truth — `src/autonomedia/core/database.py`
-(`INIT_SCHEMA`) is the only place tables are declared, and `init_db()` is
-idempotent, so an old database gains new tables and columns on the next start.
+read path. Schema changes are numbered migrations in `src/autonomedia/core/migrations.py`,
+recorded in `PRAGMA user_version`. `init_db()` (run on every start) applies only the
+missing ones and refuses a database newer than the code. v1 is the baseline:
+`INIT_SCHEMA` in `src/autonomedia/core/database.py` plus the legacy in-place upgrades,
+which every pre-versioning file (`user_version` 0) passes through unchanged in content.
+
+To change the schema: append `Migration(LATEST + 1, ...)`, never edit a released one,
+and add `tests/fixtures/schema/v<N>.sql` from a fresh database (the snapshot test fails
+until you do).
+
+# BACKUPS
+
+Verified copies (`VACUUM INTO`, then `integrity_check`) in `backups/` next to the
+database, named `autonomedia-<UTC time>-<reason>.db`. Taken before any migration of a
+database that holds data, before every restore, daily while the app runs (when the
+newest is older than 20 h), and on demand. The newest `backups_keep` (Settings,
+default 14) are kept. `/api/health` reports `db: failed` when `PRAGMA quick_check`
+finds damage.
 
 The database supports scheduling, per-platform drafts, connection state, compose
 attempts and bounded publish attempts. There is no analytics table: analytics is

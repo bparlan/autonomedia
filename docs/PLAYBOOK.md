@@ -194,6 +194,23 @@ visible with the reason `lifetime reached` and re-enters selection if the
 operator clears the window. A policy edit leaves stored drafts, approvals and
 `post_history` untouched.
 
+## Backups and restore
+
+```bash
+just backup                 # list, newest first
+just backup create          # take one now
+just backup restore runtime/backups/autonomedia-<time>-<reason>.db
+```
+
+Restore refuses while the app or a scheduler runs (stop it, or
+`launchctl bootout gui/$UID/com.autonomedia.runtime` when started at login). It
+verifies the file, saves the current database as a `pre-restore` backup, swaps the
+file in, then migrates it forward if it is older. Drill run 2026-12-16 on a copy of
+the live database: v0 → v1 with a verified pre-migration backup, row counts
+unchanged, then a full delete restored to identical counts.
+
+If `/api/health` shows `db: failed`, stop the app and restore the newest backup.
+
 ## Queue and halt commands
 
 ```bash

@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from autonomedia import __version__
-from autonomedia.core.status import MISSING, OK, UNKNOWN
+from autonomedia.core.status import FAILED, MISSING, OK, UNKNOWN
 from autonomedia.web.main import app
 from autonomedia.web.routers import health as health_router
 
@@ -36,7 +36,7 @@ def test_health_payload_has_the_rail_shape(client):
         r"INC-\d{2,}", payload["increment"]
     )
     for section in SECTIONS:
-        assert payload[section] in {OK, MISSING, UNKNOWN}
+        assert payload[section] in {OK, MISSING, UNKNOWN, FAILED}
 
 
 def test_failing_probe_degrades_every_section_and_never_500s(client, monkeypatch):

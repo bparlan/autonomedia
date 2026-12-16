@@ -81,6 +81,9 @@ explicit_package_bases = true
 files = [
     "src/autonomedia/core/config/",
     "src/autonomedia/core/database.py",
+    "src/autonomedia/core/migrations.py",
+    "src/autonomedia/core/backup.py",
+    "src/autonomedia/core/instance.py",
     "src/autonomedia/core/status.py",
     "src/autonomedia/scheduler.py",
     "src/autonomedia/run_manual.py",

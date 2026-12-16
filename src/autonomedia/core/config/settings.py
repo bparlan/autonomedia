@@ -147,6 +147,10 @@ class Settings:
         return float(registry.get("sched_tick_seconds"))
 
     @property
+    def backups_keep(self) -> int:
+        return int(registry.get("backups_keep"))
+
+    @property
     def compose_hold_seconds(self) -> float:
         return float(registry.get("compose_hold_seconds"))
 
