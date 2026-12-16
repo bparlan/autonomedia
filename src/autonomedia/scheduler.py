@@ -17,9 +17,8 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from autonomedia.browser.session import connection_status
 from autonomedia.content.drafts import ensure_draft
-from autonomedia.core import events
+from autonomedia.core import events, sessions
 from autonomedia.core.config import load_settings, registry, settings
 from autonomedia.core.database import (
     async_has_compose_attempt,
@@ -36,10 +35,11 @@ from autonomedia.core.instance import AlreadyRunning, instance_lock
 from autonomedia.core.logging import configure_logging, runtime_logging
 from autonomedia.core.platform.base import ProfileMissing
 from autonomedia.core.status import (
+    EXPIRED,
     FAILED,
-    GREEN,
     NEEDS_AUTH,
     NEEDS_REVIEW,
+    UNINITIALIZED,
 )
 from autonomedia.platforms.bluesky.task_handler import BlueskyHandler
 from autonomedia.platforms.facebook_pages.task_handler import FacebookPagesHandler
@@ -68,7 +68,7 @@ HANDLERS: dict[str, HandlerType] = {
 }
 
 Publisher = Callable[[str, str], Awaitable[dict[str, Any]]]
-HealthProbe = Callable[..., Awaitable[list[dict[str, Any]]]]
+Prober = Callable[[list[str]], Awaitable[list[dict[str, Any]]]]
 
 # Stable jitter keeps a large queue from firing at the same midnight instant.
 JITTER_MAX_SECONDS = 900
@@ -167,6 +167,7 @@ _REASON_ACTIONS: tuple[tuple[str, str], ...] = (
     ("compose-only", "This platform never posts automatically; compose it by hand."),
     ("platform health is not live", "Reconnect the platform session."),
     ("session is not connected", "Connect the platform session in Platforms."),
+    ("session refused", "Reconnect the platform session in Platforms."),
     ("content paused", "Resume the draft in Contents."),
     ("idea paused", "Resume the idea in Ideas."),
     ("platform paused", "Resume the platform in Platforms."),
@@ -265,6 +266,7 @@ def schedule_view(
 
     caps = settings.sched_platform_caps
     link_scope = settings.sched_link_window_scope
+    states = sessions.all_states(current) if health is None and check_session else {}
     publishable = settings.publishable_platforms
 
     def claims_link(publish: dict[str, Any], content: dict[str, Any]) -> bool:
@@ -300,10 +302,14 @@ def schedule_view(
             reasons.append("publishing is disabled (PUBLISH_ENABLED=false)")
         if health is not None and health.get(platform) is not True:
             reasons.append("platform health is not live")
-        if health is None:
-            session = connection_status(settings.profile_dir(platform))
-            if check_session and session != GREEN:
+        if health is None and check_session:
+            # One session truth (core/sessions.py). A stale session does not
+            # block: the publish path checks it before anything is clicked.
+            session = states.get(platform, {}).get("status", UNINITIALIZED)
+            if session == UNINITIALIZED:
                 reasons.append("session is not connected")
+            elif session == EXPIRED:
+                reasons.append("session refused; reconnect the platform")
 
         today = [
             publish
@@ -537,17 +543,21 @@ async def run_scheduler(
     *,
     mode: str | None = None,
     publisher: Publisher | None = None,
-    health_probe: HealthProbe | None = None,
+    prober: Prober | None = None,
     stop: asyncio.Event | None = None,
 ) -> None:
-    """Loop until ``stop`` is set: probe health, select one content, sleep.
+    """Loop until ``stop`` is set: check due sessions, select one content, sleep.
 
+    Sessions are checked only when due (``sessions.probe_due``), not every
+    tick: a full probe opens one browser per platform. The publish path checks
+    the chosen platform again unless it was verified in the last hour.
     ``stop`` is checked only between ticks, so shutdown never interrupts a
     publish halfway; without it the loop runs until cancelled.
     """
-    probe = health_probe or _default_health_probe()
     while stop is None or not stop.is_set():
         active_mode = mode or effective_mode()
+        if active_mode != "off":
+            await _check_sessions(prober)
         if runtime_flag("halt"):
             logger.error("Scheduler halted: %s", runtime_flag("halt"))
             _beat("halted", active_mode)
@@ -559,23 +569,8 @@ async def run_scheduler(
             await _pause(stop, settings.sched_tick_seconds)
             continue
         _beat("ticking", active_mode)
-        health: dict[str, bool] | None = None
-        if active_mode == "live":
-            try:
-                results = await probe()
-            except Exception as exc:  # noqa: BLE001 - no probe means no live tick
-                logger.exception("Health probe failed; skipping live tick")
-                _record_quietly("probe.failed", error=f"{type(exc).__name__}: {exc}")
-                _beat("probe_failed", active_mode)
-                await _pause(stop, settings.sched_tick_seconds)
-                continue
-            health = {item["platform"]: item.get("live") is True for item in results}
-            try:
-                events.record_probe_results(results)
-            except Exception:  # noqa: BLE001 - the verdicts still drive this tick
-                logger.exception("Could not record probe verdicts")
         try:
-            await run_tick(mode=active_mode, health=health, publisher=publisher)
+            await run_tick(mode=active_mode, publisher=publisher)
         except Exception:  # noqa: BLE001 - keep the loop alive
             logger.exception("Scheduler tick failed")
             _beat("tick_failed", active_mode)
@@ -584,6 +579,15 @@ async def run_scheduler(
         await _pause(stop, settings.sched_tick_seconds)
     _beat("stopped", mode)
     logger.info("Scheduler stopped")
+
+
+async def _check_sessions(prober: Prober | None) -> None:
+    """Run the session check job; a failure is recorded, never fatal."""
+    try:
+        await sessions.run_probe_job(prober=prober)
+    except Exception as exc:  # noqa: BLE001 - the loop must keep running
+        logger.exception("Session check failed")
+        _record_quietly("probe.failed", error=f"{type(exc).__name__}: {exc}")
 
 
 def _beat(state: str, mode: str | None) -> None:
@@ -613,12 +617,6 @@ def _record_quietly(kind: str, **data: Any) -> None:
         logger.exception("Could not record %s", kind)
 
 
-def _default_health_probe() -> HealthProbe:
-    from autonomedia.browser.health import check_all
-
-    return check_all
-
-
 def reset_halt() -> None:
     """Clear the persisted halt; exposed for the CLI and tests."""
     clear_halt()
@@ -643,11 +641,11 @@ async def compose_platform(
     if not handler_class:
         logger.error(f"No handler for platform {platform}")
         return False
-    status = connection_status(settings.profile_dir(platform))
-    if status != GREEN:
+    state = sessions.session_state(platform)
+    if not sessions.usable(state):
         logger.warning(
-            f"Idea {idea_id} skipped {platform}: connection is {status}; "
-            f"run `autonomedia connect {platform}`"
+            f"Idea {idea_id} skipped {platform}: session is {state['status']} "
+            f"({state['reason']}); run `autonomedia connect {platform}`"
         )
         return False
     draft = await ensure_draft(idea, platform)

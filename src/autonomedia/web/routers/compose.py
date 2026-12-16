@@ -7,6 +7,7 @@ it beside the draft it came from. Nothing is submitted: the publish path stays
 in ``publish.py`` and is the only code allowed to click Publish.
 """
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import Any
@@ -15,8 +16,8 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from autonomedia.browser.session import connection_status
-from autonomedia.core.config import PLATFORMS, project_path, settings
+from autonomedia.core import sessions
+from autonomedia.core.config import PLATFORMS, project_path
 from autonomedia.core.database import (
     async_get_content,
     async_get_idea,
@@ -24,7 +25,6 @@ from autonomedia.core.database import (
     async_latest_compose_attempt,
 )
 from autonomedia.core.platform.base import EVIDENCE_DIR
-from autonomedia.core.status import GREEN
 from autonomedia.scheduler import compose_platform
 
 logger = logging.getLogger("api_compose")
@@ -122,12 +122,12 @@ async def compose_idea(idea_id: str, payload: ComposeRequest) -> dict[str, Any]:
             status_code=status.HTTP_404_NOT_FOUND, detail=f"unknown idea: {idea_id}"
         )
 
-    connection = connection_status(settings.profile_dir(platform))
-    if connection != GREEN:
+    state = await asyncio.to_thread(sessions.session_state, platform)
+    if not sessions.usable(state):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"{platform} connection is {connection}; "
+                f"{platform} session is {state['status']} ({state['reason']}); "
                 f"run `autonomedia connect {platform}` first"
             ),
         )

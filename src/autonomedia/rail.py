@@ -2,7 +2,7 @@
 
 The panel polls this every 20 s, so it reads only local state: the database,
 the session files and the heartbeat. It never launches a browser; a platform's
-liveness comes from the last recorded probe verdict (``probe.changed``).
+session state comes from ``core/sessions.py``, the one session truth.
 
 ``window`` belongs to Phase 5 and is ``None`` until then, so the panel can lay
 it out now. ``recurring_overdue`` and ``runway_days`` come from
@@ -16,12 +16,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from autonomedia import __version__, stats
-from autonomedia.browser.session import connection_status
-from autonomedia.core import events
+from autonomedia.core import events, sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META, registry
 from autonomedia.core.config import settings as runtime_settings
 from autonomedia.core.database import list_contents, runtime_flag, schedule_snapshot
-from autonomedia.core.status import GREEN, UNINITIALIZED
+from autonomedia.core.status import EXPIRED, GREEN, UNINITIALIZED
 from autonomedia.scheduler import schedule_view
 
 # A live tick probes every platform and may hold a composer open before it
@@ -86,6 +85,7 @@ def _platform_signal(
     halt: str | None,
     publishable: set[str],
     paused: bool,
+    state: dict[str, Any],
 ) -> tuple[str, str]:
     """``(signal, reason)``; the first rule that matches wins."""
     if not runtime_settings.publish_enabled:
@@ -96,18 +96,14 @@ def _platform_signal(
         return "grey", "paused"
     if halt:
         return "red", f"halted: {halt}"
-    probe = events.latest("probe.changed", platform=platform)
-    if probe is not None and probe["data"].get("live") is False:
-        reason = probe["data"].get("reason") or "session refused"
-        return "red", f"probe: {reason}"
-    session = connection_status(runtime_settings.profile_dir(platform))
-    if session == UNINITIALIZED:
+    status = state["status"]
+    if status == UNINITIALIZED:
         return "red", "not connected"
-    if probe is not None and probe["data"].get("live") is True:
-        return "green", "probed live"
-    if session != GREEN:
-        return "amber", "session aging"
-    return "amber", "not probed yet"
+    if status == EXPIRED:
+        return "red", state["reason"]
+    if status == GREEN:
+        return "green", state["reason"]
+    return "amber", state["reason"]  # stale: checked again before a publish
 
 
 def _event_view(event: dict[str, Any]) -> dict[str, Any]:
@@ -126,6 +122,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
         row["platform"] for row in view["rows"] if row["platform_paused"]
     }
 
+    states = sessions.all_states(current)
     platforms = []
     for platform in CONNECTABLE_PLATFORMS:
         signal, reason = _platform_signal(
@@ -133,6 +130,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
             halt=halt,
             publishable=publishable,
             paused=platform in paused_platforms,
+            state=states[platform],
         )
         meta = PLATFORM_META.get(platform)
         platforms.append(
@@ -141,6 +139,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
                 "label": meta.label if meta else platform,
                 "signal": signal,
                 "reason": reason,
+                "session": states[platform]["status"],
                 "today": _today(publishes, platform, current),
                 "cap": caps.get(platform),
             }

@@ -161,9 +161,9 @@ approval, next-due and last-URL state from `contents` and `post_history`.
   locates or clicks a submit control.
 - **Session plane (`src/autonomedia/browser/`)** — `connect` opens the platform
   in the operator's own profile and waits for the human; `revoke` wipes the
-  profile. Six platforms are connectable and all six have handlers. `connection_status()` derives `green` / `expired` /
-  `uninitialized` / `unknown` from `session.json` and the profile dir, with no
-  browser launch and no request. A real liveness check is explicit:
+  profile. Six platforms are connectable and all six have handlers. `core/sessions.session_state()` is the one session truth:
+  `green` / `stale` / `expired` / `uninitialized` from the newest verification
+  (connect or probe), with no browser launch on a read. A real liveness check:
   `just health` (or `GET /api/connections/health`) launches each connected
   profile headless, four at a time, and reads one authenticated-only endpoint
   with that profile's own cookies — `live`, `needs refresh` or `unknown`, with

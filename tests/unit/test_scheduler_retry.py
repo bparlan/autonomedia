@@ -520,10 +520,9 @@ async def test_interrupted_attempt_halts_the_tick_without_publishing(db):
     assert status == NEEDS_REVIEW
 
 
-async def test_run_scheduler_dry_loop_passes_no_health_to_the_tick(
-    db, monkeypatch
-):
-    """A dry loop must not synthesize a health map that blocks every platform."""
+@pytest.mark.parametrize("mode", ["dry", "live"])
+async def test_run_scheduler_passes_no_health_map_to_the_tick(db, monkeypatch, mode):
+    """The tick reads the one session truth; no loop synthesizes a health map."""
     captured: dict = {}
 
     class _LoopStopped(Exception):
@@ -539,10 +538,10 @@ async def test_run_scheduler_dry_loop_passes_no_health_to_the_tick(
     monkeypatch.setattr(scheduler.asyncio, "sleep", stop_sleep)
 
     with pytest.raises(_LoopStopped):
-        await scheduler.run_scheduler(mode="dry")
+        await scheduler.run_scheduler(mode=mode)
 
-    assert captured["mode"] == "dry"
-    assert captured["health"] is None
+    assert captured["mode"] == mode
+    assert captured.get("health") is None
 
 
 def test_posts_endpoint_returns_history_newest_first(client, db):

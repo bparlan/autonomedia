@@ -80,6 +80,7 @@ files = [
     "src/autonomedia/core/events.py",
     "src/autonomedia/core/backup.py",
     "src/autonomedia/core/retention.py",
+    "src/autonomedia/core/sessions.py",
     "src/autonomedia/core/instance.py",
     "src/autonomedia/core/status.py",
     "src/autonomedia/scheduler.py",

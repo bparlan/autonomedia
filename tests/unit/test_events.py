@@ -18,8 +18,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from autonomedia import scheduler
+from autonomedia.browser.session import write_session
 from autonomedia.core import backup, events, migrations
-from autonomedia.core.config import registry
+from autonomedia.core.config import registry, settings
 from autonomedia.core.database import (
     approve_content,
     claim_content_for_publish,
@@ -311,64 +312,76 @@ def test_probe_verdicts_are_recorded_only_when_they_change():
     }
 
 
-async def test_a_crashing_probe_is_recorded(monkeypatch):
+def _due_session(platform: str, tmp_path, monkeypatch) -> None:
+    """A connected platform whose last verification is old enough to re-check."""
+    monkeypatch.setenv("BROWSER_DATA_DIR", str(tmp_path / "profiles"))
+    write_session(
+        settings.profile_dir(platform),
+        "@me",
+        now=datetime.now(UTC) - timedelta(hours=20),
+    )
+
+
+async def test_a_crashing_session_check_is_recorded(tmp_path, monkeypatch):
+    _due_session("x", tmp_path, monkeypatch)
     stop = asyncio.Event()
 
-    async def broken_probe():
+    async def broken_prober(_platforms):
         stop.set()
         raise RuntimeError("browser gone")
 
-    await scheduler.run_scheduler(mode="live", health_probe=broken_probe, stop=stop)
+    monkeypatch.setattr(scheduler, "_pause", _no_pause)
+    loop = scheduler.run_scheduler(mode="dry", prober=broken_prober, stop=stop)
+    await asyncio.wait_for(loop, 2)
 
     failed = events.latest("probe.failed")
     assert failed is not None
     assert "browser gone" in failed["data"]["error"]
 
 
-async def test_live_probe_results_feed_the_event_log(monkeypatch):
+async def test_session_check_verdicts_feed_the_event_log(tmp_path, monkeypatch):
+    _due_session("x", tmp_path, monkeypatch)
     stop = asyncio.Event()
 
-    async def probe():
-        return [{"platform": "x", "live": True, "reason": "ok"}]
-
-    async def tick(**_kwargs):
+    async def prober(platforms):
         stop.set()
+        return [{"platform": p, "live": True, "reason": "ok"} for p in platforms]
 
-    monkeypatch.setattr(scheduler, "run_tick", tick)
-    await scheduler.run_scheduler(mode="live", health_probe=probe, stop=stop)
+    monkeypatch.setattr(scheduler, "_pause", _no_pause)
+    loop = scheduler.run_scheduler(mode="dry", prober=prober, stop=stop)
+    await asyncio.wait_for(loop, 2)
 
     assert events.latest("probe.changed", platform="x")["data"]["live"] is True
 
 
-async def test_failing_to_record_verdicts_is_not_a_probe_failure(monkeypatch):
+async def test_a_failing_session_check_does_not_stop_the_tick(tmp_path, monkeypatch):
+    _due_session("x", tmp_path, monkeypatch)
     stop = asyncio.Event()
-    seen: dict = {}
+    ticks: list[str] = []
 
-    async def probe():
-        return [{"platform": "x", "live": True, "reason": "ok"}]
-
-    def broken_log(_results):
-        raise RuntimeError("disk full")
+    async def broken_prober(_platforms):
+        raise RuntimeError("browser gone")
 
     async def tick(**kwargs):
-        seen.update(kwargs)
+        ticks.append(kwargs["mode"])
         stop.set()
 
-    monkeypatch.setattr(events, "record_probe_results", broken_log)
     monkeypatch.setattr(scheduler, "run_tick", tick)
     monkeypatch.setattr(scheduler, "_pause", _no_pause)
-    loop = scheduler.run_scheduler(mode="live", health_probe=probe, stop=stop)
+    loop = scheduler.run_scheduler(mode="live", prober=broken_prober, stop=stop)
     await asyncio.wait_for(loop, 2)
 
-    assert seen["health"] == {"x": True}  # the tick still ran with the verdicts
-    assert events.latest("probe.failed") is None
+    assert ticks == ["live"]
 
 
-async def test_a_probe_failure_that_cannot_be_recorded_keeps_the_loop(monkeypatch):
+async def test_a_check_failure_that_cannot_be_recorded_keeps_the_loop(
+    tmp_path, monkeypatch
+):
+    _due_session("x", tmp_path, monkeypatch)
     stop = asyncio.Event()
     calls = 0
 
-    async def broken_probe():
+    async def broken_prober(_platforms):
         nonlocal calls
         calls += 1
         if calls == 2:
@@ -380,7 +393,7 @@ async def test_a_probe_failure_that_cannot_be_recorded_keeps_the_loop(monkeypatc
 
     monkeypatch.setattr(events, "record", broken_record)
     monkeypatch.setattr(scheduler, "_pause", _no_pause)
-    loop = scheduler.run_scheduler(mode="live", health_probe=broken_probe, stop=stop)
+    loop = scheduler.run_scheduler(mode="dry", prober=broken_prober, stop=stop)
     await asyncio.wait_for(loop, 2)
 
     assert calls == 2

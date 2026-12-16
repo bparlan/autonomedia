@@ -98,9 +98,11 @@ increments it, and a successful publish resets it to 0.
 
 ## connections
 
-Session-plane state, one row per platform. `status` is a cache of the last value
-derived from the profile; `GET /api/connections` recomputes it from
-`<profile>/session.json` before returning, so the file remains the truth.
+Session-plane state, one row per platform. Since P2.1 `status` + `last_check`
+hold the newest *definite probe verdict* (`green` = live, `expired` = refused)
+and when it was taken; connect writes them too. `core/sessions.session_state()`
+compares that with `session.json` `verified_at` and the newer one wins; a row
+without `last_check` (the migration seed) is not a verification.
 
 ```sql
 CREATE TABLE IF NOT EXISTS connections (
@@ -112,11 +114,10 @@ CREATE TABLE IF NOT EXISTS connections (
 );
 ```
 
-`verified_at` is not a column: the verification timestamp lives in
-`session.json` (`FIELDS = handle, verified_at, viewport, user_agent`).
-`GET /api/connections` returns exactly the four columns above, with `status`
-recomputed from `session.json`; the handle and timestamps are read from that
-file only.
+`GET /api/connections` returns, per platform, `status` (`green` / `stale` /
+`expired` / `uninitialized`), `state_reason`, `state_source` (`connect` or
+`probe`), `age_hours`, `handle` and `verified_at` (the newest verification),
+all from `session_state()`.
 
 ---
 
@@ -273,9 +274,9 @@ CREATE INDEX events_platform_ts ON events (platform, ts);
 
 `runtime/browser_profiles/<platform>/session.json` holds
 `{platform, handle, verified_at, fingerprint, last_check}` and no secret:
-cookies live in the browser profile, never in this file. `connection_status()`
-derives `green` (< 24 h with a handle), `expired`, `uninitialized` or `unknown`
-from it, with no browser launch.
+cookies live in the browser profile, never in this file. Its `verified_at` is
+the connect-time verification; `core/sessions.session_state()` weighs it against
+the last probe on `connections` (see above).
 
 ---
 

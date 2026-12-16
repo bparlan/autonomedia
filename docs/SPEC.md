@@ -43,7 +43,7 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | Tune operator settings | `GET /api/settings`, `PUT /api/settings` (`{"values": {...}}`, all or nothing, `422` names each refused key), `DELETE /api/settings/{key}` (back to `.env` or default); Settings page in the rail; CLI `autonomedia-ideas settings [list|get|set|reset]`. One registry (`src/autonomedia/core/config/registry.py`) declares every key; resolution is safe mode > saved > `.env` > default |
 | Publish one approved draft | `POST /api/contents/{content_id}/publish` -> `202`; explicit retry via `/retry` with `confirm=true` |
 | Run the scheduler | `autonomedia-ideas run --mode off` (or `dry`, `live`); `SCHEDULER_MODE` defaults to `off` |
-| Connection health per platform | `GET /api/connections` — `green` / `expired` / `uninitialized` / `unknown`, derived from `connections` + `session.json`, no browser launch |
+| Connection health per platform | `GET /api/connections` — `green` / `stale` / `expired` / `uninitialized` with reason and source, from `core/sessions.session_state()`, no browser launch; `POST /api/connections/{platform}/refresh` checks one platform now (one headless browser) |
 | System health | `GET /api/health` — version, database and section status, no browser launch |
 | Operator UI | `frontend/public/index.html` + `frontend/static/app.js` (vanilla, no build step) |
 | Platform coverage | six connectable/composable handlers: `mastodon`, `linkedin`, `x`, `threads`, `bluesky`, `facebook_pages`; `PUBLISH_PLATFORMS` defaults to `mastodon` |
@@ -138,6 +138,11 @@ These are requirements, not descriptions; each has a test in
   `storage/archive/events/events-YYYY-MM.jsonl.gz` and deletes them only after the archive is
   written; it deletes screenshots older than `screenshots_days` except the evidence of a
   published post. `post_history` is never pruned (`tests/unit/test_retention.py`).
+- **INV-19 — One session truth.** Whether a platform can be used is answered only by
+  `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
+  The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the
+  platform until a reconnect, a stale one is checked before any publish, and no read path
+  launches a browser (`tests/unit/test_sessions.py`).
 
 ## Runtime planes
 

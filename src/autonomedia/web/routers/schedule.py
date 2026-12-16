@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 from autonomedia.browser.health import check_all
-from autonomedia.core import events
+from autonomedia.core import sessions
 from autonomedia.scheduler import (
     halt_scheduler,
     reset_halt,
@@ -35,7 +35,7 @@ async def get_schedule(
     health = None
     if probe:
         results = await check_all()
-        await asyncio.to_thread(events.record_probe_results, results)
+        await asyncio.to_thread(sessions.record_probes, results)
         health = {item["platform"]: item.get("live") is True for item in results}
     view = await asyncio.to_thread(schedule_view, health=health)
     return {

@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from autonomedia import __version__, rail, scheduler
 from autonomedia.browser.session import write_session
-from autonomedia.core import events
+from autonomedia.core import events, sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, settings
 from autonomedia.core.database import (
     approve_content,
@@ -162,7 +162,7 @@ def test_next_up_is_the_soonest_running_row():
 def test_platform_signals():
     write_session(settings.profile_dir("mastodon"), "@me")
     write_session(settings.profile_dir("bluesky"), "@me")
-    events.record_probe_results(
+    sessions.record_probes(
         [
             {"platform": "mastodon", "live": True, "reason": "ok"},
             {"platform": "bluesky", "live": False, "reason": "signed out"},
@@ -174,26 +174,34 @@ def test_platform_signals():
     assert _platform(payload, "mastodon")["signal"] == "green"
     bluesky = _platform(payload, "bluesky")
     assert bluesky["signal"] == "red"
-    assert "signed out" in bluesky["reason"]
+    assert bluesky["reason"] == "the platform refused the session"
+    assert bluesky["session"] == "expired"
     linkedin = _platform(payload, "linkedin")  # not in PUBLISH_PLATFORMS
     assert linkedin["signal"] == "grey"
     assert linkedin["reason"] == "compose-only"
 
 
-def test_a_session_without_a_probe_is_amber():
+def test_a_fresh_connect_is_green_and_an_old_one_amber():
     write_session(settings.profile_dir("mastodon"), "@me")
+    write_session(
+        settings.profile_dir("bluesky"),
+        "@me",
+        now=datetime.now(UTC) - timedelta(hours=30),
+    )
 
-    mastodon = _platform(rail.rail_payload(), "mastodon")
+    payload = rail.rail_payload()
 
-    assert mastodon["signal"] == "amber"
-    assert mastodon["reason"] == "not probed yet"
+    assert _platform(payload, "mastodon")["signal"] == "green"
+    bluesky = _platform(payload, "bluesky")
+    assert bluesky["signal"] == "amber"
+    assert bluesky["reason"].startswith("not verified for")
 
 
 def test_a_missing_session_is_red_and_the_halt_turns_everything_red():
     assert _platform(rail.rail_payload(), "mastodon")["signal"] == "red"
 
     write_session(settings.profile_dir("mastodon"), "@me")
-    events.record_probe_results([{"platform": "mastodon", "live": True}])
+    sessions.record_probes([{"platform": "mastodon", "live": True}])
     set_runtime_flag("halt", "ambiguous outcome")
 
     mastodon = _platform(rail.rail_payload(), "mastodon")

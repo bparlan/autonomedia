@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from autonomedia.browser import health
 from autonomedia.browser.connect import ConnectTimeoutError
 from autonomedia.browser.session import session_path, write_session
 from autonomedia.core import database
@@ -47,14 +48,17 @@ def test_roster_derives_green_from_a_fresh_session(client, tmp_path):
     assert row["profile_path"] == str(profile)
 
 
-def test_roster_derives_expired_from_an_old_session(client, tmp_path):
+def test_roster_reports_an_old_session_as_stale_not_expired(client, tmp_path):
+    """An unverified day-old login needs a check, not a reconnect (P2.1)."""
     profile = tmp_path / "profiles" / "mastodon"
     database.upsert_connection("mastodon", str(profile), status=GREEN)
     write_session(
         profile, "operator", now=datetime.now(UTC) - timedelta(hours=25)
     )
 
-    assert _connection(client, "mastodon")["status"] == EXPIRED
+    row = _connection(client, "mastodon")
+    assert row["status"] == "stale"
+    assert row["state_reason"].startswith("not verified for")
 
 
 def test_roster_derives_uninitialized_from_a_missing_profile(client, tmp_path):
@@ -211,7 +215,9 @@ def test_unknown_platform_is_404(client, method, path, kwargs):
     assert response.json()["detail"] == "unknown platform: myspace"
 
 
-def test_refresh_persists_the_derived_status_at_the_recorded_path(client, tmp_path):
+def test_refresh_checks_the_recorded_profile_and_stores_the_verdict(
+    client, tmp_path, monkeypatch
+):
     profile = tmp_path / "recorded" / "mastodon"
     database.upsert_connection(
         "mastodon",
@@ -219,21 +225,34 @@ def test_refresh_persists_the_derived_status_at_the_recorded_path(client, tmp_pa
         status=EXPIRED,
         last_check="2000-01-01T00:00:00+00:00",
     )
-    session = write_session(profile, "operator")
+    write_session(profile, "operator", now=datetime.now(UTC) - timedelta(days=3))
+    probed: list[str] = []
+    checked_at = datetime.now(UTC).isoformat()
+
+    async def fake_check(platform, *, profile_dir, **_kwargs):
+        probed.append(str(profile_dir))
+        return {
+            "platform": platform,
+            "profile_path": str(profile_dir),
+            "checked_at": checked_at,
+            "live": True,
+            "reason": "ok",
+        }
+
+    monkeypatch.setattr(health, "check_platform", fake_check)
 
     response = client.post("/api/connections/mastodon/refresh")
 
     assert response.status_code == 200
+    assert probed == [str(profile)]  # the recorded path, not the default
     body = response.json()
     assert body["profile_path"] == str(profile)
-    assert body["status"] == GREEN
+    assert (body["status"], body["state_source"]) == (GREEN, "probe")
 
     stored = database.get_connection("mastodon")
     assert stored["profile_path"] == str(profile)
     assert stored["status"] == GREEN
-    assert datetime.fromisoformat(stored["last_check"]) == datetime.fromisoformat(
-        session["verified_at"]
-    )
+    assert stored["last_check"] == checked_at
 
 
 @pytest.mark.parametrize("query", ["", "?confirm=false"])

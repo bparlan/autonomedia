@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from autonomedia import scheduler
 from autonomedia.browser.session import write_session
 from autonomedia.content.render import MODEL, PROVIDER, render_draft
+from autonomedia.core import sessions
 from autonomedia.core.config import settings
 from autonomedia.core.database import (
     approve_idea,
@@ -181,14 +182,15 @@ async def test_same_stored_draft_is_not_typed_twice(db, handlers):
     assert get_idea(idea["id"])["status"] == READY_TO_POST
 
 
-@pytest.mark.parametrize("state", ["missing-profile", "expired"])
-async def test_non_green_connection_skips_without_touching_history(
+@pytest.mark.parametrize("state", ["missing-profile", "refused"])
+async def test_an_unusable_session_skips_without_touching_history(
     db, handlers, state
 ):
     calls, register = handlers
     register("mastodon")
-    if state == "expired":
-        _green("mastodon", now=datetime.now(UTC) - timedelta(hours=25))
+    if state == "refused":  # a probe the platform refused: reconnect first
+        _green("mastodon", now=datetime.now(UTC) - timedelta(hours=2))
+        sessions.record_probes([{"platform": "mastodon", "live": False}])
     idea = _queued_idea(["mastodon"])
 
     result = await scheduler.compose_platform(idea, "mastodon")

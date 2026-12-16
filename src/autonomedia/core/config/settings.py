@@ -136,6 +136,10 @@ class Settings:
         return float(registry.get("publish_min_interval_seconds"))
 
     @property
+    def session_max_age_hours(self) -> int:
+        return int(registry.get("session_max_age_hours"))
+
+    @property
     def publishable_platforms(self) -> frozenset[str]:
         """Platforms whose live publish handler is enabled.
 

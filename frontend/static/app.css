@@ -297,7 +297,8 @@
             flex: 0 0 8px;
         }
         .dot.ok, .dot.green { background-color: var(--success); }
-        .dot.expired { background-color: var(--warning); }
+        .dot.stale { background-color: var(--warning); }
+        .dot.expired { background-color: var(--error); }
         .dot.unknown, .dot.missing, .dot.uninitialized { background-color: var(--error); }
         .main {
             grid-column: 2;

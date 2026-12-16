@@ -15,12 +15,22 @@ import pytest
 from fastapi.testclient import TestClient
 
 import autonomedia.publish.publish as publish_module
-from autonomedia.core import database
+from autonomedia.core import database, sessions
 from autonomedia.core.status import COMPOSED, EXPIRED, FAILED, GREEN
 from autonomedia.web.main import app
 from autonomedia.web.routers import compose as compose_router
 
 DRAFT_BODY = "Line one\nline two"
+
+
+
+def _state(status: str):
+    """A stand-in for the one session truth, fixed at ``status``."""
+
+    def state(platform: str, **_kwargs) -> dict:
+        return {"platform": platform, "status": status, "reason": f"test {status}"}
+
+    return state
 
 
 @pytest.fixture
@@ -48,7 +58,7 @@ def composer(monkeypatch) -> list[dict[str, Any]]:
         )
         return True
 
-    monkeypatch.setattr(compose_router, "connection_status", lambda _profile: GREEN)
+    monkeypatch.setattr(sessions, "session_state", _state(GREEN))
     monkeypatch.setattr(compose_router, "compose_platform", fake_compose)
     return calls
 
@@ -195,9 +205,7 @@ def test_post_rejects_an_unknown_idea(client, composer):
 
 
 def test_post_refuses_a_connection_that_is_not_green(client, composer, monkeypatch):
-    monkeypatch.setattr(
-        compose_router, "connection_status", lambda _profile: EXPIRED
-    )
+    monkeypatch.setattr(sessions, "session_state", _state(EXPIRED))
     idea_id = _seed_idea()
 
     response = _post(client, idea_id)

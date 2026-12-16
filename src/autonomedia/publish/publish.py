@@ -26,8 +26,9 @@ from typing import Any
 from playwright.async_api import Page
 
 from autonomedia.browser.provider import BrowserProvider
-from autonomedia.browser.session import connection_status, read_session
+from autonomedia.browser.session import read_session
 from autonomedia.content.brands import UNRESOLVED_CLOSE, UNRESOLVED_MARKER
+from autonomedia.core import sessions
 from autonomedia.core.config import PROJECT_ROOT, settings
 from autonomedia.core.database import (
     claim_content_for_publish,
@@ -38,7 +39,6 @@ from autonomedia.core.database import (
 )
 from autonomedia.core.platform import get_handler
 from autonomedia.core.status import (
-    GREEN,
     NEEDS_AUTH,
     NEEDS_REVIEW,
     PUBLISHED,
@@ -65,9 +65,7 @@ PERMALINKS = {
     # /@user/post/<shortcode>.
     "threads": re.compile(r"/@[^/]+/post/[A-Za-z0-9_-]+(?:$|[?#])"),
     # /feed/update/urn:li:share:<id> or /feed/update/urn:li:ugcPost:<id>.
-    "linkedin": re.compile(
-        r"/feed/update/urn:li:(?:share|ugcPost):\d+(?:$|[?#])"
-    ),
+    "linkedin": re.compile(r"/feed/update/urn:li:(?:share|ugcPost):\d+(?:$|[?#])"),
     # /<page>/posts/<id> or /permalink.php?story_fbid=<id>.
     "facebook_pages": re.compile(
         r"/(?:posts/\d+|permalink\.php\?story_fbid=\d+)(?:$|[?#&])"
@@ -79,6 +77,8 @@ def is_permalink(platform: str, url: str) -> bool:
     """Return True when ``url`` is a published-post URL for ``platform``."""
     pattern = PERMALINKS.get(platform)
     return bool(pattern and pattern.search(url))
+
+
 CONFIRM_TIMEOUT_SECONDS = 20.0
 SCREENSHOT_DIR = PROJECT_ROOT / "storage" / "screenshots"
 
@@ -164,8 +164,12 @@ def check_publish_ready(
             f"{UNRESOLVED_MARKER}{key}{UNRESOLVED_CLOSE}; "
             "fix the handle and re-render"
         )
-    if connection_status(settings.profile_dir(platform)) != GREEN:
-        raise PublishConflict("session is not connected; connect the platform first")
+    state = sessions.session_state(platform)
+    if not sessions.usable(state):
+        raise PublishConflict(
+            f"session is {state['status']} ({state['reason']}); "
+            "connect the platform first"
+        )
 
     view = schedule_view()
     row = next(
@@ -324,10 +328,10 @@ async def _confirm_publish(
 async def _publish_one(
     handler: Any, profile_dir: str, content_id: str, body: str, platform: str
 ) -> dict[str, Any]:
-    if connection_status(profile_dir) != GREEN:
+    if not sessions.usable(sessions.session_state(platform)):
         return {
             "status": NEEDS_AUTH,
-            "error": "profile session is not green; reconnect the platform",
+            "error": "the platform session is not usable; reconnect the platform",
         }
     async with BrowserProvider(
         profile_dir, task_id=f"publish-{content_id[:8]}", headless=True
@@ -371,6 +375,17 @@ async def run_publish(content_id: str, trigger: str = "manual") -> dict[str, Any
         }
 
     platform = content["platform"]
+    # Check the session before claiming: a refusal here clicks nothing, so it
+    # records the session as expired (blocking the queue) without a halt.
+    state = await sessions.ensure_live(platform)
+    if not sessions.usable(state):
+        logger.warning(f"Publish rejected for {content_id}: {state['reason']}")
+        return {
+            "outcome": "rejected",
+            "content_id": content_id,
+            "platform": platform,
+            "error": f"{state['reason']}; reconnect {platform}",
+        }
     attempt_id = claim_content_for_publish(content_id)
     if attempt_id is None:
         logger.warning(f"Publish skipped for {content_id}: claim lost")

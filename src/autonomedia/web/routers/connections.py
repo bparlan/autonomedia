@@ -17,10 +17,9 @@ from pydantic import BaseModel
 
 from autonomedia.browser.connect import ConnectTimeoutError, connect, revoke
 from autonomedia.browser.health import check_all
-from autonomedia.browser.session import connection_status, read_session
-from autonomedia.core import events
+from autonomedia.core import sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META, settings
-from autonomedia.core.database import async_list_connections, upsert_connection
+from autonomedia.core.database import async_list_connections
 from autonomedia.core.status import PLANNED
 
 router = APIRouter(prefix="/connections", tags=["connections"])
@@ -40,17 +39,20 @@ def _meta_fields(platform: str) -> dict[str, Any]:
     }
 
 
-def _row(platform: str, profile_path: str) -> dict[str, Any]:
-    """Return the live view of one platform's account."""
-    session = read_session(profile_path) or {}
+def _row(platform: str, connection: dict[str, Any] | None = None) -> dict[str, Any]:
+    """One platform's account, from the single session truth."""
+    state = sessions.session_state(platform, connection=connection)
     return {
         "platform": platform,
         **_meta_fields(platform),
         "connectable": True,
-        "profile_path": profile_path,
-        "status": connection_status(profile_path),
-        "handle": session.get("handle"),
-        "verified_at": session.get("verified_at"),
+        "profile_path": state["profile_path"],
+        "status": state["status"],
+        "state_reason": state["reason"],
+        "state_source": state["source"],
+        "age_hours": state["age_hours"],
+        "handle": state["handle"],
+        "verified_at": state["verified_at"],
     }
 
 
@@ -73,11 +75,9 @@ def _require_platform(platform: str) -> None:
 
 
 async def _roster() -> list[dict[str, Any]]:
-    rows = await async_list_connections()
-    paths = {row["platform"]: row["profile_path"] for row in rows}
+    rows = {row["platform"]: row for row in await async_list_connections()}
     roster = [
-        _row(platform, paths.get(platform) or str(settings.profile_dir(platform)))
-        for platform in sorted(CONNECTABLE_PLATFORMS)
+        _row(platform, rows.get(platform)) for platform in sorted(CONNECTABLE_PLATFORMS)
     ]
     roster.extend(
         _planned_row(platform)
@@ -97,7 +97,7 @@ async def list_connections() -> list[dict[str, Any]]:
 async def connection_health() -> dict[str, Any]:
     """Probe the connected profiles against their platforms; read-only."""
     results = await check_all()
-    await asyncio.to_thread(events.record_probe_results, results)
+    await asyncio.to_thread(sessions.record_probes, results)
     return {"checked_at": datetime.now(UTC).isoformat(), "results": results}
 
 
@@ -109,26 +109,23 @@ async def connect_platform(platform: str, request: ConnectRequest) -> dict[str, 
     if not handle:
         raise HTTPException(status_code=422, detail="a handle is required to connect")
     try:
-        record = await connect(platform, handle=handle)
+        await connect(platform, handle=handle)
     except ConnectTimeoutError as exc:
         raise HTTPException(status_code=408, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return _row(platform, record["profile_path"])
+    return await asyncio.to_thread(_row, platform)
 
 
 @router.post("/{platform}/refresh")
 async def refresh_platform(platform: str) -> dict[str, Any]:
-    """Re-derive one platform's status from its profile and persist it."""
+    """Check one platform against the platform itself and store the verdict.
+
+    Opens one headless browser on the profile (read-only, as every probe).
+    """
     _require_platform(platform)
-    rows = await async_list_connections()
-    paths = {row["platform"]: row["profile_path"] for row in rows}
-    profile_path = paths.get(platform) or str(settings.profile_dir(platform))
-    row = _row(platform, profile_path)
-    await asyncio.to_thread(
-        upsert_connection, platform, profile_path, row["status"], row["verified_at"]
-    )
-    return row
+    await sessions.check_now(platform)
+    return await asyncio.to_thread(_row, platform)
 
 
 @router.delete("/{platform}")
@@ -140,5 +137,5 @@ async def remove_platform(platform: str, confirm: bool = False) -> dict[str, Any
     rows = await async_list_connections()
     paths = {row["platform"]: row["profile_path"] for row in rows}
     profile_path = paths.get(platform) or str(settings.profile_dir(platform))
-    record = await asyncio.to_thread(revoke, platform, profile_path)  # rmtree
-    return _row(platform, record["profile_path"])
+    await asyncio.to_thread(revoke, platform, profile_path)  # rmtree
+    return await asyncio.to_thread(_row, platform)

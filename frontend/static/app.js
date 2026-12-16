@@ -95,7 +95,8 @@ function platformCard(row, typedHandles) {
     // error/expired, yellow for review-worthy states, muted otherwise.
     const statusClass = {
         green: 'connected',
-        expired: 'expired',
+        expired: 'error',
+        stale: 'expired',
         uninitialized: 'error',
         planned: 'error',
         error: 'error',
@@ -141,9 +142,11 @@ function platformCard(row, typedHandles) {
     account.textContent = row.handle ? `account ${row.handle}` : 'no account recorded';
     const verified = document.createElement('span');
     verified.className = 'muted';
-    verified.textContent = row.verified_at
-        ? `verified ${row.verified_at}`
-        : 'never verified';
+    // The one session truth (core/sessions.py): why this status, and from what.
+    verified.textContent = row.state_reason || 'never verified';
+    if (row.verified_at) {
+        verified.title = `last verified ${row.verified_at} by ${row.state_source || 'connect'}`;
+    }
     const path = document.createElement('span');
     path.className = 'muted';
     path.textContent = row.profile_path;
@@ -169,7 +172,7 @@ function platformCard(row, typedHandles) {
     actions.className = 'platform-actions';
     actions.append(
         actionButton(row, 'connect', 'Connect'),
-        actionButton(row, 'refresh', 'Refresh'),
+        actionButton(row, 'refresh', 'Check'),
         actionButton(row, 'remove', 'Remove', 'danger')
     );
     card.appendChild(actions);
@@ -243,7 +246,10 @@ async function connectPlatform(platform, button) {
 }
 
 async function refreshPlatform(platform, button) {
+    // Checks the session against the platform itself: one headless browser.
     button.disabled = true;
+    const label = button.textContent;
+    button.textContent = 'Checking…';
     try {
         const response = await fetch(`/api/connections/${platform}/refresh`, {
             method: 'POST',
@@ -253,9 +259,11 @@ async function refreshPlatform(platform, button) {
             throw new Error(detail.detail || `HTTP ${response.status}`);
         }
         await loadConnections();
+        refreshRail();
     } catch (err) {
-        await noticeAction({ title: 'Refresh failed', message: err.message });
+        await noticeAction({ title: 'Check failed', message: err.message });
     } finally {
+        button.textContent = label;
         button.disabled = false;
     }
 }

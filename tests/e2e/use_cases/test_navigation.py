@@ -162,7 +162,7 @@ def test_platforms_section_lists_supported_platforms(
         card = cards.filter(has_text=label)
         expect(card).to_have_count(1)
         expect(card.get_by_role("button", name=f"Connect {label}")).to_be_visible()
-        expect(card.get_by_role("button", name=f"Refresh {label}")).to_be_visible()
+        expect(card.get_by_role("button", name=f"Check {label}")).to_be_visible()
         expect(card.get_by_role("button", name=f"Remove {label}")).to_be_visible()
 
 

@@ -119,6 +119,20 @@ REGISTRY: tuple[SettingSpec, ...] = (
         unit="seconds",
     ),
     SettingSpec(
+        "session_max_age_hours",
+        "Publishing",
+        "Session check interval",
+        "A platform login counts as verified for this long after a connect or a "
+        "successful check. The app re-checks at half this age; a publish checks "
+        "first unless the platform was verified in the last hour.",
+        "int",
+        24,
+        env="AUTONOMEDIA_SESSION_MAX_AGE_HOURS",
+        minimum=2,
+        maximum=168,
+        unit="hours",
+    ),
+    SettingSpec(
         "sched_platform_caps",
         "Pacing",
         "Daily cap per platform",

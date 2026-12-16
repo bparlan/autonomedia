@@ -54,9 +54,20 @@
   never types into a credential field.
 - `autonomedia.__version__` is the only version in the tree; `pyproject.toml`,
   `/api/health`, and the `docs/CHANGELOG.md` heading all derive from it.
-- Connection health is derived on read, never probed: `connection_status()`
-  reads `session.json` and the profile dir (`green` < 24 h with a handle,
-  `expired`, `uninitialized`, `unknown`). No browser is launched on a read path.
+- One session truth (`core/sessions.py`, P2.1): `session_state()` takes the
+  newest verification of a platform (the login seen at connect, or the last
+  probe with a definite answer, stored on `connections`) and answers `green`
+  (verified within **Session check interval**, 24 h), `stale` (verified longer
+  ago: needs a check, not a reconnect, and does not block the queue), `expired`
+  (the platform refused the session: reconnect) or `uninitialized` (connect
+  first). The queue, Platforms page, panel, compose and publish all read it; a
+  read never launches a browser.
+- Checks: the running scheduler re-checks each connected platform once half the
+  interval has passed (one headless browser per platform, read-only), a publish
+  checks its platform first unless it was verified in the last hour, and the
+  Platforms page's **Check** button checks one now. A refused check before a
+  publish clicks nothing and halts nothing; the platform turns red until you
+  reconnect. Browsers on one profile take turns inside the process.
 - A real liveness check is explicit: `just health` (or
   `GET /api/connections/health`) launches each connected profile headless, four
   at a time, and reads one authenticated-only endpoint with that profile's own
@@ -115,9 +126,10 @@ The **Live** block refreshes every 20 s (not while the tab is hidden) from
 - **Scheduler**: `running`, `stale` (no heartbeat for two ticks plus 3 min: the
   loop is stuck or the process died), `stopped`, or `not started`.
 - **Platforms**, first rule wins: grey = publishing disabled, compose-only or
-  paused; red = halted, the last probe refused the session, or not connected;
-  green = the last probe found it live; amber = not probed yet or the session is
-  over 24 h old. `n/cap` is posts in the rolling 24 h the daily cap counts.
+  paused; red = halted, the platform refused the session, or not connected;
+  green = verified within the session check interval; amber = stale (checked
+  again before any publish). `n/cap` is posts in the rolling 24 h the daily cap
+  counts.
 - **Alerts**: warning and error events from the last 24 h. **Last activity**: the
   newest five events. Hover any line for its kind and exact time.
 - Times are shown in the timezone from Settings.

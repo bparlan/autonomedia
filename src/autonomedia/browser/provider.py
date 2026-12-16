@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import random
+from pathlib import Path
 from typing import Any
 
 from playwright.async_api import async_playwright
@@ -16,6 +17,20 @@ logger = logging.getLogger("browser_provider")
 # forever. The deadline is stricter than the connect polling window so cleanup
 # reports a result instead of leaking an orphaned process silently.
 CLOSE_TIMEOUT_SECONDS = 10.0
+
+# One browser per profile at a time inside this process: a background session
+# check must wait for a publish on the same profile instead of failing on
+# Chromium's profile lock. Keyed by event loop, since a lock belongs to one.
+_profile_locks: dict[tuple[int, str], asyncio.Lock] = {}
+
+
+def profile_lock(browser_data_dir: str | Path) -> asyncio.Lock:
+    """The lock that serialises browsers on one profile in the running loop."""
+    key = (id(asyncio.get_running_loop()), str(Path(browser_data_dir).resolve()))
+    lock = _profile_locks.get(key)
+    if lock is None:
+        lock = _profile_locks[key] = asyncio.Lock()
+    return lock
 
 
 class BrowserProvider:
@@ -43,6 +58,7 @@ class BrowserProvider:
         self.headless = headless
         self.context = None
         self.playwright = None
+        self._lock: asyncio.Lock | None = None
 
     def _descriptor(self) -> dict[str, Any]:
         """Resolve the fingerprint: explicit args, then session, then host."""
@@ -59,6 +75,20 @@ class BrowserProvider:
         await asyncio.sleep(random.uniform(0.5, 2.5))
 
     async def __aenter__(self):
+        self._lock = profile_lock(self.browser_data_dir)
+        await self._lock.acquire()
+        try:
+            return await self._open()
+        except BaseException:
+            self._release()
+            raise
+
+    def _release(self) -> None:
+        if self._lock is not None and self._lock.locked():
+            self._lock.release()
+        self._lock = None
+
+    async def _open(self):
         self.playwright = await async_playwright().start()
         descriptor = self._descriptor()
         logger.info(
@@ -109,7 +139,10 @@ class BrowserProvider:
             except Exception:
                 logger.exception("Failed to close browser context")
 
-        await self._stop_playwright()
+        try:
+            await self._stop_playwright()
+        finally:
+            self._release()
 
     async def _stop_playwright(self) -> None:
         if self.playwright is None:
