@@ -104,7 +104,24 @@ just compose-one-shot <idea-id> mastodon
 
 # Dashboard + scheduler in one process (a second copy is refused)
 just start   # http://127.0.0.1:8000
-just install-agent   # optional: start at login; logs in storage/logs/launchd.*.log
+just install-agent   # optional: start at login
+```
+
+## Where the logs are
+
+- `storage/logs/autonomedia.jsonl`: one JSON object per line from the running
+  app or standalone scheduler, uvicorn included. Rotated at
+  `AUTONOMEDIA_LOG_MAX_MB` (10) with `AUTONOMEDIA_LOG_BACKUPS` (5) old files
+  (`.1` newest); `AUTONOMEDIA_LOG_FILE=off` disables it. Only the process holding
+  the instance lock writes it; one-off CLI commands log to stderr.
+- `storage/logs/launchd.err.log`: when started at login, warnings, errors and
+  crash output only, because launchd never rotates it.
+- The `events` table is the record of what happened (publishes, halts,
+  decisions); the log file is for debugging how.
+
+```bash
+tail -f storage/logs/autonomedia.jsonl | jq -c '{ts, level, logger, message}'
+jq -c 'select(.level=="ERROR")' storage/logs/autonomedia.jsonl
 ```
 
 ## Publishing one approved draft (M21)

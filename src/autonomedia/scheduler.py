@@ -32,7 +32,7 @@ from autonomedia.core.database import (
     set_runtime_flag,
 )
 from autonomedia.core.instance import AlreadyRunning, instance_lock
-from autonomedia.core.logging import configure_logging
+from autonomedia.core.logging import configure_logging, runtime_logging
 from autonomedia.core.platform.base import ProfileMissing
 from autonomedia.core.status import (
     FAILED,
@@ -681,6 +681,7 @@ def run_standalone(mode: str | None = None) -> None:
     """Run only the loop, without the web app; refused while the app runs."""
     try:
         with instance_lock(role="scheduler"):
+            runtime_logging()  # the lock holder is the log file's only writer
             events.record("app.started", role="scheduler")
             clean = False
             try:

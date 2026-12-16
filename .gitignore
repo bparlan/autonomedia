@@ -17,6 +17,7 @@ __pycache__/
 runtime/
 artifacts/
 storage/screenshots/
+storage/logs/
 
 # Browser automation
 playwright/.auth/

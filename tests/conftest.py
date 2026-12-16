@@ -4,6 +4,8 @@ Tests pin the stored-draft contract, not a model's output, so the rewrite kill
 switch is forced off unless a test overrides it.
 """
 
+import logging
+
 import pytest
 
 from autonomedia.core.database import close_connection
@@ -19,6 +21,21 @@ def _isolated_database(tmp_path, monkeypatch):
     monkeypatch.delenv("AUTONOMEDIA_SAFE_MODE", raising=False)
     yield
     close_connection()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_log_file(tmp_path, monkeypatch):
+    # An entry point under test (``web.main.main``) installs the runtime log
+    # file; it must land in tmp, and its handler must not outlive the test.
+    monkeypatch.setenv("AUTONOMEDIA_LOG_FILE", str(tmp_path / "autonomedia.jsonl"))
+    root = logging.getLogger()
+    saved_handlers, saved_level = root.handlers[:], root.level
+    yield
+    for handler in root.handlers:
+        if handler not in saved_handlers:
+            handler.close()
+    root.handlers[:] = saved_handlers
+    root.setLevel(saved_level)
 
 
 @pytest.fixture(autouse=True)

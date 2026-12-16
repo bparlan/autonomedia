@@ -23,6 +23,19 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4]
 
 DEFAULT_DB_PATH = Path("runtime/autonomedia.db")
 DEFAULT_BROWSER_DATA_DIR = Path("runtime/browser_profiles")
+DEFAULT_LOG_FILE = Path("storage/logs/autonomedia.jsonl")
+DEFAULT_LOG_MAX_MB = 10
+DEFAULT_LOG_BACKUPS = 5
+LOG_FILE_OFF = frozenset({"", "off", "none", "0", "false"})
+
+
+def _positive_int(name: str, default: int) -> int:
+    """A positive integer from the environment; anything else is the default."""
+    try:
+        value = int(os.getenv(name, "").strip())
+    except ValueError:
+        return default
+    return value if value > 0 else default
 
 
 def project_path(value: str | Path) -> Path:
@@ -61,6 +74,30 @@ class Settings:
     def db_path(self) -> Path:
         raw = os.getenv("AUTONOMEDIA_DB_PATH", str(DEFAULT_DB_PATH))
         return Path(raw) if raw == ":memory:" else project_path(raw)
+
+    @property
+    def launched_by(self) -> str:
+        """``launchd`` when the login agent started this process, else ``hand``."""
+        return os.getenv("AUTONOMEDIA_LAUNCHED_BY", "").strip() or "hand"
+
+    @property
+    def log_file(self) -> Path | None:
+        """The runtime's JSONL log; ``AUTONOMEDIA_LOG_FILE=off`` disables it.
+
+        Boot value, not a registry setting: logging starts before the database.
+        """
+        raw = os.getenv("AUTONOMEDIA_LOG_FILE", str(DEFAULT_LOG_FILE))
+        if raw.strip().lower() in LOG_FILE_OFF:
+            return None
+        return project_path(raw.strip())
+
+    @property
+    def log_max_bytes(self) -> int:
+        return _positive_int("AUTONOMEDIA_LOG_MAX_MB", DEFAULT_LOG_MAX_MB) * 1024 * 1024
+
+    @property
+    def log_backups(self) -> int:
+        return _positive_int("AUTONOMEDIA_LOG_BACKUPS", DEFAULT_LOG_BACKUPS)
 
     @property
     def browser_data_dir(self) -> Path:

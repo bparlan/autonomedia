@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 
@@ -13,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from autonomedia import __version__
 from autonomedia.core import backup, events
 from autonomedia.core.config import PROJECT_ROOT
+from autonomedia.core.config import settings as runtime_settings
 from autonomedia.core.database import init_db
 
 from .guard import RequestGuard
@@ -56,7 +56,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         "app.started",
         role="app",
         version=__version__,
-        launched_by=os.environ.get("AUTONOMEDIA_LAUNCHED_BY", "hand"),
+        launched_by=runtime_settings.launched_by,
     )
     stop = asyncio.Event()
     task = asyncio.create_task(scheduler.run_scheduler(stop=stop), name="scheduler")

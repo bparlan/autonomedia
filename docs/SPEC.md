@@ -123,6 +123,10 @@ These are requirements, not descriptions; each has a test in
   backups and process start/stop each write one `events` row of a registered kind; a publish
   outcome and its event commit together. Unknown kinds are refused
   (`tests/unit/test_events.py`).
+- **INV-16 — Logs are kept, bounded and single-writer.** The process holding the instance
+  lock writes every record, uvicorn's included, as JSON lines to
+  `storage/logs/autonomedia.jsonl`, rotated by size with a fixed number of old files; under
+  launchd its stderr carries warnings and errors only (`tests/unit/test_logging.py`).
 
 ## Runtime planes
 

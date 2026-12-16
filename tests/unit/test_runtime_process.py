@@ -11,8 +11,10 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import logging
 import os
 import time
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 import pytest
@@ -92,13 +94,25 @@ def test_main_takes_the_lock_then_serves_with_the_scheduler(tmp_path, monkeypatc
         calls["owner"] = json.loads(instance.lock_path().read_text())["role"]
         calls["scheduler"] = target.state.run_scheduler
         calls["bind"] = (host, port)
+        calls["uvicorn_logging"] = kwargs.get("log_config", "uvicorn default")
+        calls["log_file"] = [
+            handler.baseFilename
+            for handler in logging.getLogger().handlers
+            if isinstance(handler, RotatingFileHandler)
+        ]
 
     monkeypatch.setattr(web_main.uvicorn, "run", fake_run)
     monkeypatch.setattr(web_main, "load_settings", lambda: settings)
 
     web_main.main()
 
-    assert calls == {"owner": "app", "scheduler": True, "bind": ("127.0.0.1", 8000)}
+    assert calls == {
+        "owner": "app",
+        "scheduler": True,
+        "bind": ("127.0.0.1", 8000),
+        "uvicorn_logging": None,  # uvicorn lines go through the JSON handlers
+        "log_file": [str(settings.log_file)],
+    }
     app.state.run_scheduler = False
 
 
