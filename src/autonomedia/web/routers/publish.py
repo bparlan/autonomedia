@@ -8,7 +8,12 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 from pydantic import BaseModel
 
 from autonomedia.core.database import async_init_db, get_content, latest_publish_attempt
-from autonomedia.publish import PublishError, check_publish_ready, run_publish
+from autonomedia.publish import (
+    PublishError,
+    check_publish_ready,
+    record_link,
+    run_publish,
+)
 
 logger = logging.getLogger("api_publish")
 
@@ -47,6 +52,28 @@ def publish_status(content_id: str) -> dict[str, Any]:
     if get_content(content_id) is None:
         raise HTTPException(status_code=404, detail=f"content {content_id} not found")
     return {"content_id": content_id, "attempt": latest_publish_attempt(content_id)}
+
+
+class LinkRequest(BaseModel):
+    """The real address of the post, copied from the platform."""
+
+    url: str
+
+
+@router.post("/{content_id}/attempts/{attempt_id}/link")
+def record_attempt_link(
+    content_id: str, attempt_id: int, payload: LinkRequest
+) -> dict[str, Any]:
+    """Give a needs_review or published attempt its real post link.
+
+    Clicks nothing: the operator found the post and copies its address here.
+    """
+    try:
+        result = record_link(content_id, attempt_id, payload.url)
+    except PublishError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    logger.info(f"Link recorded for attempt {attempt_id}: {result['url']}")
+    return result
 
 
 @router.post("/{content_id}/retry", status_code=status.HTTP_202_ACCEPTED)

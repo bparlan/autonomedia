@@ -58,3 +58,69 @@ def test_an_approved_draft_offers_publish_now_behind_a_confirmation(
     dialog.get_by_role("button", name="Cancel").click()
     expect(dialog).to_be_hidden()
     assert posted == []
+
+
+def test_a_needs_review_attempt_offers_record_the_real_link(
+    page: Page, dashboard_base_url: str
+) -> None:
+    """The outcome is stubbed (the E2E server never publishes); the page must
+    show it, ask for the address, and send it to the attempt's link route."""
+    created = page.request.post(
+        f"{dashboard_base_url}/api/ideas",
+        data={
+            "topic": "Record link e2e",
+            "content": "A body.",
+            "platforms": ["linkedin"],
+        },
+    ).json()
+    idea_id = created["idea_id"]
+    page.request.post(
+        f"{dashboard_base_url}/api/ideas/{idea_id}/platforms/linkedin/draft"
+    )
+    page.request.post(f"{dashboard_base_url}/api/ideas/{idea_id}/approve-drafts")
+
+    real = "https://www.linkedin.com/feed/update/urn:li:activity:7539234657041559552/"
+    attempt = {
+        "id": 41,
+        "status": "needs_review",
+        "published_url": None,
+        "error_log": "Publish was clicked but no post link was observed",
+    }
+    sent: list[dict] = []
+
+    def status(route) -> None:
+        route.fulfill(json={"content_id": "x", "attempt": attempt})
+
+    def link(route) -> None:
+        sent.append(route.request.post_data_json)
+        attempt.update(status="published", published_url=real)
+        route.fulfill(json={"was_status": "needs_review", "url": real})
+
+    page.route("**/api/contents/*/publish", status)
+    page.route("**/api/contents/*/attempts/41/link", link)
+    page.goto(f"{dashboard_base_url}/")
+    page.get_by_role("navigation", name="Main navigation").get_by_role(
+        "button", name="Contents", exact=True
+    ).click()
+    view = page.get_by_role("region", name="Contents view")
+    view.get_by_role("textbox", name="Search").fill("Record link e2e")
+    view.get_by_role("button", name="Apply filters", exact=True).click()
+    view.get_by_role("row").filter(has_text="Record link e2e").first.click()
+
+    expect(view.get_by_text("Last publish attempt: needs review")).to_be_visible()
+    view.get_by_role(
+        "button", name=f"Record the real link of the linkedin post for {idea_id}"
+    ).click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("textbox").fill(real)
+    dialog.get_by_role("button", name="Record link").click()
+    expect(dialog).to_contain_text("Link recorded")
+    dialog.get_by_role("button", name="OK").click()
+
+    assert sent == [{"url": real}]
+    expect(view.get_by_text("Last publish attempt: published")).to_be_visible()
+    expect(
+        view.get_by_role(
+            "button", name=f"Correct the link of the linkedin post for {idea_id}"
+        )
+    ).to_be_visible()

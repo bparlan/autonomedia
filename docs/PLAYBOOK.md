@@ -635,9 +635,17 @@ retried outside the runtime.
 the composer.
 
 **Mitigation:** Treat `needs_review` as terminal for the runtime. Inspect the
-screenshot, confirm on the platform, and record the outcome by hand. Do not
-re-run publish for the same idea: the claim and the partial unique index are
-there to prevent a double post.
+screenshot and look on the platform. If the post is there, open it, copy its
+address, and record it: in Contents open the draft and press **Record the real
+link** (or `uv run autonomedia-ideas record-link <content_id> <attempt_id>
+<url>`). The attempt becomes `published` with that link, paced from when it
+went out, and a `publish.link_recorded` event keeps the old state. The same
+button reads **Correct the link** on a published attempt whose link points at
+the wrong post. Only a post link on the platform's own site is accepted, and
+an attempt that clicked nothing (`failed`, `needs_auth`) has no post to link.
+The platform halt stays until you clear it. Do not re-run publish for the
+same idea: the claim and the partial unique index are there to prevent a
+double post.
 
 ---
 

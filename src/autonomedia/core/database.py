@@ -1226,6 +1226,65 @@ def finish_publish_attempt(
         conn.commit()
 
 
+# Attempts whose post may exist: the click happened. ``failed`` and
+# ``needs_auth`` rows clicked nothing, so there is no post to link.
+LINKABLE_STATUSES = (PUBLISHED, NEEDS_REVIEW)
+
+
+class AttemptNotLinkable(ValueError):
+    """The attempt does not exist, or is not one whose post may exist."""
+
+
+def record_publish_link(content_id: str, attempt_id: int, url: str) -> dict[str, Any]:
+    """Record the real link of a post the operator found on the platform.
+
+    Turns a ``needs_review`` attempt into ``published`` with ``url``, or
+    corrects the link of a ``published`` one. The pacing time stays the
+    attempt's (the post went out then, not now). Halts are left alone:
+    clearing one stays the operator's own step. Validating ``url`` is the
+    caller's job (``publish.record_link``).
+    """
+    with _db_lock:
+        conn = get_pool()
+        row = conn.execute(
+            "SELECT id, platform, status, published_url, created_at, last_posted_at "
+            "FROM post_history WHERE id = ? AND content_id = ?",
+            (attempt_id, content_id),
+        ).fetchone()
+        if row is None:
+            raise AttemptNotLinkable(
+                f"attempt {attempt_id} is not a publish attempt of content {content_id}"
+            )
+        if row["status"] not in LINKABLE_STATUSES:
+            raise AttemptNotLinkable(
+                f"attempt {attempt_id} is {row['status']}: nothing was published, "
+                "so there is no post to link"
+            )
+        posted_at = row["last_posted_at"] or row["created_at"]
+        conn.execute(
+            "UPDATE post_history SET status = ?, published_url = ?, last_posted_at = ? "
+            "WHERE id = ?",
+            (PUBLISHED, url, posted_at, attempt_id),
+        )
+        _event_for_attempt(
+            conn,
+            "publish.link_recorded",
+            attempt_id,
+            url=url,
+            was_status=row["status"],
+            was_url=row["published_url"],
+        )
+        conn.commit()
+        return {
+            "attempt_id": attempt_id,
+            "platform": row["platform"],
+            "status": PUBLISHED,
+            "url": url,
+            "was_status": row["status"],
+            "was_url": row["published_url"],
+        }
+
+
 def mark_stale_attempts(stale_minutes: int = 10) -> int:
     """Park in-flight attempts older than the crash window and halt.
 

@@ -63,6 +63,11 @@ _KINDS: tuple[EventKind, ...] = (
         ERROR,
         "an attempt was cut off before its outcome was recorded",
     ),
+    EventKind(
+        "publish.link_recorded",
+        INFO,
+        "the operator gave an attempt its real post link after looking at the post",
+    ),
     EventKind("probe.changed", INFO, "a platform's session verdict changed"),
     EventKind("probe.failed", ERROR, "the session probe itself crashed"),
     EventKind("compose.prepared", INFO, "a draft was typed into a composer"),

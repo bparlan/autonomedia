@@ -22,6 +22,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from playwright.async_api import Page
 
@@ -31,11 +32,13 @@ from autonomedia.content.brands import UNRESOLVED_CLOSE, UNRESOLVED_MARKER
 from autonomedia.core import sessions
 from autonomedia.core.config import PROJECT_ROOT, settings
 from autonomedia.core.database import (
+    AttemptNotLinkable,
     claim_content_for_publish,
     finish_publish_attempt,
     get_content,
     get_idea,
     get_post_history,
+    record_publish_link,
 )
 from autonomedia.core.platform import get_handler
 from autonomedia.core.platform.base import IdentityMismatch
@@ -99,6 +102,41 @@ def is_permalink(platform: str, url: str) -> bool:
     return bool(pattern and pattern.search(url))
 
 
+def _site_host(platform: str) -> str:
+    host = urlsplit(settings.platform_url(platform)).hostname or ""
+    return host.removeprefix("www.")
+
+
+def record_link(content_id: str, attempt_id: int, url: str) -> dict[str, Any]:
+    """Give an attempt the real link of its post, checked against the platform.
+
+    The link must be a post permalink on the platform's own site; anything
+    else is refused (``PublishInvalid``, 422) before the database changes; an
+    attempt that clicked nothing is refused with ``PublishConflict`` (409).
+    """
+    content = get_content(content_id)
+    if content is None:
+        raise PublishNotFound(f"content {content_id} not found")
+    platform = content["platform"]
+    link = (url or "").strip()
+    parts = urlsplit(link)
+    site = _site_host(platform)
+    host = (parts.hostname or "").removeprefix("www.")
+    if parts.scheme not in ("http", "https") or not (
+        host == site or host.endswith(f".{site}")
+    ):
+        raise PublishInvalid(f"that is not a {platform} link (expected {site})")
+    if not is_permalink(platform, link):
+        raise PublishInvalid(
+            f"that is not a link to one {platform} post; open the post itself "
+            "and copy its address"
+        )
+    try:
+        return record_publish_link(content_id, attempt_id, link)
+    except AttemptNotLinkable as exc:
+        raise PublishConflict(str(exc)) from exc
+
+
 CONFIRM_TIMEOUT_SECONDS = 20.0
 # How long to look for a "Post successful · View post" notice once the
 # composer has closed. LinkedIn and X show one, linking the new post.
@@ -118,6 +156,10 @@ class PublishDisabled(PublishError):
 
 class PublishNotFound(PublishError):
     status_code = 404
+
+
+class PublishInvalid(PublishError):
+    status_code = 422
 
 
 class PublishConflict(PublishError):

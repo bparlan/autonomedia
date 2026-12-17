@@ -30,7 +30,7 @@ from autonomedia.core.database import (
 )
 from autonomedia.core.instance import AlreadyRunning, instance_lock
 from autonomedia.core.logging import configure_logging
-from autonomedia.publish import run_publish
+from autonomedia.publish import PublishError, record_link, run_publish
 from autonomedia.scheduler import (
     halt_scheduler,
     reset_halt,
@@ -277,6 +277,19 @@ def cmd_publish(args: argparse.Namespace) -> None:
     print(json.dumps(asyncio.run(run_publish(args.content_id, "cli")), indent=2))
 
 
+def cmd_record_link(args: argparse.Namespace) -> None:
+    """Give a needs_review or published attempt its real post link."""
+    try:
+        result = record_link(args.content_id, args.attempt_id, args.url)
+    except PublishError as exc:
+        sys.exit(str(exc))
+    was = result["was_url"] or result["was_status"]
+    print(f"{result['platform']} attempt {result['attempt_id']}: {result['url']}")
+    print(f"  was: {was}")
+    if result["was_status"] != "published":
+        print("  if the platform is still halted, clear it when you are ready")
+
+
 def _cli_value(text: str) -> object:
     """JSON when it parses (numbers, true, {...}); otherwise the raw text."""
     try:
@@ -430,6 +443,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--yes", action="store_true", help="Skip the confirmation prompt"
     )
     publish_parser.set_defaults(func=cmd_publish)
+
+    link_parser = subparsers.add_parser(
+        "record-link",
+        help="Record the real link of a posted attempt (needs review or wrong link)",
+    )
+    link_parser.add_argument("content_id")
+    link_parser.add_argument("attempt_id", type=int)
+    link_parser.add_argument("url", help="The post's own address, from the platform")
+    link_parser.set_defaults(func=cmd_record_link)
 
     connect_parser = subparsers.add_parser(
         "connect", help="Log in to a platform once and record its session"

@@ -1654,6 +1654,84 @@ async function followPublish(draft, note) {
     note.textContent = 'Still running; check Last activity in the panel.';
 }
 
+// The last publish attempt of a draft. When its post may exist (needs review)
+// or its recorded link is wrong, the operator can paste the real address.
+const LINKABLE_ATTEMPTS = new Set(['published', 'needs_review']);
+
+async function renderLastAttempt(draft, host) {
+    let attempt = null;
+    try {
+        const response = await fetch(`/api/contents/${draft.id}/publish`);
+        if (response.ok) ({ attempt } = await response.json());
+    } catch (_err) {
+        return;
+    }
+    host.replaceChildren();
+    if (!attempt) return;
+    const line = document.createElement('p');
+    line.className = 'attempt-note';
+    line.classList.add(attempt.status === 'published' ? 'published' : 'failed');
+    line.append(`Last publish attempt: ${attempt.status.replace('_', ' ')}`);
+    if (attempt.published_url) {
+        const link = document.createElement('a');
+        link.href = attempt.published_url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'open post';
+        line.append(' · ', link);
+    } else if (attempt.error_log) {
+        line.append(` · ${attempt.error_log}`);
+    }
+    host.appendChild(line);
+    if (!LINKABLE_ATTEMPTS.has(attempt.status)) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = attempt.published_url ? 'Correct the link' : 'Record the real link';
+    button.setAttribute(
+        'aria-label',
+        `${button.textContent} of the ${draft.platform} post for ${draft.idea_id}`,
+    );
+    button.addEventListener('click', () => recordRealLink(draft, attempt, host));
+    host.appendChild(button);
+}
+
+async function recordRealLink(draft, attempt, host) {
+    const url = await promptAction({
+        title: `Record the real ${draft.platform} link`,
+        message: 'Open your profile on the platform, find this post, open it and copy '
+            + 'its address. Nothing is posted or clicked.',
+        label: 'Post address',
+        value: attempt.published_url || '',
+        confirmLabel: 'Record link',
+    });
+    if (url == null || !url.trim()) return;
+    try {
+        const response = await fetch(
+            `/api/contents/${draft.id}/attempts/${attempt.id}/link`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: url.trim() }),
+            },
+        );
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        if (result.was_status === 'needs_review') {
+            await noticeAction({
+                title: 'Link recorded',
+                message: `The ${draft.platform} post is now published with its link. `
+                    + 'If the platform is still halted, clear it in the panel when you are ready.',
+            });
+        }
+    } catch (err) {
+        await noticeAction({ title: 'Link not recorded', message: err.message });
+    } finally {
+        await renderLastAttempt(draft, host);
+        loadConnections();
+        refreshRail();
+    }
+}
+
 function buildContentDetailRow(draft, open) {
     const row = document.createElement('tr');
     row.className = 'detail-row content-detail-row';
@@ -1703,7 +1781,10 @@ function buildContentDetailRow(draft, open) {
     note.textContent = draft.is_latest
         ? 'Editing stores a new spec; approval applies to one exact draft only.'
         : 'Old specs stay readable and are never approved for publishing.';
-    actionSection.append(actionHeading, actionHost, note, versionsHost);
+    const attemptHost = document.createElement('div');
+    attemptHost.className = 'last-attempt';
+    actionSection.append(actionHeading, actionHost, note, attemptHost, versionsHost);
+    renderLastAttempt(draft, attemptHost);
     grid.append(bodySection, actionSection);
     cell.appendChild(grid);
     row.appendChild(cell);
