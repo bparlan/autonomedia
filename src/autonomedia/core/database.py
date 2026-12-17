@@ -582,7 +582,8 @@ def get_ideas_by_status(
                 WHERE c.idea_id = i.id) AS latest_draft_at
         FROM ideas i
         {where}
-        ORDER BY COALESCE(latest_draft_at, i.created_at) DESC, i.id DESC
+        -- Creation order: a row never moves because a draft was written.
+        ORDER BY i.created_at DESC, i.id DESC
         {limit_sql}
     """
     with _db_lock:

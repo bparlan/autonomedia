@@ -33,12 +33,12 @@ def test_brands_page_converts_a_typed_handle(
     ).json()["idea_id"]
 
     page.goto(f"{api}/")
-    page.get_by_role("button", name="Brands", exact=True).click()
+    page.get_by_role("button", name="Brand Ledger", exact=True).click()
     typed = page.get_by_role("region", name="Typed handles")
     expect(typed).to_contain_text(TOPIC)
     row = page.locator("#brands-tbody tr").filter(has_text="Typed Co")
     expect(row).to_contain_text("typed in 1")
-    expect(row.locator(".handle-needed")).to_have_count(1)  # bluesky
+    expect(row).to_contain_text("N/A")  # no handles: never tagged, hashtag instead
 
     typed.get_by_role("button", name=f"Use brand tokens in {TOPIC}").click()
 

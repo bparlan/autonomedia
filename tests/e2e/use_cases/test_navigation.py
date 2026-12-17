@@ -28,7 +28,7 @@ def test_sidebar_exposes_five_sections_with_ideas_active(
 
     nav = _nav(page)
     expect(nav).to_be_visible()
-    for name in ("Ideas", "Contents", "Brands", "Platforms", "Scheduler"):
+    for name in ("Ideas", "Contents", "Brand Ledger", "Platforms", "Scheduler"):
         expect(nav.get_by_role("button", name=name, exact=True)).to_be_visible()
 
     expect(nav.get_by_role("button", name="Ideas", exact=True)).to_have_attribute(
@@ -36,7 +36,7 @@ def test_sidebar_exposes_five_sections_with_ideas_active(
     )
     expect(_view(page, "Ideas view")).to_be_visible()
     expect(_view(page, "Contents view")).to_be_hidden()
-    expect(_view(page, "Brands view")).to_be_hidden()
+    expect(_view(page, "Brand Ledger view")).to_be_hidden()
     expect(_view(page, "Platforms view")).to_be_hidden()
     expect(_view(page, "Scheduler view")).to_be_hidden()
 
@@ -69,21 +69,21 @@ def test_brands_section_exposes_the_add_form(
     page.goto(f"{dashboard_base_url}/")
 
     nav = _nav(page)
-    expect(nav.get_by_role("button", name="Brands", exact=True)).to_be_visible()
-    nav.get_by_role("button", name="Brands", exact=True).click()
+    expect(nav.get_by_role("button", name="Brand Ledger", exact=True)).to_be_visible()
+    nav.get_by_role("button", name="Brand Ledger", exact=True).click()
 
-    brands_view = _view(page, "Brands view")
+    brands_view = _view(page, "Brand Ledger view")
     expect(brands_view).to_be_visible()
     expect(_view(page, "Ideas view")).to_be_hidden()
     expect(
-        nav.get_by_role("button", name="Brands", exact=True)
+        nav.get_by_role("button", name="Brand Ledger", exact=True)
     ).to_have_attribute("aria-current", "page")
 
     add_form = brands_view.get_by_role("group", name="Add brand")
     expect(add_form.get_by_label("Include archived")).to_be_visible()
     expect(add_form.get_by_role("button", name="Add brand", exact=True)).to_be_visible()
     expect(
-        add_form.get_by_role("button", name="Refresh Brands", exact=True)
+        add_form.get_by_role("button", name="Refresh Ledger", exact=True)
     ).to_be_visible()
 
     for column in ("Brand", "mastodon", "x", "Checked", "Actions"):

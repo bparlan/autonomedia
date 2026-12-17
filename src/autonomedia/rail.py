@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from autonomedia import __version__, alerts, reserve, stats
-from autonomedia.core import events, first_post, sessions
+from autonomedia.core import events, first_post, jobs, sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META, registry
 from autonomedia.core.config import settings as runtime_settings
 from autonomedia.core.content_state import DRAFT, PAUSED, content_state
@@ -120,6 +120,26 @@ def _platform_signal(
 def _event_view(event: dict[str, Any]) -> dict[str, Any]:
     kind = events.KINDS.get(event["kind"])
     return {**event, "summary": kind.summary if kind else event["kind"]}
+
+
+# What a background job is doing, in the activity bar's words.
+JOB_LABELS = {"rewrite": "writing a fresh variant"}
+
+
+def background() -> dict[str, Any]:
+    """Queued and running jobs for the activity bar (one cheap query)."""
+    active = jobs.active()
+    running = [
+        {
+            "kind": job["kind"],
+            "label": JOB_LABELS.get(job["kind"], job["kind"]),
+            "platform": job["payload"].get("platform"),
+            "idea_id": job["payload"].get("idea_id"),
+        }
+        for job in active
+        if job["status"] == jobs.RUNNING
+    ]
+    return {"running": running, "queued": len(active) - len(running)}
 
 
 def rail_payload(now: datetime | None = None) -> dict[str, Any]:
@@ -227,5 +247,6 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
         },
         "alerts": active,
         "incidents": incidents,
+        "background": background(),
         "activity": [_event_view(event) for event in events.recent(ACTIVITY_LIMIT)],
     }

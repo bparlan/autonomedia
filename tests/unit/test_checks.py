@@ -56,6 +56,7 @@ def test_a_good_variant_passes_every_check():
     assert by_name(found) == {
         "link": True,
         "brands": True,
+        "mentions": True,
         "limit": True,
         "fresh": True,
     }
@@ -160,6 +161,7 @@ async def test_a_too_similar_rewrite_is_rejected_recorded_and_retried(db, monkey
     assert {c["name"] for c in rejected["data"]["checks"]} == {
         "link",
         "brands",
+        "mentions",
         "limit",
         "fresh",
     }
@@ -197,7 +199,13 @@ def test_the_checks_of_a_stored_draft_leave_the_draft_itself_out(db):
     alone = client.get(f"/api/contents/{first}/checks").json()
 
     assert alone["content_id"] == first
-    assert [c["name"] for c in alone["checks"]] == ["link", "brands", "limit", "fresh"]
+    assert [c["name"] for c in alone["checks"]] == [
+        "link",
+        "brands",
+        "mentions",
+        "limit",
+        "fresh",
+    ]
     # The copy is a second line with the same words: it fails, and so does the first.
     assert client.get(f"/api/contents/{copy}/checks").json()["ok"] is False
     assert alone["ok"] is False

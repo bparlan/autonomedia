@@ -1,5 +1,6 @@
 // frontend/static/app.js
 
+import { installActivityTracking } from './activity.js';
 import { firstPostBlock, loadFirstPosts } from './first_post.js';
 import { platformIcon } from './icons.js';
 import { bindBrandInserter, bindIdeaEditor, openIdeaEditor, useBrandTokens } from './idea_edit.js';
@@ -1376,7 +1377,12 @@ function restoreIdeaFocus(key) {
     }
 }
 
+// Several actions refresh the list at once; only the newest answer renders,
+// so an older response can never paint over a newer one.
+let ideasTicket = 0;
+
 async function loadIdeas() {
+    const ticket = ++ideasTicket;
     const tbody = document.getElementById('ideas-tbody');
     const focusKey = ideaFocusKey();
     const fragment = document.createDocumentFragment();
@@ -1387,6 +1393,10 @@ async function loadIdeas() {
         const response = await fetch(`/api/ideas${suffix}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const ideas = await response.json();
+        if (ticket !== ideasTicket) return;
+        // Ideas that share a topic (imported twins) get a line of their text.
+        const topicCount = new Map();
+        for (const idea of ideas) topicCount.set(idea.topic, (topicCount.get(idea.topic) || 0) + 1);
         if (!ideas.length) {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
@@ -1431,6 +1441,14 @@ async function loadIdeas() {
             shortId.textContent = idea.id;
             shortId.title = idea.id;
             ideaCell.append(topic, shortId);
+            if (topicCount.get(idea.topic) > 1) {
+                const excerpt = document.createElement('div');
+                excerpt.className = 'idea-excerpt';
+                const text = (idea.base_content || '').replace(/\s+/g, ' ').trim();
+                excerpt.textContent = text.length > 70 ? `${text.slice(0, 70)}…` : text;
+                excerpt.title = `${topicCount.get(idea.topic)} ideas share this topic; this one starts: ${text.slice(0, 200)}`;
+                ideaCell.append(excerpt);
+            }
 
             const statusCell = document.createElement('td');
             statusCell.appendChild(statusChip(idea.status));
@@ -2724,7 +2742,7 @@ function buildBrandHead(platforms) {
     head.innerHTML = '';
     const columns = [
         { label: 'Brand' },
-        { label: 'Baseline hashtag' },
+        { label: '#', aria: 'Baseline hashtag', title: 'Baseline hashtag: used where a brand has no handle' },
         ...platforms.map((platform) => ({ label: platform, platform })),
         { label: 'Checked' },
         { label: 'Actions' },
@@ -2751,9 +2769,16 @@ function buildBrandHead(platforms) {
     for (const column of columns) {
         const th = document.createElement('th');
         th.scope = 'col';
-        th.title = column.label;
-        if (column.platform) th.appendChild(platformIcon(column.platform));
-        th.appendChild(document.createTextNode(column.label));
+        th.title = column.title || column.label;
+        if (column.platform) {
+            // Icon only; the name stays for screen readers and the tooltip.
+            th.className = 'platform-col';
+            th.setAttribute('aria-label', column.label);
+            th.appendChild(platformIcon(column.platform));
+        } else {
+            if (column.aria) th.setAttribute('aria-label', column.aria);
+            th.appendChild(document.createTextNode(column.label));
+        }
         head.appendChild(th);
     }
 }
@@ -2776,13 +2801,13 @@ async function loadBrands() {
         const gaps = coverage.filter((entry) => (entry.missing || []).length);
         const missing = gaps.reduce((total, entry) => total + entry.missing.length, 0);
         const handles = brands.reduce((total, brand) => total + Object.keys(brand.handles || {}).length, 0);
-        document.getElementById('brand-summary').textContent = `${brands.length} brands · ${handles} handles${missing ? ` · ${missing} missing` : ''}`;
+        document.getElementById('brand-summary').textContent = `${brands.length} brands · ${handles} handles${missing ? ` · ${missing} N/A` : ''}`;
         // The full gap list is the hover text; the panel below ranks the gaps
         // that matter (the handles your ideas use).
         const coverageText = !brands.length
             ? 'No active brands yet.'
             : gaps.length
-                ? `${missing} handles missing across ${gaps.length} brands; the ones your ideas need are under "Fill these handles first".`
+                ? `${missing} platforms have no handle (N/A): those brands are never tagged there; their hashtag stands in.`
                 : 'Every active brand has a handle on every connectable platform.';
         const coverageLine = document.getElementById('brand-coverage');
         coverageLine.textContent = coverageText;
@@ -2817,7 +2842,7 @@ async function loadBrands() {
             token.append('{{brand:', document.createElement('wbr'), `${brand.key}}}`);
             brandCell.append(name, token);
             const used = brandUsageFor(usage, brand.key);
-            const usedIn = used ? used.token_ideas.length : 0;
+            const usedIn = used ? used.ideas.length : 0;
             const typedIn = used ? used.typed_ideas.length : 0;
             const useLine = document.createElement('div');
             useLine.className = 'muted-id brand-use-line';
@@ -2859,15 +2884,10 @@ async function loadBrands() {
                 const text = document.createElement('span');
                 text.className = 'handle-name';
                 const profileUrl = handle ? brandProfileUrl(platform, handle) : null;
-                const need = (used?.needed_handles || []).find((row) => row.platform === platform);
-                if (!handle && need) {
-                    // Ideas that use this brand target this platform: the token
-                    // falls back to the hashtag here until a handle is set.
-                    text.textContent = `needed · ${need.ideas}`;
-                    text.title = `${need.ideas} idea(s) using ${brand.display_name} target ${platform}`;
-                    cell.classList.add('handle-needed');
-                } else if (!handle) {
-                    text.textContent = '—';
+                if (!handle) {
+                    // No official account here: never tagged, the hashtag stands in.
+                    text.textContent = 'N/A';
+                    text.title = `${brand.display_name} has no ${platform} account; posts use ${brand.hashtag}`;
                     text.classList.add('muted');
                 } else {
                     const label = brandHandleLabel(platform, handle);
@@ -3022,6 +3042,7 @@ function closeIdeaDialog() {
 
 document.getElementById('open-idea-dialog')?.addEventListener('click', () => openIdeaDialog());
 bindIdeaEditor();
+installActivityTracking();
 bindBrandInserter('content-input', 'create-brand', 'create-brands');
 document.getElementById('close-idea-dialog')?.addEventListener('click', closeIdeaDialog);
 document.getElementById('idea-dialog')?.addEventListener('close', () => {

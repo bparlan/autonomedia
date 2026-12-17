@@ -29,6 +29,7 @@ from playwright.async_api import Page
 from autonomedia.browser.provider import BrowserProvider
 from autonomedia.browser.session import read_session
 from autonomedia.content.brands import UNRESOLVED_CLOSE, UNRESOLVED_MARKER
+from autonomedia.content.mentions import stray_mentions
 from autonomedia.core import sessions
 from autonomedia.core.config import PROJECT_ROOT, settings
 from autonomedia.core.database import (
@@ -241,6 +242,12 @@ def check_publish_ready(
             f"{platform} draft still contains an unresolved brand token "
             f"{UNRESOLVED_MARKER}{key}{UNRESOLVED_CLOSE}; "
             "fix the handle and re-render"
+        )
+    strays = stray_mentions(body, platform)
+    if strays:
+        raise PublishConflict(
+            f"{platform} draft tags accounts that are not in the Brand Ledger "
+            f"for {platform}: {', '.join(strays)}; redraft it"
         )
     state = sessions.session_state(platform)
     if not sessions.usable(state):

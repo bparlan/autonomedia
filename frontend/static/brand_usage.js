@@ -1,14 +1,11 @@
 // frontend/static/brand_usage.js
 //
-// The Brands page's "Brand use" panel, from GET /api/brands/usage:
-// ideas that type a brand handle by hand (convert them to tokens), the
-// missing handles those ideas need most (fill these first), and typed
-// handles no brand matches (add them as brands).
+// The Brand Ledger's "Brand use" panel, from GET /api/brands/usage: ideas
+// that type a brand handle by hand (convert them to tokens) and mentions no
+// brand matches (add them as brands; until then they are never tagged).
 
 import { useBrandTokens } from './idea_edit.js';
 import { confirmAction, noticeAction } from './ui.js';
-
-const FILL_SHOWN = 6;
 
 function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -88,7 +85,7 @@ function typedSection(usage, onChanged) {
         `Use brand tokens in all ${ideas.length} ideas`,
         () => convertAll(ideas, onChanged),
     ));
-    const note = el('p', 'muted', `${ideas.length} ideas type a brand handle, which then goes out verbatim on every platform.`);
+    const note = el('p', 'muted', `${ideas.length} ideas type a brand handle; a token says which brand you mean and posts each platform's own account.`);
     const list = el('ul', 'brand-use-list');
     for (const idea of ideas) {
         const item = el('li');
@@ -112,45 +109,12 @@ function typedSection(usage, onChanged) {
     return section;
 }
 
-function fillSection(usage) {
-    const section = el('section', 'brand-use-block');
-    section.setAttribute('aria-label', 'Handles to fill first');
-    section.append(el('h3', '', 'Fill these handles first'));
-    if (!usage.fill_first.length) {
-        section.append(el('p', 'muted', 'Every brand your ideas use has a handle on each platform they target.'));
-        return section;
-    }
-    // Grouped by brand: one line per brand, platforms in order of need.
-    const groups = new Map();
-    for (const row of usage.fill_first) {
-        const group = groups.get(row.key) || { name: row.display_name, ideas: 0, platforms: [] };
-        group.ideas = Math.max(group.ideas, row.ideas);
-        group.platforms.push(row.platform);
-        groups.set(row.key, group);
-    }
-    const list = el('ul', 'brand-use-list');
-    for (const [key, group] of [...groups].slice(0, FILL_SHOWN)) {
-        const item = el('li');
-        item.append(
-            el('span', 'brand-use-topic', group.name),
-            el('span', 'muted', `${group.platforms.join(', ')} · used by ${group.ideas} idea${group.ideas === 1 ? '' : 's'}`),
-        );
-        item.dataset.brand = key;
-        list.append(item);
-    }
-    if (groups.size > FILL_SHOWN) list.append(el('li', 'muted', `+${groups.size - FILL_SHOWN} more brands`));
-    section.append(
-        list,
-        el('p', 'muted', 'Without a handle the token becomes the brand hashtag on that platform. Cells marked "needed" in the table are these.'),
-    );
-    return section;
-}
-
 function untrackedSection(usage, onAddBrand) {
     if (!usage.untracked.length) return null;
     const section = el('section', 'brand-use-block');
-    section.setAttribute('aria-label', 'Handles with no brand');
-    section.append(el('h3', '', 'Handles with no brand'));
+    section.setAttribute('aria-label', 'Mentions with no brand');
+    section.append(el('h3', '', 'Mentions with no brand'));
+    section.append(el('p', 'muted', 'Never tagged in a draft until they are in the ledger.'));
     const list = el('ul', 'brand-use-list');
     for (const row of usage.untracked) {
         const item = el('li');
@@ -174,6 +138,6 @@ export function renderBrandUsage(usage, { onChanged, onAddBrand }) {
         host.append(el('p', 'muted', 'Brand use could not be loaded.'));
         return;
     }
-    const parts = [typedSection(usage, onChanged), fillSection(usage), untrackedSection(usage, onAddBrand)];
+    const parts = [typedSection(usage, onChanged), untrackedSection(usage, onAddBrand)];
     host.append(...parts.filter(Boolean));
 }

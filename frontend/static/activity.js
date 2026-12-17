@@ -1,0 +1,138 @@
+// frontend/static/activity.js
+//
+// The activity bar along the bottom of the main panel: what the app is
+// doing right now. Left: actions started from this page (every non-GET
+// request is labelled from its route, so no button needs wiring). Right:
+// what runs in the background, from the left panel's poll (no extra
+// requests): scheduler mode and heartbeat, rewrite jobs running or queued.
+
+const RESULT_MS = 8000;
+const ROUTES = [
+    [/\/api\/contents\/[^/]+\/([^/]+)\/rerender$/, (m) => `Redrafting ${m[1]} (the model is writing)`],
+    [/\/api\/contents\/[^/]+\/publish$/, () => 'Posting (the browser is working)'],
+    [/\/api\/contents\/[^/]+\/attempts\/[^/]+\/link$/, () => 'Recording the post link'],
+    [/\/api\/contents\/[^/]+\/(approve|pause|resume|reject)$/, (m) => `Draft: ${m[1]}`],
+    [/\/api\/contents\/[^/]+\/[^/]+$/, () => 'Saving the draft'],
+    [/\/api\/ideas\/[^/]+\/preview$/, () => 'Generating drafts (the model is writing)'],
+    [/\/api\/ideas\/[^/]+\/compose$/, () => 'Typing into the composer (a browser opens)'],
+    [/\/api\/ideas\/[^/]+\/brand-tokens$/, () => 'Using brand tokens'],
+    [/\/api\/ideas\/[^/]+\/approve-(drafts|passing)$/, (m) => `Approving ${m[1]} drafts`],
+    [/\/api\/ideas\/[^/]+\/platforms\/([^/]+)$/, (m) => `Changing the ${m[1]} target`],
+    [/\/api\/ideas\/[^/]+\/(pause|resume|archive|unarchive|kind|policy)$/, (m) => `Idea: ${m[1]}`],
+    [/\/api\/ideas\/[^/]+$/, () => 'Saving the idea'],
+    [/\/api\/ideas$/, () => 'Creating the idea'],
+    [/\/api\/brands/, () => 'Saving the Brand Ledger'],
+    [/\/api\/connections\/([^/]+)\/connect$/, (m) => `Connecting ${m[1]} (a browser opens)`],
+    [/\/api\/connections\/([^/]+)\/refresh$/, (m) => `Checking the ${m[1]} session`],
+    [/\/api\/connections\/([^/]+)$/, (m) => `Disconnecting ${m[1]}`],
+    [/\/api\/first-post\/([^/]+)\/(confirm|unconfirm)$/, (m) => `First post on ${m[1]}: ${m[2]}`],
+    [/\/api\/settings/, () => 'Saving settings'],
+    [/\/api\/schedule\/mode$/, () => 'Changing the scheduler mode'],
+    [/\/api\/schedule\/(halt|clear-halt)$/, (m) => (m[1] === 'halt' ? 'Halting' : 'Clearing the halt')],
+]
+
+const running = new Map();
+let nextId = 0;
+let resultTimer = null;
+let result = null;
+
+function byId(id) {
+    return document.getElementById(id);
+}
+
+function labelFor(url) {
+    const path = new URL(url, window.location.origin).pathname;
+    for (const [pattern, label] of ROUTES) {
+        const match = path.match(pattern);
+        if (match) return label(match);
+    }
+    return 'Working';
+}
+
+function seconds(ms) {
+    return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+function renderNow() {
+    const node = byId('activity-now');
+    if (!node) return;
+    if (running.size) {
+        const items = [...running.values()];
+        const oldest = Math.min(...items.map((item) => item.started));
+        const counts = new Map();
+        for (const item of items) counts.set(item.label, (counts.get(item.label) || 0) + 1);
+        const text = [...counts].map(([label, n]) => (n > 1 ? `${label} ×${n}` : label)).join(' · ');
+        node.textContent = `${text}… ${Math.floor((Date.now() - oldest) / 1000)} s`;
+        node.dataset.tone = 'busy';
+        return;
+    }
+    if (result) {
+        node.textContent = result.text;
+        node.dataset.tone = result.tone;
+        return;
+    }
+    node.textContent = 'Ready';
+    node.dataset.tone = 'idle';
+}
+
+function finish(id, ok, detail) {
+    const item = running.get(id);
+    running.delete(id);
+    if (!item) return;
+    const took = seconds(Date.now() - item.started);
+    const what = item.label.replace(/\s*\(.*\)$/, ''); // the hint is for while it runs
+    result = ok
+        ? { text: `✓ ${what} · done in ${took}`, tone: 'ok' }
+        : { text: `✗ ${what} · ${detail}`, tone: 'error' };
+    clearTimeout(resultTimer);
+    resultTimer = setTimeout(() => {
+        result = null;
+        renderNow();
+    }, RESULT_MS);
+    renderNow();
+}
+
+export function installActivityTracking() {
+    if (window.__activityTracking) return;
+    window.__activityTracking = true;
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init = {}) => {
+        const method = (init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+        if (method === 'GET' || method === 'HEAD') return original(input, init);
+        const id = ++nextId;
+        const url = input instanceof Request ? input.url : String(input);
+        running.set(id, { label: labelFor(url), started: Date.now() });
+        renderNow();
+        try {
+            const response = await original(input, init);
+            finish(id, response.ok, `HTTP ${response.status}`);
+            return response;
+        } catch (err) {
+            finish(id, false, err.message || 'network error');
+            throw err;
+        }
+    };
+    // The elapsed seconds tick while something runs.
+    setInterval(() => {
+        if (running.size) renderNow();
+    }, 1000);
+    document.addEventListener('autonomedia:rail', (event) => renderBackground(event.detail));
+    renderNow();
+}
+
+function renderBackground(data) {
+    const node = byId('activity-background');
+    if (!node || !data) return;
+    const parts = [];
+    const mode = String(data.mode?.value || 'off').toUpperCase();
+    const scheduler = data.scheduler || {};
+    parts.push(`${mode} · scheduler ${scheduler.state || '—'}`);
+    const background = data.background || { running: [], queued: 0 };
+    for (const job of background.running) {
+        parts.push(`${job.label}${job.platform ? ` for ${job.platform}` : ''}`);
+    }
+    if (background.queued) parts.push(`${background.queued} job(s) queued`);
+    if (!background.running.length && !background.queued) parts.push('no background jobs');
+    node.textContent = parts.join(' · ');
+    node.title = 'Background work, refreshed with the left panel every 20 s';
+}

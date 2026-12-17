@@ -262,11 +262,18 @@ These are requirements, not descriptions; each has a test in
   `content/brand_usage.py` matches a typed `@mention` to a brand when, ignoring case, it equals the
   key, the display name without spaces, or a stored handle (with or without `@`, or the local part
   of `@user@instance`); e-mails, URL paths and hashtags are not mentions. `GET /api/brands/usage`
-  reports per brand the ideas using its token, the ideas typing it, and the missing handles those
-  ideas need on their targeted platforms (`fill_first`, most-needed first), plus typed mentions no
-  brand matches (`untracked`). Ideas carry `typed_brands`. Only an operator action converts:
+  reports per brand the ideas related to it (token or imported Mentions field) and the ideas typing
+  it, plus mentions no brand matches (`untracked`). A missing handle is `N/A`, never a request: the
+  brand is not tagged there. Ideas carry `typed_brands`. Only an operator action converts:
   `POST /api/ideas/{id}/brand-tokens` replaces matched mentions with tokens through `edit_idea`
   (INV-35: drafts kept, `drafted` returned for a redraft offer) (`tests/unit/test_brand_usage.py`).
+- **INV-37 — Only official accounts are tagged.** The Brand Ledger is the only source of `@`: a
+  stored draft may mention an account on a platform only if that handle is in the ledger for that
+  platform (`content/mentions.py`). Every new draft is guarded after rendering: a mention naming a
+  brand becomes its handle there, or its hashtag (its display name when the hashtag is already in
+  the post); a mention no brand matches loses its `@`. The imported Mentions field is folded through
+  the ledger per platform before the model sees it. The review check `mentions` fails, and the
+  publish preflight refuses, a draft that still has a stray mention (`tests/unit/test_mentions.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

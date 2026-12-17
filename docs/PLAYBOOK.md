@@ -364,6 +364,20 @@ uv run autonomedia-ideas forecast            # next 7 days
 uv run autonomedia-ideas forecast --days 14
 ```
 
+## The left panel and the activity bar
+
+The left panel is the system monitor: it refreshes every 20 s (paused while
+the tab is hidden) and is laid out to fit a laptop screen without scrolling.
+Its sections are tinted boxes: status and next post, platforms and counts,
+**Alerts** (yellow), **Problems in 24 h** (red), **Last activity** (blue). The
+nav counts (Review, Ideas, Contents) follow the same refresh.
+
+The **activity bar** along the bottom of the main panel says what the app is
+doing now. Left: the action you started (*Redrafting bluesky (the model is
+writing)… 4 s*), then how it ended (*✓ … done in 6.2 s* or *✗ … HTTP 502*).
+Right: background work from the same refresh: scheduler mode and state, and
+any rewrite jobs running or queued.
+
 ## Editing an idea
 
 Open the idea's row and press **Edit idea** to change its topic or base
@@ -377,7 +391,7 @@ to review; nothing is posted.
 
 ## Brand use
 
-The **Brands** page shows how your ideas use each brand: *in N ideas* (by
+The **Brand Ledger** page shows how your ideas use each brand: *in N ideas* (by
 token) and *typed in N* (a handle typed by hand, which goes out verbatim on
 every platform).
 
@@ -386,11 +400,18 @@ every platform).
   redraft from the idea's row (or accept the offer after a single
   conversion) to get each platform's own handle. An idea row shows the same
   note with a **Use brand tokens** button.
-* **Fill these handles first** ranks the missing handles your ideas would
-  use. Without one, the token becomes the brand hashtag on that platform;
-  those table cells read *needed · N*.
-* **Handles with no brand** lists typed mentions that match no brand; **Add
-  as brand** starts one with that key.
+* A brand with no account on a platform reads **N/A** there: it is never
+  tagged on that platform, and its hashtag (the **#** column) stands in.
+* **Mentions with no brand** lists typed or imported mentions that match no
+  brand; they are never tagged. **Add as brand** starts one with that key.
+
+**Only official accounts are tagged.** A draft may `@` an account only if
+the ledger has that handle for that platform. New drafts are corrected as
+they are written (another platform's handle is swapped for this one's, a
+brand without one becomes its hashtag, an unknown `@name` becomes plain
+text), and the imported **Mentions** field goes through the ledger too.
+Older drafts that break the rule fail the **mentions** check in Review and
+cannot be published: redraft them.
 
 ## Alerts (P5.5)
 
@@ -455,7 +476,7 @@ with its approvals.
 
 ## Brand handles and re-render (M24)
 
-The Brands view is the only source of `@handles`. Add a brand and give it one
+The Brand Ledger is the only source of `@handles`. Add a brand and give it one
 handle per platform; the same idea can then mention the right account on each
 network:
 
@@ -802,7 +823,7 @@ immutable, so a ledger edit alone does not fix existing text.
 missing a handle for a connectable platform, including brands currently using
 the hashtag fallback.
 
-**Mitigation:** Add the missing brand in the Brands view, then **Re-render**
+**Mitigation:** Add the missing brand in the Brand Ledger, then **Re-render**
 that idea/platform (or `POST /api/contents/<idea>/<platform>/rerender`). The new
 spec is unapproved; review and approve it. Add a platform handle before
 re-rendering when the hashtag should become an official mention. Never edit the

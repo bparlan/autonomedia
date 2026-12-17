@@ -1,9 +1,11 @@
 """Mechanical checks a variant passes before review (plan P4.2).
 
-Four checks, each a plain rule with no model involved:
+Five checks, each a plain rule with no model involved:
 
 * ``link``: the idea's exact link is in the body (when the idea has one).
 * ``brands``: no brand token is left unresolved.
+* ``mentions``: every ``@`` mention is an official handle for this platform
+  in the Brand Ledger (``content/mentions.py``).
 * ``limit``: the body fits the platform's character limit.
 * ``fresh``: the body is not too close to an earlier variant of the same idea
   on the same platform: ``difflib`` similarity below ``similarity_threshold``
@@ -24,6 +26,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from autonomedia.content.brands import UNRESOLVED_MARKER
+from autonomedia.content.mentions import stray_mentions
 from autonomedia.content.render import draft_limit
 from autonomedia.core.config import settings
 
@@ -70,6 +73,13 @@ def check_variant(
             "every brand token resolved"
             if UNRESOLVED_MARKER not in body
             else "a brand token is unresolved",
+        ),
+        Check(
+            "mentions",
+            not (strays := stray_mentions(body, platform)),
+            "every mention is an official handle"
+            if not strays
+            else f"not in the Brand Ledger for {platform}: {', '.join(strays)}",
         ),
         Check(
             "limit",

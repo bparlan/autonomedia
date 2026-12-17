@@ -7,7 +7,8 @@
 import { platformIcon } from './icons.js';
 
 const POLL_MS = 20000;
-const ALERTS_SHOWN = 6;
+const ALERTS_SHOWN = 4;
+const EVENTS_SHOWN = 3;
 const SCHEDULER_LABELS = {
     running: ['running', 'ok'],
     stale: ['stale', 'error'],
@@ -218,18 +219,31 @@ function renderEvents(data, now) {
     }
     const incidents = data.incidents || [];
     byId('live-incidents-block').hidden = incidents.length === 0;
-    byId('live-incidents').replaceChildren(...incidents.slice(0, 3).map((e) => eventRow(e, now)));
-    if (incidents.length > 3) {
-        byId('live-incidents').append(el('li', 'live-note', `+${incidents.length - 3} more in 24 h`));
+    byId('live-incidents').replaceChildren(...incidents.slice(0, EVENTS_SHOWN).map((e) => eventRow(e, now)));
+    if (incidents.length > EVENTS_SHOWN) {
+        byId('live-incidents').append(el('li', 'live-note', `+${incidents.length - EVENTS_SHOWN} more in 24 h`));
     }
     const activity = data.activity || [];
     byId('live-activity').replaceChildren(
-        ...(activity.length ? activity.map((e) => eventRow(e, now)) : [el('li', 'live-note', 'no events yet')]),
+        ...(activity.length
+            ? activity.slice(0, EVENTS_SHOWN).map((e) => eventRow(e, now))
+            : [el('li', 'live-note', 'no events yet')]),
     );
+}
+
+// The nav's Review count follows the same poll, so it is right before the
+// Review page is opened (the page refreshes it again when it loads).
+function renderNavCounts(data) {
+    const metric = byId('status-reviewq');
+    const count = data.counts?.needs_approval;
+    if (!metric || count == null) return;
+    metric.textContent = String(count);
+    metric.dataset.tone = count ? 'warn' : 'ok';
 }
 
 function render(data) {
     timezone = data.timezone;
+    renderNavCounts(data);
     const now = new Date(data.now);
     renderMode(data);
     renderWindow(data, now);

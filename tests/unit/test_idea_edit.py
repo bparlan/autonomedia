@@ -114,3 +114,15 @@ def test_unknown_brand_keys_ignores_known_ones_case_insensitively():
     text = "{{brand:acme}} and {{brand:ghost}} and {{brand:GHOST}}"
 
     assert unknown_brand_keys(text) == ["ghost"]
+
+
+def test_the_list_order_does_not_move_when_a_draft_is_written(client):
+    first = store_idea("Twin", "First text.", ["mastodon"])
+    second = store_idea("Twin", "Second text.", ["mastodon"])
+    before = [row["id"] for row in client.get("/api/ideas?q=Twin").json()]
+
+    save_content(first, "mastodon", "A new draft for the older twin.")
+
+    after = [row["id"] for row in client.get("/api/ideas?q=Twin").json()]
+    assert before == after
+    assert set(after) == {first, second}

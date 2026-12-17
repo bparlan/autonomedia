@@ -19,21 +19,21 @@ def test_dashboard_loads_with_rail_status(
 ) -> None:
     page.goto(f"{dashboard_base_url}/")
 
-    expect(page).to_have_title("Autonomedia Control Dashboard")
+    expect(page).to_have_title("Darkwire")
     expect(
-        page.get_by_role("heading", name="Autonomedia Control Dashboard")
+        page.get_by_role("heading", name=re.compile(r"Darkwire$"))
     ).to_be_visible()
 
     nav = page.get_by_role("navigation", name="Main navigation")
     expect(nav).to_be_visible()
 
     version = page.get_by_role("status", name="Version")
-    expect(version).to_have_text(re.compile(r"^[Vv]ersion \d+\.\d+\.\d+$"))
+    expect(version).to_have_text(re.compile(r"^v\d+\.\d+\.\d+$"))
     expect(page.locator(".rail-credit")).to_contain_text("developed by @bparlan")
 
     expect(nav.get_by_role("button", name="Ideas", exact=True)).to_be_visible()
     expect(nav.get_by_role("button", name="Contents", exact=True)).to_be_visible()
-    expect(nav.get_by_role("button", name="Brands", exact=True)).to_be_visible()
+    expect(nav.get_by_role("button", name="Brand Ledger", exact=True)).to_be_visible()
     expect(nav.get_by_role("button", name="Platforms", exact=True)).to_be_visible()
     expect(nav.get_by_role("button", name="Scheduler", exact=True)).to_be_visible()
 

@@ -78,7 +78,13 @@ def test_the_queue_holds_drafts_with_checks_and_the_last_post(db):
     assert [item["id"] for item in items] == [fresh]
     (item,) = items
     assert item["ok"] is True
-    assert [c["name"] for c in item["checks"]] == ["link", "brands", "limit", "fresh"]
+    assert [c["name"] for c in item["checks"]] == [
+        "link",
+        "brands",
+        "mentions",
+        "limit",
+        "fresh",
+    ]
     assert item["last_published"].startswith("The post that went out")
     assert item["idea_kind"] == RECURRING
 

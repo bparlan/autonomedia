@@ -179,13 +179,12 @@ def _check_overdue(facts: Facts) -> list[Alert]:
         rows = by_platform.get(platform)
         if not rows:
             continue
-        noun = "idea" if len(rows) == 1 else "ideas"
         never = sum(1 for row in rows if row["days_since"] is None)
-        note = f" ({never} never posted)" if never else ""
+        note = f", {never} never posted" if never else ""
         found.append(
             _alert(
                 "recurring_overdue",
-                f"{platform}: {len(rows)} recurring {noun} overdue{note}",
+                f"{platform}: {len(rows)} recurring overdue{note}",
                 platform=platform,
                 items=[
                     {
@@ -219,12 +218,11 @@ def _check_due_soon(facts: Facts) -> list[Alert]:
         rows = by_platform.get(platform)
         if not rows:
             continue
-        noun = "idea" if len(rows) == 1 else "ideas"
         found.append(
             _alert(
                 "recurring_due_unready",
-                f"{platform}: {len(rows)} recurring {noun} due in "
-                f"{DUE_SOON_DAYS:g} d with nothing approved",
+                f"{platform}: {len(rows)} recurring due in {DUE_SOON_DAYS:g} d, "
+                "none approved",
                 platform=platform,
                 items=[
                     {

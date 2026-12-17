@@ -11,6 +11,7 @@ from autonomedia.core.database import (
     archive_idea,
     create_brand,
     get_idea,
+    get_pool,
     init_db,
     latest_content,
     save_content,
@@ -72,32 +73,26 @@ def test_convert_text_replaces_only_matched_mentions():
     assert [row["brand_key"] for row in converted] == ["bariadao", "me"]
 
 
-def test_usage_reports_tokens_typed_needs_and_untracked():
+def test_usage_reports_related_typed_and_untracked():
     typed = store_idea("Typed", "Join @BariaDAO and @stranger", ["x", "mastodon"])
     token = store_idea("Token", "Join {{brand:bariadao}}", ["mastodon", "linkedin"])
+    imported = store_idea("Imported", "Plain text", ["bluesky"])
+    get_pool().execute(
+        "UPDATE ideas SET mentions = ? WHERE id = ?",
+        ('["@BariaDAO", "@ghost"]', imported),
+    )
+    get_pool().commit()
     archived = store_idea("Old", "@BariaDAO", ["threads"])
     archive_idea(archived)
 
     report = brand_usage.usage()
 
     baria = next(row for row in report["brands"] if row["key"] == "bariadao")
-    assert baria["token_ideas"] == [token]
+    assert sorted(baria["ideas"]) == sorted([typed, token, imported])
     assert [row["idea_id"] for row in baria["typed_ideas"]] == [typed]
     assert baria["typed_ideas"][0]["mentions"] == ["@BariaDAO"]
-    # x has a handle; mastodon is needed by both ideas, linkedin by one.
-    assert baria["needed_handles"] == [
-        {"platform": "mastodon", "ideas": 2},
-        {"platform": "linkedin", "ideas": 1},
-    ]
-    assert report["fill_first"][0] == {
-        "key": "bariadao",
-        "display_name": "BariaDAO",
-        "platform": "mastodon",
-        "ideas": 2,
-    }
-    assert report["untracked"] == [
-        {"mention": "@stranger", "ideas": [{"idea_id": typed, "topic": "Typed"}]}
-    ]
+    assert "needed_handles" not in baria and "fill_first" not in report
+    assert {row["mention"] for row in report["untracked"]} == {"@stranger", "@ghost"}
     assert report["typed_ideas"] == 1
 
 

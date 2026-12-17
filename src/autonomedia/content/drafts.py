@@ -15,6 +15,7 @@ from typing import Any
 from autonomedia.ai.freellmapi import GATEWAY_PROVIDER, rewrite_for_platform
 from autonomedia.content.brands import resolve_brands_with_tags
 from autonomedia.content.checks import Check, check_variant, failed
+from autonomedia.content.mentions import Ledger, guard_mentions, ledger_mentions
 from autonomedia.content.render import draft_limit, idea_envelope, render_draft
 from autonomedia.core.config import settings
 from autonomedia.core.database import latest_content, save_content
@@ -71,7 +72,11 @@ async def _generate_draft(
     source, warnings, brand_hashtags = resolve_brands_with_tags(
         source_text, platform
     )
-    hashtags = [*envelope["hashtags"], *brand_hashtags]
+    # Only official accounts are tagged: the imported Mentions field goes
+    # through the ledger, and the finished body is guarded below.
+    ledger = Ledger()
+    mentions, mention_tags = ledger_mentions(envelope["mentions"], platform, ledger)
+    hashtags = [*envelope["hashtags"], *brand_hashtags, *mention_tags]
     if not source.strip():
         raise ValueError("draft body is empty")
     rewrite = await rewrite_for_platform(
@@ -79,7 +84,7 @@ async def _generate_draft(
         source,
         topic=idea.get("topic") or "",
         hashtags=hashtags,
-        mentions=envelope["mentions"],
+        mentions=mentions,
         link=envelope["link"],
         disclose=envelope["disclose"],
         avoid=avoid,
@@ -92,13 +97,16 @@ async def _generate_draft(
         platform,
         rewrite.text,
         hashtags=hashtags,
-        mentions=envelope["mentions"],
+        mentions=mentions,
         link=envelope["link"],
         disclose=envelope["disclose"],
         profile_dir=str(settings.profile_dir(platform)),
     ).strip()
+    body, _ = guard_mentions(body, platform, ledger)
     if not body:
         raise ValueError("draft body is empty")
+    if len(body) > draft_limit(platform):
+        raise ValueError(f"{platform} draft is {len(body)} characters after mentions")
     if new_line:
         checks = check_variant(
             body,

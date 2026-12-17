@@ -159,7 +159,7 @@ def test_overdue_recurring_is_one_alert_per_platform():
     found = alerts.evaluate(_facts(overdue=overdue))
 
     assert [alert["platform"] for alert in found] == ["mastodon"]  # x: compose-only
-    assert found[0]["title"] == "mastodon: 2 recurring ideas overdue (1 never posted)"
+    assert found[0]["title"] == "mastodon: 2 recurring overdue, 1 never posted"
     assert [item["idea_id"] for item in found[0]["items"]] == ["a", "b"]
 
 

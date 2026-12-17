@@ -1,6 +1,13 @@
-# Autonomedia | Local-First Social Publishing Runtime
+# Darkwire
 
-_Independent Open-Source Project · 2026 – present_
+**Stay on the wire, stay off the grind.**
+
+A quiet, local-first wire that surfaces what matters and keeps your channels
+alive on every platform.
+
+_Independent Open-Source Project · 2026 – present_ · formerly Autonomedia; the
+Python package, commands (`autonomedia`, `autonomedia-ideas`) and
+`AUTONOMEDIA_*` settings keep their names for now.
 
 An agent-assisted runtime that prepares platform-specific drafts, keeps them in
 a local library, and publishes an approved draft only when the operator asks.

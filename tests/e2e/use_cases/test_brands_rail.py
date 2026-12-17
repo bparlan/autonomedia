@@ -38,7 +38,7 @@ def _nav(page: Page):
 
 
 def _brands_view(page: Page):
-    return page.get_by_role("region", name="Brands view")
+    return page.get_by_role("region", name="Brand Ledger view")
 
 
 def _brand_row(brands_view, key: str):
@@ -65,7 +65,7 @@ def test_brands_rail_navigates_to_the_brands_table(
 ) -> None:
     page.goto(f"{dashboard_base_url}/")
 
-    brands_button = _nav(page).get_by_role("button", name="Brands", exact=True)
+    brands_button = _nav(page).get_by_role("button", name="Brand Ledger", exact=True)
     expect(brands_button).to_be_visible()
     brands_button.click()
 
@@ -90,7 +90,7 @@ def test_brand_table_has_one_column_per_connectable_platform_and_a_stale_chip(
     _payload(page.request.post(f"{dashboard_base_url}/api/brands/{fresh_key}/recheck"))
 
     page.goto(f"{dashboard_base_url}/")
-    _nav(page).get_by_role("button", name="Brands", exact=True).click()
+    _nav(page).get_by_role("button", name="Brand Ledger", exact=True).click()
     brands_view = _brands_view(page)
 
     for column in (
@@ -125,7 +125,7 @@ def test_brand_table_has_one_column_per_connectable_platform_and_a_stale_chip(
                 "button", name=f"Set {missing_key} {platform} handle", exact=True
             )
         ).to_be_visible()
-        expect(handle_names.nth(index)).to_have_text("—")
+        expect(handle_names.nth(index)).to_have_text("N/A")
 
     stale_chip = missing_row.locator(".chip.stale")
     expect(stale_chip).to_have_count(1)
@@ -148,7 +148,7 @@ def test_brand_baseline_hashtag_edits_inline(
     _create_brand(page, dashboard_base_url, key, "E2E Hashtag", "#E2EStored")
 
     page.goto(f"{dashboard_base_url}/")
-    _nav(page).get_by_role("button", name="Brands", exact=True).click()
+    _nav(page).get_by_role("button", name="Brand Ledger", exact=True).click()
     brands_view = _brands_view(page)
     row = _brand_row(brands_view, key)
     hashtag = row.locator("td.hashtag-cell .hashtag-name")
@@ -186,7 +186,7 @@ def test_handle_links_show_the_handle_and_not_the_profile_url(
         )
 
     page.goto(f"{dashboard_base_url}/")
-    _nav(page).get_by_role("button", name="Brands", exact=True).click()
+    _nav(page).get_by_role("button", name="Brand Ledger", exact=True).click()
     row = _brand_row(_brands_view(page), key)
     cells = row.locator("td.handle-cell")
 
@@ -226,7 +226,7 @@ def test_editing_a_legacy_url_handle_keeps_its_profile_link(
         )
 
     page.goto(f"{dashboard_base_url}/")
-    _nav(page).get_by_role("button", name="Brands", exact=True).click()
+    _nav(page).get_by_role("button", name="Brand Ledger", exact=True).click()
     row = _brand_row(_brands_view(page), key)
     cell = row.locator("td.handle-cell").nth(CONNECTABLE_PLATFORMS.index("linkedin"))
     link = cell.get_by_role("link")
@@ -241,7 +241,7 @@ def test_editing_a_legacy_url_handle_keeps_its_profile_link(
     expect(page.locator("#brand-status")).to_contain_text(f"Saved {key}")
 
     page.reload()
-    _nav(page).get_by_role("button", name="Brands", exact=True).click()
+    _nav(page).get_by_role("button", name="Brand Ledger", exact=True).click()
     row = _brand_row(_brands_view(page), key)
     cell = row.locator("td.handle-cell").nth(CONNECTABLE_PLATFORMS.index("linkedin"))
     link = cell.get_by_role("link")
@@ -256,7 +256,7 @@ def test_archiving_removes_a_brand_until_include_archived_is_toggled(
     _create_brand(page, dashboard_base_url, key, "E2E Archived Brand")
 
     page.goto(f"{dashboard_base_url}/")
-    _nav(page).get_by_role("button", name="Brands", exact=True).click()
+    _nav(page).get_by_role("button", name="Brand Ledger", exact=True).click()
     brands_view = _brands_view(page)
 
     row = _brand_row(brands_view, key)
@@ -266,7 +266,7 @@ def test_archiving_removes_a_brand_until_include_archived_is_toggled(
 
     add_form = brands_view.get_by_role("group", name="Add brand")
     add_form.get_by_label("Include archived").check()
-    add_form.get_by_role("button", name="Refresh Brands", exact=True).click()
+    add_form.get_by_role("button", name="Refresh Ledger", exact=True).click()
 
     expect(row).to_be_visible()
     expect(row.locator(".chip.paused")).to_have_text("archived")

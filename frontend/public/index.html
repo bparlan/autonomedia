@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="dark">
-    <title>Autonomedia Control Dashboard</title>
+    <title>Darkwire</title>
     <link rel="stylesheet" href="/static/vendor/webtui/layers.css">
     <link rel="stylesheet" href="/static/vendor/webtui/base.css">
     <link rel="stylesheet" href="/static/vendor/webtui/theme-neon/theme-neon.css">
@@ -29,13 +29,12 @@
 
     <div class="layout">
         <aside id="sidebar" class="sidebar">
-            <h1 class="rail-title">
-                <span class="rail-brand">Autonomedia</span>
-                <span class="rail-subtitle">Control Dashboard</span>
+            <h1 class="rail-title" title="A quiet, local-first wire that surfaces what matters and keeps your channels alive on every platform.">
+                <span class="rail-subtitle">Stay on the wire, stay off the grind.</span>
+                <span class="rail-brand">Darkwire</span>
             </h1>
 
             <nav class="rail-nav" aria-label="Main navigation">
-                <div class="rail-section">Workspace</div>
                 <button type="button" class="nav-item" data-view="ideas" aria-current="page" aria-label="Ideas" aria-describedby="nav-ideas-status">
                     <span class="nav-label">Ideas</span>
                     <span class="nav-metric" id="nav-ideas-status"><span class="sr-only">Review </span><span class="status-value" id="status-review" data-tone="muted">—</span></span>
@@ -48,8 +47,8 @@
                     <span class="nav-label">Review</span>
                     <span class="nav-metric" id="nav-review-status"><span class="sr-only">Waiting </span><span class="status-value" id="status-reviewq" data-tone="muted">—</span></span>
                 </button>
-                <button type="button" class="nav-item" data-view="brands" aria-label="Brands">
-                    <span class="nav-label">Brands</span>
+                <button type="button" class="nav-item" data-view="brands" aria-label="Brand Ledger">
+                    <span class="nav-label">Brand Ledger</span>
                 </button>
                 <button type="button" class="nav-item" data-view="platforms" aria-label="Platforms" aria-describedby="nav-platforms-status">
                     <span class="nav-label">Platforms</span>
@@ -65,7 +64,6 @@
                 <button type="button" class="nav-item" data-view="timeline" aria-label="Timeline">
                     <span class="nav-label">Timeline</span>
                 </button>
-                <div class="rail-section">System</div>
                 <button type="button" class="nav-item" data-view="stats" aria-label="Stats">
                     <span class="nav-label">Stats</span>
                 </button>
@@ -75,7 +73,7 @@
             </nav>
 
             <section id="rail-live" class="rail-live" aria-label="Live status">
-                <div class="rail-section">Live</div>
+                <div class="live-box live-box--status">
                 <div class="live-status">
                     <div class="live-cell">
                         <span class="live-key">Mode</span>
@@ -96,17 +94,20 @@
                     <span class="live-key">Next up</span>
                     <p class="live-next" id="live-next">—</p>
                 </div>
-                <ul class="live-platforms" id="live-platforms" aria-label="Platform signals"></ul>
-                <div class="live-counts" id="live-counts" role="group" aria-label="Counts"></div>
-                <div class="live-block" id="live-alerts-block" hidden>
+                </div>
+                <div class="live-box">
+                    <ul class="live-platforms" id="live-platforms" aria-label="Platform signals"></ul>
+                    <div class="live-counts" id="live-counts" role="group" aria-label="Counts"></div>
+                </div>
+                <div class="live-box live-box--alerts" id="live-alerts-block" hidden>
                     <span class="live-key">Alerts</span>
                     <ul class="live-events live-alerts" id="live-alerts" aria-label="Alerts"></ul>
                 </div>
-                <div class="live-block" id="live-incidents-block" hidden>
+                <div class="live-box live-box--problems" id="live-incidents-block" hidden>
                     <span class="live-key">Problems in 24 h</span>
                     <ul class="live-events" id="live-incidents" aria-label="Problems in the last 24 hours"></ul>
                 </div>
-                <div class="live-block">
+                <div class="live-box live-box--activity">
                     <span class="live-key">Last activity</span>
                     <ol class="live-events" id="live-activity" aria-label="Last activity"></ol>
                 </div>
@@ -114,10 +115,15 @@
             </section>
 
             <div class="rail-footer">
+                <div class="status-version" role="status" aria-label="Version"><span class="status-key">v</span><span class="status-value" id="status-version" data-tone="muted">-</span></div>
                 <p class="rail-credit">developed by <a href="https://www.bparlan.com" target="_blank" rel="noopener noreferrer">@bparlan</a></p>
-                <div class="status-version" role="status" aria-label="Version"><span class="status-key">Version</span> <span class="status-value" id="status-version" data-tone="muted">-</span></div>
             </div>
         </aside>
+
+        <div class="activity-bar" id="activity-bar" role="status" aria-live="polite" aria-label="Activity">
+            <span class="activity-now" id="activity-now" data-tone="idle">Ready</span>
+            <span class="activity-background" id="activity-background"></span>
+        </div>
 
         <main class="main" id="main-content" tabindex="-1">
             <div id="halt-banner" class="halt-banner" role="alert" hidden>
@@ -234,9 +240,9 @@
                         <div class="filter-group">
                             <label for="ideas-status">Status</label>
                             <select id="ideas-status">
-                                <option value="">All statuses</option>
+                                <option value="" selected>All statuses</option>
                                 <option value="pending_rewrite">Needs draft</option>
-                                <option value="needs_review" selected>Needs review</option>
+                                <option value="needs_review">Needs review</option>
                                 <option value="ready_to_post">Ready</option>
                                 <option value="publishing">Publishing</option>
                                 <option value="published">Published</option>
@@ -433,9 +439,9 @@
                 </div>
             </section>
 
-            <section id="view-brands" class="view" role="region" aria-label="Brands view" hidden>
+            <section id="view-brands" class="view" role="region" aria-label="Brand Ledger view" hidden>
                 <div class="card">
-                    <h2 class="page-title">Brands</h2>
+                    <h2 class="page-title">Brand Ledger</h2>
                     <p id="brand-summary" class="view-summary" role="status" aria-live="polite">Loading counts…</p>
                     <p class="muted">Write <code>{{brand:key}}</code> in an idea body; the draft resolves it to the platform's ledger handle, or to the brand hashtag when that platform has no handle. Drafts never carry the token to a post box — an unknown brand blocks publishing.</p>
                     <div class="brand-add" role="group" aria-label="Add brand">
@@ -444,7 +450,7 @@
                             <label for="brand-include-archived">Include archived</label>
                         </div>
                         <button id="open-brand-dialog" type="button">Add brand</button>
-                        <button id="brand-refresh-btn" type="button">Refresh Brands</button>
+                        <button id="brand-refresh-btn" type="button">Refresh Ledger</button>
                     </div>
                     <dialog id="brand-dialog" class="app-dialog" aria-labelledby="brand-dialog-title">
                         <form method="dialog" class="dialog-form" id="brand-form">
