@@ -115,3 +115,30 @@ async def test_a_new_draft_tags_only_official_accounts():
     assert "@friend" not in bluesky["body"]
     assert "@BariaDAO" in x["body"]
     assert stray_mentions(x["body"], "x") == []
+
+
+def test_redraft_strays_redrafts_every_live_variant(monkeypatch, capsys):
+    from autonomedia.cli import main as cli_main
+    from autonomedia.content.mentions import stray_drafts
+    from autonomedia.core.database import save_content
+
+    monkeypatch.setattr(cli_main, "load_settings", lambda: None)
+    idea_id = store_idea("Baria", "Building @BariaDAO", ["bluesky"])
+    older = save_content(idea_id, "bluesky", "Old @BariaDAO line")["id"]
+    newer = save_content(idea_id, "bluesky", "Reserve @BariaDAO", new_line=True)["id"]
+    assert {row["id"] for row in stray_drafts()} == {older, newer}
+
+    cli_main.main(["redraft-strays", "--dry-run"])
+    assert stray_drafts() != []  # a dry run changes nothing
+
+    cli_main.main(["redraft-strays"])
+
+    assert stray_drafts() == []
+    replaced = {
+        row[0]
+        for row in get_pool().execute(
+            "SELECT replaces FROM contents WHERE replaces IS NOT NULL"
+        )
+    }
+    assert replaced == {older, newer}  # each exact variant, not only the newest
+    assert "redrafted 2, failed 0" in capsys.readouterr().out

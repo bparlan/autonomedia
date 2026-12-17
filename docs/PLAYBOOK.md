@@ -417,6 +417,14 @@ text), and the imported **Mentions** field goes through the ledger too.
 Older drafts that break the rule fail the **mentions** check in Review and
 cannot be published: redraft them.
 
+```bash
+uv run autonomedia-ideas redraft-strays --dry-run   # list them
+uv run autonomedia-ideas redraft-strays             # redraft each exact variant
+```
+
+A redraft that comes back as `template` is your idea text rendered verbatim
+(the model gateway did not answer); redraft it again later for a rewrite.
+
 ## Alerts (P5.5)
 
 The left panel's **Alerts** list shows what is wrong *right now*. Each

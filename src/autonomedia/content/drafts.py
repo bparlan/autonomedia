@@ -55,8 +55,12 @@ async def _generate_draft(
     avoid: list[str] | None = None,
     new_line: bool = False,
     earlier: list[str] | None = None,
+    replaces: str | None = None,
 ) -> dict[str, Any]:
     """Resolve handles, rewrite, render and store one new draft spec.
+
+    ``replaces`` names the variant this one continues (default: the pair's
+    newest live row), so an older variant line can be redrafted too.
 
     With ``new_line`` (a reserve variant) the model must have written it (the
     verbatim template would repeat earlier text, which D3 forbids) and it must
@@ -69,9 +73,7 @@ async def _generate_draft(
         # the topic plus the link, which the model (or the template) can carry.
         topic = (idea.get("topic") or "").strip()
         source_text = f"{topic}\n\n{idea['link_url']}".strip()
-    source, warnings, brand_hashtags = resolve_brands_with_tags(
-        source_text, platform
-    )
+    source, warnings, brand_hashtags = resolve_brands_with_tags(source_text, platform)
     # Only official accounts are tagged: the imported Mentions field goes
     # through the ledger, and the finished body is guarded below.
     ledger = Ledger()
@@ -122,6 +124,7 @@ async def _generate_draft(
         body,
         provider=rewrite.provider,
         model=rewrite.model,
+        replaces=replaces,
         new_line=new_line,
     )
     return _decorate(row, platform, warnings)
@@ -136,10 +139,13 @@ async def ensure_draft(idea: dict[str, Any], platform: str) -> dict[str, Any]:
 
 
 async def rerender_draft(
-    idea: dict[str, Any], platform: str
+    idea: dict[str, Any], platform: str, *, replaces: str | None = None
 ) -> dict[str, Any]:
-    """Generated from the current handles and append the result as a new spec."""
-    return await _generate_draft(idea, platform)
+    """Generated from the current handles and append the result as a new spec.
+
+    ``replaces`` redrafts that exact variant; by default the newest one.
+    """
+    return await _generate_draft(idea, platform, replaces=replaces)
 
 
 async def generate_variant(

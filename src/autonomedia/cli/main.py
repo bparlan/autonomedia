@@ -203,8 +203,10 @@ def cmd_reserve(args: argparse.Namespace) -> None:
         print(f"paused: {state['paused_reason']}")
     print(f"missing {state['missing']} variant(s) over {len(state['short'])} pair(s)")
     for row in state["short"][:OVERDUE_LINES]:
-        print(f"  {row['platform']:<15}{row['have']}/{state['reserve']}  "
-              f"{row['topic']} ({row['idea_id']})")
+        print(
+            f"  {row['platform']:<15}{row['have']}/{state['reserve']}  "
+            f"{row['topic']} ({row['idea_id']})"
+        )
     if len(state["short"]) > OVERDUE_LINES:
         print(f"  … and {len(state['short']) - OVERDUE_LINES} more (--json lists all)")
     print(f"queued jobs: {len(state['queued'])}")
@@ -238,8 +240,10 @@ def cmd_review(args: argparse.Namespace) -> None:
     for item in items:
         failed = [c["name"] for c in item["checks"] if not c["ok"]]
         verdict = "pass" if not failed else "FAIL " + ",".join(failed)
-        print(f"  {item['id']}  {item['platform']:<15}{item['spec_id']:<5}"
-              f"{verdict:<20}{item['idea_topic']} ({item['idea_id']})")
+        print(
+            f"  {item['id']}  {item['platform']:<15}{item['spec_id']:<5}"
+            f"{verdict:<20}{item['idea_topic']} ({item['idea_id']})"
+        )
 
 
 def cmd_reject(args: argparse.Namespace) -> None:
@@ -286,13 +290,66 @@ def cmd_forecast(args: argparse.Namespace) -> None:
     print(f"assumes {result['assumes']}")
     for pick in result["picks"]:
         owed = pick["overdue_days"]
-        why = "" if owed is None else (
-            "  owes first post" if owed == "never shown" else f"  overdue {owed} d"
+        why = (
+            ""
+            if owed is None
+            else (
+                "  owes first post" if owed == "never shown" else f"  overdue {owed} d"
+            )
         )
-        print(f"  {pick['at']}  {pick['platform']:<15}{pick['idea_topic']} "
-              f"({pick['idea_id']}){why}")
+        print(
+            f"  {pick['at']}  {pick['platform']:<15}{pick['idea_topic']} "
+            f"({pick['idea_id']}){why}"
+        )
     if not result["picks"]:
         print("  nothing would post")
+
+
+def cmd_redraft_strays(args: argparse.Namespace) -> None:
+    """Redraft every live draft that tags an account not in the Brand Ledger.
+
+    Each exact variant is redrafted (an approved one goes back to review);
+    nothing is posted. ``--dry-run`` only lists them.
+    """
+    from autonomedia.content.drafts import rerender_draft
+    from autonomedia.content.mentions import stray_drafts, stray_mentions
+
+    init_db()
+    found = stray_drafts()
+    print(f"{len(found)} draft(s) tag accounts that are not in the Brand Ledger")
+    if args.dry_run or not found:
+        for row in found:
+            print(
+                f"  {row['idea_id']:<22}{row['platform']:<16}{' '.join(row['strays'])}"
+            )
+        return
+
+    async def run() -> tuple[int, list[str]]:
+        done, failed = 0, []
+        for row in found:
+            idea = get_idea(row["idea_id"])
+            label = f"{row['idea_id']} {row['platform']}"
+            if idea is None:
+                failed.append(f"{label}: idea not found")
+                continue
+            try:
+                draft = await rerender_draft(idea, row["platform"], replaces=row["id"])
+            except Exception as exc:  # noqa: BLE001 - report and carry on
+                failed.append(f"{label}: {exc}")
+                print(f"  ✗ {label}: {exc}")
+                continue
+            left = stray_mentions(draft["body"], row["platform"])
+            done += 1
+            print(
+                f"  ✓ {label} -> {draft['spec_id']} ({draft['provider']})"
+                + (f"  still: {' '.join(left)}" if left else "")
+            )
+        return done, failed
+
+    done, failed = asyncio.run(run())
+    print(f"redrafted {done}, failed {len(failed)}; nothing was posted")
+    if failed:
+        sys.exit(1)
 
 
 ALERT_ITEMS_SHOWN = 5
@@ -715,6 +772,13 @@ def build_parser() -> argparse.ArgumentParser:
     forecast_parser.add_argument("--days", type=int, default=7)
     forecast_parser.add_argument("--json", action="store_true", help="Print JSON")
     forecast_parser.set_defaults(func=cmd_forecast)
+
+    strays_parser = subparsers.add_parser(
+        "redraft-strays",
+        help="Redraft drafts that tag accounts not in the Brand Ledger",
+    )
+    strays_parser.add_argument("--dry-run", action="store_true", help="Only list them")
+    strays_parser.set_defaults(func=cmd_redraft_strays)
 
     alerts_parser = subparsers.add_parser(
         "alerts", help="Alert rules that hold now (exit 1 on an error)"

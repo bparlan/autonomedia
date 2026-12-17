@@ -134,4 +134,38 @@ def guard_mentions(
     return result, changes
 
 
-__all__ = ["Ledger", "guard_mentions", "ledger_mentions", "stray_mentions"]
+# Drafts that went out, or can never go out, are history: not redrafted.
+_SETTLED_STATES = frozenset({"published", "used", "archived"})
+
+
+def stray_drafts() -> list[dict[str, Any]]:
+    """Every live, unpublished draft that tags an account not in the ledger."""
+    from autonomedia.core.database import list_contents
+    from autonomedia.lifecycle import with_states
+
+    ledger = Ledger()
+    found = []
+    for row in with_states(list_contents(latest_only=True, limit=None)):
+        if row["state"] in _SETTLED_STATES:
+            continue
+        strays = stray_mentions(row["body"], row["platform"], ledger)
+        if strays:
+            found.append(
+                {
+                    "id": row["id"],
+                    "idea_id": row["idea_id"],
+                    "platform": row["platform"],
+                    "state": row["state"],
+                    "strays": strays,
+                }
+            )
+    return found
+
+
+__all__ = [
+    "Ledger",
+    "guard_mentions",
+    "ledger_mentions",
+    "stray_drafts",
+    "stray_mentions",
+]
