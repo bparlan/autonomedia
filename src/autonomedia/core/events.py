@@ -87,6 +87,11 @@ _KINDS: tuple[EventKind, ...] = (
     EventKind(
         "idea.archived", INFO, "an idea was archived: hidden, never posted, kept whole"
     ),
+    EventKind(
+        "idea.edited",
+        INFO,
+        "the operator changed an idea's topic or base content; drafts keep theirs",
+    ),
     EventKind("idea.unarchived", INFO, "an archived idea was brought back"),
     EventKind(
         "content.rejected", INFO, "the operator rejected a draft in review; it is kept"

@@ -40,7 +40,10 @@ def test_create_idea_then_preview_rewrites(
     expect(page.get_by_text("E2E Launch Topic", exact=True).first).to_be_visible()
 
     with page.expect_response("**/api/ideas/*/preview") as post_response_info:
-        page.locator('.idea-row [data-idea-role="generate"]').click()
+        # Its own row: other tests leave ideas without drafts too.
+        page.locator(".idea-row").filter(has_text="E2E Launch Topic").locator(
+            '[data-idea-role="generate"]'
+        ).click()
     assert post_response_info.value.ok
     assert "mastodon" in post_response_info.value.json()["results"]
 

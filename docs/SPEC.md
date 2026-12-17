@@ -251,6 +251,22 @@ These are requirements, not descriptions; each has a test in
   one alert per platform. The rail's `alerts` are these; its `incidents` are the last 24 h of
   warning/error events. `GET /api/alerts`; CLI `alerts [--json|--rules]`, exit 1 on an error
   (`tests/unit/test_alerts.py`).
+- **INV-35 — Editing an idea never rewrites its drafts.** `PATCH /api/ideas/{id}` changes the
+  topic and/or base content and records `idea.edited` with the changed fields; drafts keep their
+  text and approvals. When the base content changed, it returns the platforms whose live draft came
+  from the old text (`drafted`), and the page offers to redraft them through the rerender route,
+  which continues each line and sends an approved draft back to review. `unknown_brands` names
+  `{{brand:key}}` tokens no brand has; the idea is saved, the drafts would block
+  (`tests/unit/test_idea_edit.py`).
+- **INV-36 — Ideas name brands with tokens; typed handles are found, never rewritten silently.**
+  `content/brand_usage.py` matches a typed `@mention` to a brand when, ignoring case, it equals the
+  key, the display name without spaces, or a stored handle (with or without `@`, or the local part
+  of `@user@instance`); e-mails, URL paths and hashtags are not mentions. `GET /api/brands/usage`
+  reports per brand the ideas using its token, the ideas typing it, and the missing handles those
+  ideas need on their targeted platforms (`fill_first`, most-needed first), plus typed mentions no
+  brand matches (`untracked`). Ideas carry `typed_brands`. Only an operator action converts:
+  `POST /api/ideas/{id}/brand-tokens` replaces matched mentions with tokens through `edit_idea`
+  (INV-35: drafts kept, `drafted` returned for a redraft offer) (`tests/unit/test_brand_usage.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

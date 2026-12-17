@@ -1,10 +1,12 @@
 """Brands router: one handle per platform, rendered into every draft."""
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from autonomedia.content import brand_usage
 from autonomedia.core.config import CONNECTABLE_PLATFORMS
 from autonomedia.core.database import (
     async_archive_brand,
@@ -51,6 +53,12 @@ async def brand_tokens() -> list[str]:
 async def coverage() -> list[dict[str, Any]]:
     """Active brands and the connectable platforms they have no handle on."""
     return await async_brand_coverage()
+
+
+@router.get("/usage")
+async def usage() -> dict[str, Any]:
+    """Which ideas use each brand (token or typed), and the handles they need."""
+    return await asyncio.to_thread(brand_usage.usage)
 
 
 @router.post("", status_code=201)

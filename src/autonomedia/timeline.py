@@ -28,6 +28,7 @@ PAST_KINDS = (
     "content.rejected",
     "rewrite.generated",
     "idea.archived",
+    "idea.edited",
 )
 PAST_LIMIT = 300
 CACHE_SECONDS = 120.0

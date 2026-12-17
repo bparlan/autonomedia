@@ -95,6 +95,7 @@ files = [
     "src/autonomedia/reserve.py",
     "src/autonomedia/review.py",
     "src/autonomedia/alerts.py",
+    "src/autonomedia/content/brand_usage.py",
     "src/autonomedia/forecast.py",
     "src/autonomedia/timeline.py",
     "src/autonomedia/worker.py",

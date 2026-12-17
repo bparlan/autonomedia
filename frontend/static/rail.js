@@ -4,6 +4,8 @@
 // tab is hidden and refreshed the moment it becomes visible again. The server
 // decides every signal; this module only renders what it is given.
 
+import { platformIcon } from './icons.js';
+
 const POLL_MS = 20000;
 const ALERTS_SHOWN = 6;
 const SCHEDULER_LABELS = {
@@ -138,17 +140,21 @@ function renderNext(data, now) {
 function renderPlatforms(data) {
     const list = byId('live-platforms');
     list.replaceChildren();
+    // One tile per platform: the icon carries the signal colour, the line
+    // under it today's posts against the cap; the reason is in the tooltip.
     for (const item of data.platforms || []) {
         const row = el('li', 'live-platform');
         row.dataset.signal = item.signal;
-        row.title = `${item.label}: ${item.reason}`;
-        const dot = el('span', `signal signal--${item.signal}`);
-        dot.setAttribute('aria-hidden', 'true');
-        const name = el('span', 'live-platform-name', item.label);
-        const state = el('span', 'sr-only', ` ${SIGNAL_WORDS[item.signal] || item.signal}, ${item.reason},`);
+        row.dataset.platform = item.platform;
+        row.title = `${item.label}: ${SIGNAL_WORDS[item.signal] || item.signal} (${item.reason})`
+            + ` · ${item.today}/${item.cap ?? '—'} today`;
+        row.addEventListener('click', () => {
+            document.querySelector('.nav-item[data-view="platforms"]')?.click();
+        });
+        const name = el('span', 'sr-only', `${item.label}, ${SIGNAL_WORDS[item.signal] || item.signal}, ${item.reason},`);
         const usage = el('span', 'live-usage', `${item.today}/${item.cap ?? '—'}`);
         usage.setAttribute('aria-label', `${item.today} of ${item.cap ?? 'no'} posts today`);
-        row.append(dot, name, state, usage);
+        row.append(platformIcon(item.platform), name, usage);
         list.append(row);
     }
 }

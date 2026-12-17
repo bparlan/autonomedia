@@ -8,6 +8,8 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from autonomedia.content import brand_usage
+from autonomedia.content.brands import unknown_brand_keys
 from autonomedia.content.drafts import ensure_draft
 from autonomedia.content.render import decorate_draft
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORMS
@@ -17,6 +19,7 @@ from autonomedia.core.database import (
     async_approve_idea,
     async_approve_latest_contents_for_idea,
     async_archive_idea,
+    async_edit_idea,
     async_get_idea,
     async_get_ideas_by_status,
     async_get_post_history,
@@ -54,6 +57,13 @@ class IdeaCreate(BaseModel):
     lifetime_days: float | None = Field(default=None, gt=0)
     kind: Literal["one_shot", "recurring"] = ONE_SHOT
     max_gap_days: float | None = Field(default=None, gt=0, le=MAX_GAP_DAYS_LIMIT)
+
+
+class IdeaEdit(BaseModel):
+    """Omitted fields stay as they are."""
+
+    topic: str | None = Field(default=None, min_length=1, max_length=200)
+    base_content: str | None = None
 
 
 class IdeaKind(BaseModel):
@@ -189,6 +199,7 @@ async def list_ideas(
     contents = await async_latest_contents_for_ideas(idea_ids)
     flat = [row for rows in contents.values() for row in rows]
     eligible = await asyncio.to_thread(eligible_ids) if flat else set()
+    aliases = await asyncio.to_thread(brand_usage.current_aliases)
     results: list[dict[str, Any]] = []
     for idea in ideas:
         serialized = _serialize_idea(idea)
@@ -204,6 +215,10 @@ async def list_ideas(
                 "contents": drafts,
                 "platform_states": states,
                 "coverage": _coverage(states),
+                # Handles typed by hand that a brand token could carry.
+                "typed_brands": brand_usage.typed_brands(
+                    idea.get("base_content") or "", aliases
+                ),
             }
         )
     return results
@@ -360,6 +375,66 @@ async def archive_idea(idea_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Idea not found")
     logger.info(f"Archived idea {idea_id}")
     return _serialize_idea(idea)
+
+
+@router.patch("/{idea_id}")
+async def edit_idea(idea_id: str, payload: IdeaEdit) -> dict[str, Any]:
+    """Change an idea's topic or base content; drafts keep their text.
+
+    ``drafted`` lists the platforms whose live draft was written from the old
+    text, so the operator can redraft them (``POST
+    /api/contents/{idea}/{platform}/rerender``). ``unknown_brands`` lists
+    ``{{brand:key}}`` tokens no brand has: saved, but a draft would block.
+    """
+    await async_init_db()
+    topic = payload.topic.strip() if payload.topic is not None else None
+    if topic == "":
+        raise HTTPException(status_code=422, detail="topic must not be empty")
+    body = payload.base_content
+    if body is not None and not body.strip():
+        raise HTTPException(status_code=422, detail="base content must not be empty")
+    result = await async_edit_idea(idea_id, topic=topic, base_content=body)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    idea, changed = result
+    drafted: list[str] = []
+    if "base_content" in changed:
+        latest = await async_latest_contents_for_ideas([idea_id])
+        drafted = sorted({row["platform"] for row in latest.get(idea_id, [])})
+    logger.info(f"Edited idea {idea_id}: {', '.join(changed) or 'no change'}")
+    return {
+        "idea": _serialize_idea(idea),
+        "changed": changed,
+        "drafted": drafted,
+        "unknown_brands": await asyncio.to_thread(
+            unknown_brand_keys, idea.get("base_content") or ""
+        ),
+    }
+
+
+@router.post("/{idea_id}/brand-tokens")
+async def use_brand_tokens(idea_id: str) -> dict[str, Any]:
+    """Replace the handles typed in the base content with brand tokens.
+
+    Same answer as ``PATCH``: drafts keep their text, ``drafted`` lists the
+    platforms to offer a redraft for; ``converted`` lists what changed.
+    """
+    await async_init_db()
+    result = await asyncio.to_thread(brand_usage.convert_idea, idea_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    idea, changed, converted = result
+    drafted: list[str] = []
+    if changed:
+        latest = await async_latest_contents_for_ideas([idea_id])
+        drafted = sorted({row["platform"] for row in latest.get(idea_id, [])})
+    logger.info(f"Brand tokens for idea {idea_id}: {len(converted)} converted")
+    return {
+        "idea": _serialize_idea(idea),
+        "changed": changed,
+        "converted": converted,
+        "drafted": drafted,
+    }
 
 
 @router.post("/{idea_id}/unarchive")

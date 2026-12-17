@@ -44,6 +44,7 @@ __all__ = [
     "remove_idea_platform",
     "archive_idea",
     "unarchive_idea",
+    "edit_idea",
     "async_approve_content",
     "async_approve_idea",
     "async_approve_latest_contents_for_idea",
@@ -804,6 +805,44 @@ def archive_idea(idea_id: str) -> dict[str, Any] | None:
         _event(conn, "idea.archived", idea_id=idea_id)
         conn.commit()
     return get_idea(idea_id)
+
+
+def edit_idea(
+    idea_id: str,
+    *,
+    topic: str | None = None,
+    base_content: str | None = None,
+) -> tuple[dict[str, Any], list[str]] | None:
+    """Change an idea's topic and/or base content; ``None`` leaves a field.
+
+    Forward-looking like the policy: stored drafts keep their text and
+    approvals until the operator redrafts them, and history is untouched.
+    Returns ``(idea, changed field names)``, or ``None`` when it is unknown.
+    """
+    with _db_lock:
+        conn = get_pool()
+        row = conn.execute(
+            "SELECT topic, base_content FROM ideas WHERE id = ?", (idea_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        wanted = {"topic": topic, "base_content": base_content}
+        changed = [
+            name
+            for name, value in wanted.items()
+            if value is not None and value != (row[name] or "")
+        ]
+        if changed:
+            assignments = ", ".join(f"{name} = ?" for name in changed)
+            conn.execute(
+                f"UPDATE ideas SET {assignments} WHERE id = ?",
+                (*(wanted[name] for name in changed), idea_id),
+            )
+            _event(conn, "idea.edited", idea_id=idea_id, fields=changed)
+            conn.commit()
+    idea = get_idea(idea_id)
+    assert idea is not None
+    return idea, changed
 
 
 def unarchive_idea(idea_id: str) -> dict[str, Any] | None:
@@ -2569,6 +2608,7 @@ async_add_idea_platform = _to_async(add_idea_platform)
 async_remove_idea_platform = _to_async(remove_idea_platform)
 async_archive_idea = _to_async(archive_idea)
 async_unarchive_idea = _to_async(unarchive_idea)
+async_edit_idea = _to_async(edit_idea)
 async_set_platform_publish_state = _to_async(set_platform_publish_state)
 async_get_ready_ideas = _to_async(get_ready_ideas)
 async_record_post = _to_async(record_post)

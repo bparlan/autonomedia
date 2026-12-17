@@ -81,6 +81,17 @@ def resolve_brands_with_tags(
     return _resolve(text, platform)
 
 
+def unknown_brand_keys(text: str) -> list[str]:
+    """Keys of ``{{brand:key}}`` tokens in ``text`` that no active brand has."""
+    index = brand_index()
+    unknown: dict[str, str] = {}  # casefolded key -> first spelling seen
+    for raw in BRAND_TOKEN.findall(text or ""):
+        key = raw.strip()
+        if key.casefold() not in index:
+            unknown.setdefault(key.casefold(), key)
+    return list(unknown.values())
+
+
 def unresolved_warnings(text: str) -> list[Warning]:
     """Describe every unresolved marker already stored in a draft body."""
     keys = dict.fromkeys(
@@ -102,6 +113,7 @@ __all__ = [
     "UNRESOLVED_CLOSE",
     "UNRESOLVED_MARKER",
     "resolve_brands",
+    "unknown_brand_keys",
     "resolve_brands_with_tags",
     "unresolved_warnings",
 ]

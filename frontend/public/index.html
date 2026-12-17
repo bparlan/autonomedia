@@ -76,17 +76,19 @@
 
             <section id="rail-live" class="rail-live" aria-label="Live status">
                 <div class="rail-section">Live</div>
-                <div class="live-line">
-                    <span class="live-key">Mode</span>
-                    <span class="live-value" data-testid="live-mode" id="live-mode">—</span>
-                </div>
-                <div class="live-line">
-                    <span class="live-key">Window</span>
-                    <span class="status-value" data-testid="live-window" id="live-window" data-tone="muted">—</span>
-                </div>
-                <div class="live-line">
-                    <span class="live-key">Scheduler</span>
-                    <span class="status-value" data-testid="live-scheduler" id="live-scheduler" data-tone="muted">—</span>
+                <div class="live-status">
+                    <div class="live-cell">
+                        <span class="live-key">Mode</span>
+                        <span class="live-value" data-testid="live-mode" id="live-mode">—</span>
+                    </div>
+                    <div class="live-cell">
+                        <span class="live-key">Window</span>
+                        <span class="status-value" data-testid="live-window" id="live-window" data-tone="muted">—</span>
+                    </div>
+                    <div class="live-cell">
+                        <span class="live-key">Scheduler</span>
+                        <span class="status-value" data-testid="live-scheduler" id="live-scheduler" data-tone="muted">—</span>
+                    </div>
                 </div>
                 <p class="live-note" id="live-scheduler-detail"></p>
                 <p class="live-halt" data-testid="live-halt" id="live-halt" hidden></p>
@@ -148,6 +150,11 @@
                             <div class="form-group">
                                 <label for="content-input">Content</label>
                                 <textarea id="content-input" rows="3" placeholder="Base content to render per platform"></textarea>
+                                <div class="brand-insert">
+                                    <label for="create-brand" class="sr-only">Insert brand into content</label>
+                                    <select id="create-brand"><option value="">Insert brand…</option></select>
+                                    <span class="muted brand-summary" id="create-brands" role="status" aria-live="polite"></span>
+                                </div>
                             </div>
                             <div class="form-row">
                                 <div class="form-group">
@@ -191,6 +198,31 @@
                             <button id="create-btn" class="primary" type="button" aria-label="Create Idea button">Create Idea</button>
                         </div>
                     </div>
+                </dialog>
+
+                <dialog id="idea-edit-dialog" class="app-dialog wide" aria-labelledby="idea-edit-title">
+                    <form method="dialog" class="dialog-form" id="idea-edit-form">
+                        <h2 id="idea-edit-title">Edit idea</h2>
+                        <div class="form-group">
+                            <label for="idea-edit-topic">Topic</label>
+                            <input type="text" id="idea-edit-topic" maxlength="200">
+                        </div>
+                        <div class="form-group">
+                            <label for="idea-edit-content">Base content</label>
+                            <textarea id="idea-edit-content" rows="9"></textarea>
+                            <div class="brand-insert">
+                                <label for="idea-edit-brand" class="sr-only">Insert brand into base content</label>
+                                <select id="idea-edit-brand"><option value="">Insert brand…</option></select>
+                                <span class="muted brand-summary" id="idea-edit-brands" role="status" aria-live="polite"></span>
+                            </div>
+                            <p class="muted">A brand token becomes the brand's handle on each platform, or its hashtag where it has none. Saving keeps existing drafts; you are offered a redraft next.</p>
+                        </div>
+                        <p id="idea-edit-status" class="form-error" role="status" aria-live="polite"></p>
+                        <div class="dialog-actions">
+                            <button id="idea-edit-cancel" type="button">Cancel</button>
+                            <button id="idea-edit-save" type="submit" class="primary">Save idea</button>
+                        </div>
+                    </form>
                 </dialog>
 
                 <div class="card" role="region" aria-label="Ideas list">
@@ -440,6 +472,7 @@
                     </dialog>
                     <p id="brand-status" class="muted" role="status" aria-live="polite"></p>
                     <p id="brand-coverage" class="coverage-line muted"></p>
+                    <div id="brand-usage" class="brand-usage" role="region" aria-label="Brand use"></div>
                     <div class="table-wrap">
                         <table class="brand-table">
                             <thead>

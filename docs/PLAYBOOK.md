@@ -364,6 +364,34 @@ uv run autonomedia-ideas forecast            # next 7 days
 uv run autonomedia-ideas forecast --days 14
 ```
 
+## Editing an idea
+
+Open the idea's row and press **Edit idea** to change its topic or base
+content. **Insert brand…** puts a `{{brand:key}}` token at the cursor; the
+line under it names the brands the text uses and flags tokens no brand has.
+Prefer a token to typing `@handle`: the token becomes the brand's handle on
+each platform (or its hashtag where you have no handle for it). Saving keeps
+the drafts; when the base content changed you are asked whether to redraft
+the platforms written from the old text. A redrafted approved draft goes back
+to review; nothing is posted.
+
+## Brand use
+
+The **Brands** page shows how your ideas use each brand: *in N ideas* (by
+token) and *typed in N* (a handle typed by hand, which goes out verbatim on
+every platform).
+
+* **Typed by hand** lists those ideas. **Use tokens** converts one idea;
+  **Use tokens in all** converts every listed idea. Drafts keep their text:
+  redraft from the idea's row (or accept the offer after a single
+  conversion) to get each platform's own handle. An idea row shows the same
+  note with a **Use brand tokens** button.
+* **Fill these handles first** ranks the missing handles your ideas would
+  use. Without one, the token becomes the brand hashtag on that platform;
+  those table cells read *needed · N*.
+* **Handles with no brand** lists typed mentions that match no brand; **Add
+  as brand** starts one with that key.
+
 ## Alerts (P5.5)
 
 The left panel's **Alerts** list shows what is wrong *right now*. Each
