@@ -204,7 +204,7 @@ def test_recent_publish_inside_the_rate_window_is_rate_limited(db, monkeypatch) 
     finish_publish_attempt(attempt_id, content_id, PUBLISHED, url="https://m/@o/1")
 
     with pytest.raises(PublishRateLimited, match="minimum gap|rate limited"):
-        check_publish_ready(content_id)
+        check_publish_ready(content_id, repost=True)
 
 
 def test_publish_older_than_the_rate_window_passes(db, monkeypatch) -> None:
@@ -220,10 +220,66 @@ def test_publish_older_than_the_rate_window_passes(db, monkeypatch) -> None:
     conn.commit()
     monkeypatch.setenv("PUBLISH_MIN_INTERVAL_SECONDS", "60")
 
-    content, idea = check_publish_ready(content_id)
+    content, idea = check_publish_ready(content_id, repost=True)
 
     assert content["id"] == content_id
     assert idea["id"] == idea_id
+
+
+def test_an_already_published_content_is_refused_without_repost(db) -> None:
+    _idea_id, content_id = make_ready_content()
+    attempt_id = claim_content_for_publish(content_id)
+    assert attempt_id is not None
+    finish_publish_attempt(attempt_id, content_id, PUBLISHED, url="https://m/@o/1")
+
+    with pytest.raises(PublishConflict, match="already published") as refused:
+        check_publish_ready(content_id)
+
+    assert "https://m/@o/1" in str(refused.value)
+    assert f"publish --repost {content_id}" in str(refused.value)
+    content, _idea = check_publish_ready(content_id, repost=True)
+    assert content["id"] == content_id
+
+
+def test_a_failed_or_needs_review_attempt_does_not_count_as_published(db) -> None:
+    _idea_id, content_id = make_ready_content()
+    attempt_id = claim_content_for_publish(content_id)
+    assert attempt_id is not None
+    finish_publish_attempt(attempt_id, content_id, NEEDS_REVIEW, error="unproven")
+
+    content, _idea = check_publish_ready(content_id)
+
+    assert content["id"] == content_id
+
+
+async def test_run_publish_refuses_a_manual_repeat_but_not_the_scheduler(
+    db, monkeypatch
+) -> None:
+    from autonomedia.publish import publish as publish_module
+
+    _idea_id, content_id = make_ready_content()
+    attempt_id = claim_content_for_publish(content_id)
+    assert attempt_id is not None
+    finish_publish_attempt(attempt_id, content_id, PUBLISHED, url="https://m/@o/1")
+    seen: list[bool] = []
+    real = publish_module.check_publish_ready
+
+    def spy(cid: str, *, repost: bool = False):
+        seen.append(repost)
+        return real(cid, repost=repost)
+
+    monkeypatch.setattr(publish_module, "check_publish_ready", spy)
+    manual = await publish_module.run_publish(content_id, "manual")
+    assert manual["outcome"] == "rejected"
+    assert "already published" in manual["error"]
+
+    # The scheduler keeps its own repeat policy until plan P3.3.
+    async def dead_session(platform: str):
+        return {"status": "expired", "reason": "test stops here"}
+
+    monkeypatch.setattr(publish_module.sessions, "ensure_live", dead_session)
+    await publish_module.run_publish(content_id, "scheduler")
+    assert seen == [False, True]
 
 
 def test_editing_a_stored_draft_revokes_its_approval(db) -> None:

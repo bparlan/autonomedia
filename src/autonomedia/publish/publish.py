@@ -196,12 +196,17 @@ def _ignore_manual_blocks(block: str) -> bool:
 
 
 def check_publish_ready(
-    content_id: str,
+    content_id: str, *, repost: bool = False
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Validate every manual gate with no side effects.
 
     Returns the approved content and its idea. The scheduler's halt does not
     stop an explicit operator publish; it only stops the loop.
+
+    A content that already has a published attempt is refused unless
+    ``repost`` is set: a repeat is a fresh rewrite (D3), so posting the same
+    row twice is a stray click, not a plan. The override is CLI-only
+    (``autonomedia-ideas publish --repost``).
     """
     if not settings.publish_enabled:
         raise PublishDisabled("publishing is disabled (PUBLISH_ENABLED=false)")
@@ -260,6 +265,13 @@ def check_publish_ready(
         if entry.get("content_id") == content_id
     ]
     published = [entry for entry in history if entry["status"] == PUBLISHED]
+    if published and not repost:
+        link = published[0].get("published_url") or "no link recorded"
+        raise PublishConflict(
+            f"already published on {platform} ({link}); a repeat needs a fresh "
+            "rewrite. To post this same text again on purpose, run "
+            f"autonomedia-ideas publish --repost {content_id}"
+        )
     if published:
         elapsed = _age_seconds(published[0].get("last_posted_at"))
         interval = settings.publish_min_interval_seconds
@@ -539,10 +551,19 @@ async def _publish_one(
         return await _confirm_publish(page, handler, body, profile_dir, platform)
 
 
-async def run_publish(content_id: str, trigger: str = "manual") -> dict[str, Any]:
-    """Run one publish attempt for one content row and return its outcome."""
+async def run_publish(
+    content_id: str, trigger: str = "manual", *, repost: bool = False
+) -> dict[str, Any]:
+    """Run one publish attempt for one content row and return its outcome.
+
+    The scheduler keeps its own repeat policy until variants are spent per
+    platform (plan P3.3), so only manual triggers get the already-published
+    refusal.
+    """
     try:
-        content, _idea = check_publish_ready(content_id)
+        content, _idea = check_publish_ready(
+            content_id, repost=repost or trigger == "scheduler"
+        )
     except PublishError as exc:
         logger.warning(f"Publish rejected for {content_id}: {exc}")
         return {

@@ -270,11 +270,13 @@ def cmd_stats(args: argparse.Namespace) -> None:
 def cmd_publish(args: argparse.Namespace) -> None:
     """Publish one approved content explicitly; this clicks Publish."""
     if not args.yes:
-        answer = input(f"Publish content {args.content_id} now? [y/N] ")
+        again = " AGAIN (same text, already published)" if args.repost else ""
+        answer = input(f"Publish content {args.content_id}{again} now? [y/N] ")
         if answer.strip().lower() not in {"y", "yes"}:
             print("cancelled")
             return
-    print(json.dumps(asyncio.run(run_publish(args.content_id, "cli")), indent=2))
+    result = asyncio.run(run_publish(args.content_id, "cli", repost=args.repost))
+    print(json.dumps(result, indent=2))
 
 
 def cmd_record_link(args: argparse.Namespace) -> None:
@@ -441,6 +443,11 @@ def build_parser() -> argparse.ArgumentParser:
     publish_parser.add_argument("content_id")
     publish_parser.add_argument(
         "--yes", action="store_true", help="Skip the confirmation prompt"
+    )
+    publish_parser.add_argument(
+        "--repost",
+        action="store_true",
+        help="Post this same text again although it is already published",
     )
     publish_parser.set_defaults(func=cmd_publish)
 

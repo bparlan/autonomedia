@@ -124,3 +124,47 @@ def test_a_needs_review_attempt_offers_record_the_real_link(
             "button", name=f"Correct the link of the linkedin post for {idea_id}"
         )
     ).to_be_visible()
+
+
+def test_an_already_published_draft_offers_no_second_publish(
+    page: Page, dashboard_base_url: str
+) -> None:
+    """A repeat is a fresh rewrite: once posted, the row shows why instead of
+    a button. The published count is stubbed (the E2E server never publishes)."""
+    created = page.request.post(
+        f"{dashboard_base_url}/api/ideas",
+        data={
+            "topic": "Published once e2e",
+            "content": "A body.",
+            "platforms": ["bluesky"],
+        },
+    ).json()
+    idea_id = created["idea_id"]
+    page.request.post(
+        f"{dashboard_base_url}/api/ideas/{idea_id}/platforms/bluesky/draft"
+    )
+    page.request.post(f"{dashboard_base_url}/api/ideas/{idea_id}/approve-drafts")
+
+    def published_once(route) -> None:
+        rows = route.fetch().json()
+        for row in rows:
+            if row["idea_id"] == idea_id:
+                row["published_count"] = 1
+        route.fulfill(json=rows)
+
+    page.route("**/api/contents?*", published_once)
+    page.goto(f"{dashboard_base_url}/")
+    page.get_by_role("navigation", name="Main navigation").get_by_role(
+        "button", name="Contents", exact=True
+    ).click()
+    view = page.get_by_role("region", name="Contents view")
+    view.get_by_role("textbox", name="Search").fill("Published once e2e")
+    view.get_by_role("button", name="Apply filters", exact=True).click()
+    view.get_by_role("row").filter(has_text="Published once e2e").first.click()
+
+    expect(
+        view.get_by_text("Published; a repeat needs a fresh rewrite")
+    ).to_be_visible()
+    expect(
+        view.get_by_role("button", name=f"Publish the bluesky draft for {idea_id} now")
+    ).to_have_count(0)

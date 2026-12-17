@@ -1775,6 +1775,9 @@ def list_contents(
                    CASE WHEN c.paused_at IS NOT NULL THEN 'paused'
                         WHEN c.approved_at IS NOT NULL THEN 'approved'
                         ELSE 'draft' END AS draft_status,
+                   (SELECT COUNT(*) FROM post_history p
+                    WHERE p.content_id = c.id AND p.status = 'published')
+                       AS published_count,
                    ROW_NUMBER() OVER (
                        PARTITION BY c.idea_id, c.platform
                        ORDER BY CAST(SUBSTR(c.spec_id, 2) AS INTEGER) DESC
@@ -1785,7 +1788,7 @@ def list_contents(
         )
         SELECT id, idea_id, idea_topic, platform, spec_id, provider, model,
                body, approved_at, paused_at, created_at, draft_status,
-               (rank = 1) AS is_latest
+               published_count, (rank = 1) AS is_latest
         FROM ranked
         {outer_where}
         ORDER BY idea_topic COLLATE NOCASE, platform, rank DESC

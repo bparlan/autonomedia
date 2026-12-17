@@ -1572,7 +1572,15 @@ function contentActionRow(draft, versionsHost) {
     );
     stateButton.addEventListener('click', () => setContentState(draft.id, stateAction, stateButton));
     actions.appendChild(stateButton);
-    if (draft.draft_status === 'approved') {
+    if (draft.draft_status === 'approved' && draft.published_count > 0) {
+        // Posted once already: a repeat is a fresh rewrite, so the page offers
+        // no second click. The deliberate override lives in the CLI.
+        const done = document.createElement('span');
+        done.className = 'muted';
+        done.textContent = 'Published; a repeat needs a fresh rewrite';
+        done.title = `To post this same text again: autonomedia-ideas publish --repost ${draft.id}`;
+        actions.appendChild(done);
+    } else if (draft.draft_status === 'approved') {
         const publishBtn = document.createElement('button');
         publishBtn.type = 'button';
         publishBtn.className = 'primary';

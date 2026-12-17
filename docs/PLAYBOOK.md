@@ -258,6 +258,19 @@ Watch the content or `GET /api/ideas/<id>/posts` for the outcome:
 | `409` before launch | Disabled, unapproved, paused, already claimed, no draft, unresolved brand token, or platform not enabled | Fix the gate; nothing was posted |
 | `429` before launch | Inside `PUBLISH_MIN_INTERVAL_SECONDS` | Wait; nothing was posted |
 
+**A draft posts once.** After a published attempt, Contents shows *Published;
+a repeat needs a fresh rewrite* instead of **Publish now**, and the API and
+retry route answer `409 already published`. A repeat is a new, approved
+rewrite (plan D3). To post the same text again on purpose, use the CLI, which
+is the operator's override surface:
+
+```bash
+uv run autonomedia-ideas publish --repost <content-id>
+```
+
+The scheduler is not affected yet: it keeps its repeat policy until variants
+are spent per platform (plan P3.3).
+
 ## Brand handles and re-render (M24)
 
 The Brands view is the only source of `@handles`. Add a brand and give it one
