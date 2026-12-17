@@ -49,7 +49,7 @@ from autonomedia.core.status import (
     NEEDS_REVIEW,
     PUBLISHED,
 )
-from autonomedia.scheduler import schedule_view
+from autonomedia.scheduler import SPENT_REASON, schedule_view
 
 logger = logging.getLogger("publish")
 
@@ -192,6 +192,7 @@ def _ignore_manual_blocks(block: str) -> bool:
     return block.startswith(("halted:", "platform halted:")) or block in (
         "repeat not due",
         "first post not confirmed",  # a manual publish is how the first one happens
+        SPENT_REASON,  # the already-published check below names the CLI override
     )
 
 
@@ -556,14 +557,11 @@ async def run_publish(
 ) -> dict[str, Any]:
     """Run one publish attempt for one content row and return its outcome.
 
-    The scheduler keeps its own repeat policy until variants are spent per
-    platform (plan P3.3), so only manual triggers get the already-published
-    refusal.
+    A published variant is spent (D3): every trigger is refused unless the
+    operator forces a repost from the CLI.
     """
     try:
-        content, _idea = check_publish_ready(
-            content_id, repost=repost or trigger == "scheduler"
-        )
+        content, _idea = check_publish_ready(content_id, repost=repost)
     except PublishError as exc:
         logger.warning(f"Publish rejected for {content_id}: {exc}")
         return {

@@ -79,6 +79,10 @@ _KINDS: tuple[EventKind, ...] = (
     EventKind("backup.restored", WARNING, "the database was replaced from a backup"),
     EventKind("schema.migrated", INFO, "the database schema moved to a new version"),
     EventKind(
+        "idea.archived", INFO, "an idea was archived: hidden, never posted, kept whole"
+    ),
+    EventKind("idea.unarchived", INFO, "an archived idea was brought back"),
+    EventKind(
         "platform.confirmed",
         INFO,
         "the operator confirmed a platform's first post; it may publish by itself",

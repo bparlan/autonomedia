@@ -38,6 +38,7 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | Check a composer without posting | `POST /api/ideas/{id}/compose/{platform}` types the stored draft, reads the box back and screenshots it; `GET /api/ideas/{id}/compose/{platform}/evidence.png` serves that screenshot |
 | Watch the runtime from the left panel | `GET /api/rail` — version, mode, safe mode, scheduler heartbeat (`running`/`stale`/`stopped`/`never`), next up, one signal per platform with today/cap, counts, alerts (warning/error events, 24 h) and the last 5 events; local reads only, never probes |
 | See how posting went | `GET /api/stats?days=` (1–365), the Stats page, `autonomedia-ideas stats [--days N] [--json]` — posts per platform per local day, publish outcomes (published, failed, signed out, ambiguous), median click-to-proof seconds, probe refusals, queue, fresh runway (approved never-published ÷ daily cap), recurring compliance (ideas of kind `recurring` inside their longest gap, default 30 days, per targeted platform) |
+| Archive or bring back an idea | `POST /api/ideas/{id}/archive` and `/unarchive`, `GET /api/ideas?archived=true`, CLI `archive <idea_id> [--undo]`, **Archive idea** / **Unarchive idea** on the idea detail and *Archived* in the Ideas filter; drafts and posting history are always kept |
 | Make an idea one-shot or recurring | `POST /api/ideas/{id}/kind` with `{"kind": "one_shot"|"recurring", "max_gap_days": N|null}` (omitted keeps the gap; `null` follows `recurring_max_gap_days`), `kind` and `max_gap_days` on `POST /api/ideas`, CLI `kind <idea_id> [one_shot|recurring] [--max-gap DAYS | --default-gap]`, **Make recurring** / **Make one-shot** on the idea detail |
 | Supervise the first post per platform | `GET /api/first-post` (checklists, plan order), `GET /api/first-post/{platform}`, `POST /api/first-post/{platform}/confirm` (409 without a published post with a link) and `/unconfirm`, CLI `first-post [platform] [--confirm] [--undo REASON]`, the checklist on each Platforms card |
 | Inspect the publish queue | `GET /api/schedule?probe=`, `GET /api/schedule/next`, `autonomedia-ideas schedule` |
@@ -158,11 +159,23 @@ These are requirements, not descriptions; each has a test in
   from recorded history (`tests/unit/test_first_post.py`).
 - **INV-23 — One content state (P3.2, D1).** A content row's state is answered only by
   `core/content_state.content_state()`: `draft → approved → eligible → published → used`, side
-  states `paused`, `needs_review`, `failed`, `archived` (a newer spec superseded it). It reads the
-  facts `database.CONTENT_FACT_COLUMNS` selects; *eligible* is the scheduler's own verdict
-  (`lifecycle.py`); *used* waits for variant spending (P3.3). The Contents and Ideas APIs return it
-  as `state` (and filter on it with `status=`), queue rows as `content_state`, and the rail counts
-  from it; no other draft-state derivation remains (`tests/unit/test_content_state.py`).
+  states `paused`, `needs_review`, `failed`, `archived`. It reads the facts
+  `database.CONTENT_FACT_COLUMNS` selects; *eligible* is the scheduler's own verdict
+  (`lifecycle.py`). A spent variant is *published* while it is the newest spec and *used* once a
+  fresh rewrite supersedes it; a superseded spec that never posted, and every draft of an archived
+  idea, is *archived*. The Contents and Ideas APIs return it as `state` (and filter on it with
+  `status=`), queue rows as `content_state`, and the rail counts from it; no other draft-state
+  derivation remains (`tests/unit/test_content_state.py`).
+- **INV-24 — A variant posts once per platform (P3.3, D3).** A content row with a published post is
+  spent: the scheduler blocks it (`variant spent; a repeat needs a fresh rewrite`) and every
+  publish trigger refuses it with `409 already published`; only `autonomedia-ideas publish
+  --repost` forces the same text again. Repeat pacing (`cooldown_hours`, the pool stretch and the
+  doubling) runs per idea and platform, so a fresh rewrite waits out the cadence its predecessor
+  started (`tests/unit/test_scheduler_retry.py`).
+- **INV-25 — Nothing deletes an idea (P3.3, D9).** `POST /api/ideas/{id}/archive` sets
+  `ideas.archived_at` (schema v4) and keeps every draft and posting-history row; an archived idea
+  leaves the Ideas list (`?archived=true` lists them), the queue and recurring compliance, and
+  `/unarchive` brings it back whole. There is no delete route (`tests/unit/test_idea_archive.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

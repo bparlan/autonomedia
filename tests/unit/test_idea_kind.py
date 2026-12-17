@@ -97,7 +97,7 @@ def test_v3_makes_reflink_and_selfpromotion_recurring_and_records_it(
     assert migrated["data"]["version"] == 3
     assert migrated["data"]["recurring"] == 2
     # It ran on data, so it was backed up first.
-    assert list((tmp_path / "backups").glob("*pre-migrate-v2-v3*.db"))
+    assert list((tmp_path / "backups").glob("*pre-migrate-v2-*.db"))
 
 
 def test_a_rerun_of_v3_keeps_the_operators_kinds(db):
@@ -106,7 +106,7 @@ def test_a_rerun_of_v3_keeps_the_operators_kinds(db):
     get_pool().commit()  # an operator kept this RefLink one-shot
     get_pool().execute("PRAGMA user_version = 2")
 
-    assert migrations.migrate(get_pool()) == [3]
+    assert migrations.migrate(get_pool()) == [3, 4]
     assert get_idea(idea_id)["kind"] == ONE_SHOT
 
 

@@ -20,6 +20,7 @@ from autonomedia.browser.health import check_all
 from autonomedia.core import backup, first_post, retention, sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, load_settings, registry
 from autonomedia.core.database import (
+    archive_idea,
     get_idea,
     init_db,
     pause_content,
@@ -29,6 +30,7 @@ from autonomedia.core.database import (
     resume_idea,
     resume_platform,
     set_idea_kind,
+    unarchive_idea,
 )
 from autonomedia.core.idea_kind import KINDS, effective_max_gap_days
 from autonomedia.core.instance import AlreadyRunning, instance_lock
@@ -165,6 +167,19 @@ def cmd_kind(args: argparse.Namespace) -> None:
     if gap is not None:
         line += f", at least every {gap:g} days on each platform{own}"
     print(line)
+
+
+def cmd_archive(args: argparse.Namespace) -> None:
+    """Archive an idea (or bring it back with --undo); nothing is deleted."""
+    init_db()
+    idea = (unarchive_idea if args.undo else archive_idea)(args.idea_id)
+    if idea is None:
+        sys.exit(f"idea {args.idea_id} not found")
+    if idea["archived_at"]:
+        when = idea["archived_at"]
+        print(f"{idea['id']}: archived at {when} (drafts and history kept)")
+    else:
+        print(f"{idea['id']}: back from the archive")
 
 
 def cmd_halt(args: argparse.Namespace) -> None:
@@ -494,6 +509,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Recurring: drop the idea's own gap and follow the setting",
     )
     kind_parser.set_defaults(func=cmd_kind)
+
+    archive_parser = subparsers.add_parser(
+        "archive", help="Archive an idea instead of deleting it (--undo brings it back)"
+    )
+    archive_parser.add_argument("idea_id")
+    archive_parser.add_argument(
+        "--undo", action="store_true", help="Bring the archived idea back"
+    )
+    archive_parser.set_defaults(func=cmd_archive)
 
     link_parser = subparsers.add_parser(
         "record-link",

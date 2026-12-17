@@ -81,7 +81,8 @@ CREATE TABLE IF NOT EXISTS ideas (
     kind TEXT NOT NULL DEFAULT 'one_shot'      -- v3: one_shot | recurring
         CHECK (kind IN ('one_shot', 'recurring')),
     max_gap_days REAL DEFAULT NULL             -- v3: NULL = recurring_max_gap_days
-        CHECK (max_gap_days IS NULL OR max_gap_days > 0)
+        CHECK (max_gap_days IS NULL OR max_gap_days > 0),
+    archived_at TIMESTAMP                      -- v4: archived, never deleted
 );
 ```
 
@@ -92,6 +93,10 @@ targets at least once per `max_gap_days`, or the `recurring_max_gap_days` settin
 `SelfPromotion` recurring (a `schema.migrated` event keeps the count); imports
 start them recurring too. Afterwards `kind` is the truth, not `type`. The
 registry is `src/autonomedia/core/idea_kind.py`.
+
+`archived_at` (schema v4) archives an idea instead of deleting it (plan D9):
+drafts and `post_history` stay; archived ideas leave listings, the queue and
+recurring compliance until unarchived. No code path deletes an idea.
 
 Status values are the canonical constants in `src/autonomedia/core/status.py`
 (`pending_rewrite` → `ready_to_post` → `publishing` → `published` /

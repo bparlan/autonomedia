@@ -268,8 +268,20 @@ is the operator's override surface:
 uv run autonomedia-ideas publish --repost <content-id>
 ```
 
-The scheduler is not affected yet: it keeps its repeat policy until variants
-are spent per platform (plan P3.3).
+The scheduler follows the same rule (P3.3): a published variant is *spent* on
+its platform and shows `variant spent; a repeat needs a fresh rewrite` in the
+queue. For the next repeat, **Edit** or **Re-render** the draft and approve the
+new spec; the old one then reads *used*. The new spec still waits out the
+idea's cadence, counted from the last post of that idea on that platform.
+
+## Archiving an idea (P3.3)
+
+Nothing deletes an idea. **Archive idea** on the idea detail (or
+`uv run autonomedia-ideas archive <idea_id>`) hides it from the Ideas list, the
+queue and the recurring Overdue count, and every draft of it reads *archived*.
+Its drafts and posting history are kept. Choose *Archived* in the Ideas filter
+and press **Unarchive idea** (or `archive <idea_id> --undo`) to bring it back
+with its approvals.
 
 ## Brand handles and re-render (M24)
 
@@ -318,7 +330,8 @@ curl -s -X POST http://localhost:8000/api/ideas/{id}/policy \
   -d '{"cooldown_hours": 72, "lifetime_days": 30}'
 ```
 
-`cooldown_hours` defaults to `168` and is a floor: the pool stretch can multiply
+`cooldown_hours` defaults to `168` and is a floor per idea and platform (a
+fresh rewrite counts from its spent predecessor's post): the pool stretch can multiply
 it up to `SCHED_MAX_INTERVAL_DAYS`. `0` posts on the next tick and is distinct
 from an absent value — only a cleared field falls back to the weekly default.
 Empty `lifetime_days` means evergreen; a number retires the idea that many days

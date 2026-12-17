@@ -167,6 +167,9 @@ def _in_window(publish: dict[str, Any], now: datetime, hours: float) -> bool:
     return at is not None and at >= now - timedelta(hours=hours)
 
 
+# D3: a published variant is spent on its platform; it never posts again.
+SPENT_REASON = "variant spent; a repeat needs a fresh rewrite"
+
 _REASON_ACTIONS: tuple[tuple[str, str], ...] = (
     ("halted:", "Clear the halt in Scheduler."),
     ("publishing is disabled", "Set PUBLISH_ENABLED=true to allow live posting."),
@@ -185,6 +188,7 @@ _REASON_ACTIONS: tuple[tuple[str, str], ...] = (
     ("minimum gap", "Wait for the pacing gap."),
     ("lifetime reached", "Raise the lifetime window or retire the idea."),
     ("repeat not due", "Wait for the next due time."),
+    ("variant spent", "Write and approve a fresh rewrite for the next repeat."),
     ("link used within the window", "Wait for the link window or change the link."),
 )
 
@@ -293,13 +297,22 @@ def schedule_view(
     for content in contents:
         platform = content["platform"]
         pool_size = pools.get(platform, 0)
-        enriched = {**content, "pool_size": pool_size}
+        # Repeats are paced per idea and platform, not per variant: a fresh
+        # rewrite waits out the cadence its spent predecessor started (D3).
+        enriched = {
+            **content,
+            "pool_size": pool_size,
+            "published_count": content["pair_published_count"],
+            "last_published_at": content["pair_last_published_at"],
+        }
         due = next_due(enriched, current)
         next_eligible = due
         expires = lifetime_expires_at(content)
         retired = expires is not None and current >= expires
         reasons: list[str] = []
 
+        if int(content["published_count"] or 0) > 0:
+            reasons.append(SPENT_REASON)
         if halt:
             reasons.append(f"halted: {halt}")
         if platform in halted_platforms:

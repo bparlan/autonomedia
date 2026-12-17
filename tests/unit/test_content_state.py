@@ -14,6 +14,7 @@ from autonomedia import lifecycle
 from autonomedia.core import content_state as cs
 from autonomedia.core.database import (
     approve_content,
+    archive_idea,
     claim_content_for_publish,
     close_connection,
     finish_publish_attempt,
@@ -25,6 +26,7 @@ from autonomedia.core.database import (
     resume_content,
     save_content,
     store_idea,
+    unarchive_idea,
 )
 from autonomedia.core.status import FAILED, NEEDS_AUTH, NEEDS_REVIEW, PUBLISHED
 from autonomedia.publish import record_link
@@ -74,7 +76,13 @@ APPROVED_ROW = {"approved_at": "2026-12-17T10:00:00"}
         (APPROVED_ROW, {}, cs.APPROVED),
         (APPROVED_ROW, {"eligible": True}, cs.ELIGIBLE),
         ({**APPROVED_ROW, "published_count": 1}, {"eligible": True}, cs.PUBLISHED),
-        ({**APPROVED_ROW, "published_count": 1}, {"spent": True}, cs.USED),
+        ({**APPROVED_ROW, "published_count": 1, "is_latest": False}, {}, cs.USED),
+        ({"published_count": 1, "is_latest": False, "paused_at": "t"}, {}, cs.USED),
+        (
+            {**APPROVED_ROW, "idea_archived_at": "t", "published_count": 1},
+            {},
+            cs.ARCHIVED,
+        ),
         ({**APPROVED_ROW, "paused_at": "t"}, {"eligible": True}, cs.PAUSED),
         ({**APPROVED_ROW, "idea_paused_at": "t"}, {}, cs.PAUSED),
         ({**APPROVED_ROW, "platform_paused_at": "t"}, {}, cs.PAUSED),
@@ -119,10 +127,23 @@ def test_eligible_to_published_on_a_proven_post(db):
     assert state_of(content_id, eligible=True) == cs.PUBLISHED
 
 
-def test_published_to_used_once_spent():
-    # Spending is plan P3.3; the state is ready for it.
-    row = {**APPROVED_ROW, "published_count": 1}
-    assert cs.content_state(row, spent=True) == cs.USED
+def test_published_to_used_when_a_fresh_rewrite_supersedes_it(db):
+    idea_id, old_id = draft()
+    approve_content(old_id)
+    attempt(old_id, PUBLISHED, url=POST)
+    assert cs.is_spent(get_content(old_id))
+    new_id = save_content(idea_id, "mastodon", "A fresh rewrite.")["id"]
+    assert state_of(old_id) == cs.USED
+    assert state_of(new_id) == cs.DRAFT
+
+
+def test_archiving_an_idea_archives_every_draft_and_unarchiving_restores_them(db):
+    idea_id, content_id = draft()
+    approve_content(content_id)
+    archive_idea(idea_id)
+    assert state_of(content_id) == cs.ARCHIVED
+    unarchive_idea(idea_id)
+    assert state_of(content_id) == cs.APPROVED
 
 
 def test_pause_and_resume_at_every_scope(db):

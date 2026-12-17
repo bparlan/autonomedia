@@ -15,6 +15,7 @@ from autonomedia.browser.session import write_session
 from autonomedia.core.config import registry, settings
 from autonomedia.core.database import (
     approve_content,
+    archive_idea,
     close_connection,
     get_content,
     get_pool,
@@ -680,20 +681,26 @@ def test_schedule_snapshot_keeps_publishes_inside_a_window_wider_than_72h(
     assert narrow["publishes"] == []
 
 
-def test_schedule_view_uses_the_idea_cooldown_for_repeat_due(db):
-    """A 24 h cooldown makes a two-day-old publish due again, not blocked."""
-    idea_id = store_idea("topic", "Base content.", ["mastodon"], cooldown_hours=24)
-    content_id = save_content(idea_id, "mastodon", "Draft body.")["id"]
-    approve_content(content_id)
-    now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
-    last_published = now - timedelta(days=2)
+def _publish_at(db, idea_id: str, content_id: str, at: datetime) -> None:
     db.execute(
         "INSERT INTO post_history "
         "(idea_id, platform, status, content_id, last_posted_at) "
         "VALUES (?, 'mastodon', ?, ?, ?)",
-        (idea_id, PUBLISHED, content_id, last_published.isoformat()),
+        (idea_id, PUBLISHED, content_id, at.isoformat()),
     )
     db.commit()
+
+
+def test_schedule_view_uses_the_idea_cooldown_for_repeat_due(db):
+    """A 24 h cooldown makes the fresh rewrite due two days after the spent one."""
+    idea_id = store_idea("topic", "Base content.", ["mastodon"], cooldown_hours=24)
+    spent_id = save_content(idea_id, "mastodon", "Draft body.")["id"]
+    approve_content(spent_id)
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    last_published = now - timedelta(days=2)
+    _publish_at(db, idea_id, spent_id, last_published)
+    content_id = save_content(idea_id, "mastodon", "A fresh rewrite.")["id"]
+    approve_content(content_id)
 
     view = scheduler.schedule_view(now, check_session=False)
     row = next(row for row in view["rows"] if row["content_id"] == content_id)
@@ -704,6 +711,52 @@ def test_schedule_view_uses_the_idea_cooldown_for_repeat_due(db):
     assert abs(datetime.fromisoformat(row["next_due"]) - expected) <= timedelta(
         minutes=20
     )
+
+
+def test_a_published_variant_is_spent_and_never_selected_again(db):
+    """D3 (P3.3): the same text never posts twice, however long ago it went out."""
+    idea_id = store_idea("topic", "Base content.", ["mastodon"], cooldown_hours=24)
+    content_id = save_content(idea_id, "mastodon", "Draft body.")["id"]
+    approve_content(content_id)
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    _publish_at(db, idea_id, content_id, now - timedelta(days=60))
+
+    view = scheduler.schedule_view(now, check_session=False)
+    (row,) = [r for r in view["rows"] if r["content_id"] == content_id]
+
+    assert row["eligible"] is False
+    assert row["blocks"][0] == scheduler.SPENT_REASON
+    assert row["content_state"] == "published"
+    assert "fresh rewrite" in row["next_action"]
+    assert scheduler.select_next(view) is None
+
+
+def test_a_fresh_rewrite_waits_out_the_cadence_its_spent_predecessor_started(db):
+    """Repeats are paced per idea and platform, not per variant."""
+    idea_id = store_idea("topic", "Base content.", ["mastodon"], cooldown_hours=72)
+    spent_id = save_content(idea_id, "mastodon", "Draft body.")["id"]
+    approve_content(spent_id)
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    _publish_at(db, idea_id, spent_id, now - timedelta(hours=24))
+    content_id = save_content(idea_id, "mastodon", "A fresh rewrite.")["id"]
+    approve_content(content_id)
+
+    view = scheduler.schedule_view(now, check_session=False)
+    (row,) = [r for r in view["rows"] if r["content_id"] == content_id]
+
+    assert "repeat not due" in row["blocks"]
+    assert row["content_state"] == "approved"
+
+
+def test_an_archived_idea_leaves_the_queue(db):
+    idea_id = store_idea("topic", "Base content.", ["mastodon"])
+    content_id = save_content(idea_id, "mastodon", "Draft body.")["id"]
+    approve_content(content_id)
+    archive_idea(idea_id)
+
+    view = scheduler.schedule_view(check_session=False)
+
+    assert content_id not in {row["content_id"] for row in view["rows"]}
 
 
 def test_partial_platform_caps_merge_over_the_built_in_defaults(monkeypatch):

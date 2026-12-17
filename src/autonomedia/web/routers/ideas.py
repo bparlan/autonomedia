@@ -16,7 +16,7 @@ from autonomedia.core.database import (
     async_add_idea_platform,
     async_approve_idea,
     async_approve_latest_contents_for_idea,
-    async_delete_idea,
+    async_archive_idea,
     async_get_idea,
     async_get_ideas_by_status,
     async_get_post_history,
@@ -31,6 +31,7 @@ from autonomedia.core.database import (
     async_set_idea_policy,
     async_set_platform_publish_state,
     async_store_idea,
+    async_unarchive_idea,
 )
 from autonomedia.core.idea_kind import (
     MAX_GAP_DAYS_LIMIT,
@@ -163,13 +164,15 @@ async def list_ideas(
     batch_id: str | None = None,
     limit: int = 100,
     offset: int = 0,
+    archived: bool = False,
 ) -> list[dict[str, Any]]:
     """Return ideas with optional filters.
 
     ``status`` matches the canonical status constants (e.g.
     ``pending_rewrite``). ``q`` searches topic, body and id; ``platform``
     matches targeted platforms and ``batch_id`` groups imported rows. Each
-    idea also carries its latest attempt per platform.
+    idea also carries its latest attempt per platform. Archived ideas are
+    left out; ``archived=true`` lists only them.
     """
     await async_init_db()
     ideas = await async_get_ideas_by_status(
@@ -177,6 +180,7 @@ async def list_ideas(
         q=q,
         platform=platform,
         batch_id=batch_id,
+        archived=archived,
         limit=limit,
         offset=offset,
     )
@@ -343,18 +347,30 @@ async def set_platform_target(
     return _serialize_idea(idea)
 
 
-@router.delete("/{idea_id}")
-async def delete_idea(idea_id: str) -> dict[str, Any]:
-    """Delete one idea with its drafts and posting history."""
+@router.post("/{idea_id}/archive")
+async def archive_idea(idea_id: str) -> dict[str, Any]:
+    """Archive an idea instead of deleting it (plan D9).
+
+    Drafts and posting history stay whole; it leaves the Ideas list and the
+    queue until it is unarchived. Nothing deletes an idea.
+    """
     await async_init_db()
-    removed = await async_delete_idea(idea_id)
-    if removed is None:
+    idea = await async_archive_idea(idea_id)
+    if idea is None:
         raise HTTPException(status_code=404, detail="Idea not found")
-    logger.info(
-        f"Deleted idea {idea_id}: {removed['contents']} drafts, "
-        f"{removed['post_history']} posts"
-    )
-    return {"idea_id": idea_id, **removed}
+    logger.info(f"Archived idea {idea_id}")
+    return _serialize_idea(idea)
+
+
+@router.post("/{idea_id}/unarchive")
+async def unarchive_idea(idea_id: str) -> dict[str, Any]:
+    """Bring an archived idea back with its drafts and approvals."""
+    await async_init_db()
+    idea = await async_unarchive_idea(idea_id)
+    if idea is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    logger.info(f"Unarchived idea {idea_id}")
+    return _serialize_idea(idea)
 
 
 @router.post("/{idea_id}/policy")

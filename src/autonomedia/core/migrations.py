@@ -105,12 +105,20 @@ def _v3_idea_kinds(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v4_idea_archive(conn: sqlite3.Connection) -> None:
+    """Archive replaces delete (plan D9): ``ideas.archived_at``."""
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(ideas)")}
+    if "archived_at" not in existing:
+        conn.execute("ALTER TABLE ideas ADD COLUMN archived_at TIMESTAMP")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline schema (pre-versioning installs)", _v1_baseline),
     Migration(2, "events table replaces posting_logs", _v2_events),
     Migration(
         3, "idea kind and longest gap; RefLink/SelfPromotion recurring", _v3_idea_kinds
     ),
+    Migration(4, "archive ideas instead of deleting them", _v4_idea_archive),
 )
 LATEST = MIGRATIONS[-1].version
 

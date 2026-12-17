@@ -1013,18 +1013,24 @@ async function generateDrafts(idea, button) {
     }
 }
 
-async function deleteIdea(idea, button) {
-    const drafts = Array.isArray(idea.contents) ? idea.contents : [];
-    const confirmed = await confirmAction({
-        title: 'Delete idea',
-        message: `Delete ${idea.topic || idea.id} with ${drafts.length} stored draft(s) and its posting history? This cannot be undone.`,
-        confirmLabel: 'Delete idea',
-        danger: true,
-    });
-    if (!confirmed) return;
+// Nothing deletes an idea (plan D9): archiving hides it and keeps it whole.
+async function archiveIdea(idea, button) {
+    const action = idea.archived_at ? 'unarchive' : 'archive';
+    if (action === 'archive') {
+        const confirmed = await confirmAction({
+            title: 'Archive idea',
+            message: `Archive ${idea.topic || idea.id}? It leaves the Ideas list and the queue; `
+                + 'its drafts and posting history are kept, and Archived in the filter brings it back.',
+            confirmLabel: 'Archive idea',
+        });
+        if (!confirmed) return;
+    }
     button.disabled = true;
     try {
-        const response = await fetch(`/api/ideas/${encodeURIComponent(idea.id)}`, { method: 'DELETE' });
+        const response = await fetch(
+            `/api/ideas/${encodeURIComponent(idea.id)}/${action}`,
+            { method: 'POST' },
+        );
         if (response.ok) {
             expandedIdeas.delete(idea.id);
             approvalNotes.delete(idea.id);
@@ -1035,7 +1041,7 @@ async function deleteIdea(idea, button) {
         throw new Error(result.detail || `HTTP ${response.status}`);
     } catch (err) {
         button.disabled = false;
-        await noticeAction({ title: 'Delete failed', message: err.message });
+        await noticeAction({ title: `${action} failed`, message: err.message });
     }
 }
 
@@ -1117,12 +1123,14 @@ function buildIdeaDetailRow(idea, expanded) {
     generateButton.setAttribute('aria-label', `Generate drafts for idea ${idea.topic || idea.id}`);
     generateButton.addEventListener('click', () => generateDrafts(idea, generateButton));
 
-    const deleteButton = document.createElement('button');
-    deleteButton.type = 'button';
-    deleteButton.className = 'danger';
-    deleteButton.textContent = 'Delete idea';
-    deleteButton.setAttribute('aria-label', `Delete idea ${idea.topic || idea.id}`);
-    deleteButton.addEventListener('click', () => deleteIdea(idea, deleteButton));
+    const archiveButton = document.createElement('button');
+    archiveButton.type = 'button';
+    archiveButton.textContent = idea.archived_at ? 'Unarchive idea' : 'Archive idea';
+    archiveButton.setAttribute(
+        'aria-label',
+        `${archiveButton.textContent} ${idea.topic || idea.id}`,
+    );
+    archiveButton.addEventListener('click', () => archiveIdea(idea, archiveButton));
 
     const kindButton = document.createElement('button');
     kindButton.type = 'button';
@@ -1138,7 +1146,7 @@ function buildIdeaDetailRow(idea, expanded) {
 
     const detailActions = document.createElement('div');
     detailActions.className = 'row-actions';
-    detailActions.append(pauseButton, kindButton, generateButton, deleteButton);
+    detailActions.append(pauseButton, kindButton, generateButton, archiveButton);
     right.append(controlsTitle, controlsNote, detailActions);
 
     grid.append(left, right);
@@ -1155,7 +1163,9 @@ function ideaQuery() {
     const platform = document.getElementById('ideas-platform').value;
     const batch = document.getElementById('ideas-batch').value.trim();
     if (q) params.set('q', q);
-    if (status) params.set('status', status);
+    // "Archived" is not an idea status: it lists the archived ideas instead.
+    if (status === 'archived') params.set('archived', 'true');
+    else if (status) params.set('status', status);
     if (platform) params.set('platform', platform);
     if (batch) params.set('batch_id', batch);
     return params;

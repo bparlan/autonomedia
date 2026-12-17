@@ -76,7 +76,7 @@ def _recurring_ideas() -> list[dict[str, Any]]:
             get_pool()
             .execute(
                 "SELECT id, topic, type, kind, max_gap_days, platforms FROM ideas "
-                "WHERE kind = ? AND paused_at IS NULL "
+                "WHERE kind = ? AND paused_at IS NULL AND archived_at IS NULL "
                 "ORDER BY topic COLLATE NOCASE",
                 (RECURRING,),
             )

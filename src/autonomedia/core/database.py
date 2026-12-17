@@ -42,13 +42,15 @@ __all__ = [
     "approve_latest_contents_for_idea",
     "add_idea_platform",
     "remove_idea_platform",
-    "delete_idea",
+    "archive_idea",
+    "unarchive_idea",
     "async_approve_content",
     "async_approve_idea",
     "async_approve_latest_contents_for_idea",
     "async_add_idea_platform",
     "async_remove_idea_platform",
-    "async_delete_idea",
+    "async_archive_idea",
+    "async_unarchive_idea",
     "async_set_idea_kind",
     "async_set_idea_policy",
     "async_set_platform_publish_state",
@@ -142,13 +144,14 @@ COLUMNS_STR = (
     "created_at, cooldown_hours, type, source_idea, link_url, batch_id, "
     "hashtags, mentions, ai_rewrites, prepared_content, scheduled_at, "
     "error_log, metadata, attempt_count, last_attempt_at, approved_at, paused_at, "
-    "lifetime_days, kind, max_gap_days"
+    "lifetime_days, kind, max_gap_days, archived_at"
 )
 
 # The facts content_state() reads (core/content_state.py), for a content row
 # aliased ``c``; correlated subqueries, so any query over contents can add them.
 CONTENT_FACT_COLUMNS = """
     (SELECT paused_at FROM ideas WHERE id = c.idea_id) AS idea_paused_at,
+    (SELECT archived_at FROM ideas WHERE id = c.idea_id) AS idea_archived_at,
     (SELECT paused_at FROM connections WHERE platform = c.platform)
         AS platform_paused_at,
     (SELECT COUNT(*) FROM post_history p
@@ -518,16 +521,21 @@ def get_ideas_by_status(
     q: str | None = None,
     platform: str | None = None,
     batch_id: str | None = None,
+    archived: bool = False,
     limit: int | None = 100,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
     """Return ideas with optional filters and per-idea draft coverage.
 
+    Archived ideas are left out; ``archived=True`` lists only them.
+
     Rows are returned using ``COLUMNS_STR`` so the shape matches
     ``get_idea`` and ``get_ready_ideas``, plus ``draft_platforms``,
     ``draft_count`` and ``latest_draft_at``.
     """
-    clauses: list[str] = []
+    clauses: list[str] = [
+        "i.archived_at IS NOT NULL" if archived else "i.archived_at IS NULL"
+    ]
     params: list[Any] = []
     if status is not None:
         clauses.append("i.status = ?")
@@ -580,7 +588,8 @@ def idea_summary() -> dict[str, int]:
         row = get_pool().execute(
             """
             SELECT
-                (SELECT COUNT(*) FROM ideas WHERE status = ?) AS needs_review,
+                (SELECT COUNT(*) FROM ideas
+                 WHERE status = ? AND archived_at IS NULL) AS needs_review,
                 (SELECT COUNT(*) FROM contents) AS drafts,
                 (SELECT COUNT(*) FROM contents
                  WHERE approved_at IS NOT NULL) AS approved
@@ -765,28 +774,39 @@ def remove_idea_platform(idea_id: str, platform: str) -> dict[str, Any] | None:
         return dict(updated) if updated else None
 
 
-def delete_idea(idea_id: str) -> dict[str, int] | None:
-    """Delete one idea with its drafts and posting history.
+def archive_idea(idea_id: str) -> dict[str, Any] | None:
+    """Archive one idea instead of deleting it (plan D9).
 
-    Returns the removed row counts, or ``None`` when the idea is unknown.
-    Connections and browser profiles belong to the platform, not the idea, so
-    they survive.
+    Its drafts and posting history stay whole; it leaves the Ideas list and
+    the queue, and every draft of it reads ``archived``. Archiving twice keeps
+    the first time. Returns the idea, or ``None`` when it is unknown.
     """
     with _db_lock:
         conn = get_pool()
-        if conn.execute(
-            "SELECT 1 FROM ideas WHERE id = ?", (idea_id,)
-        ).fetchone() is None:
+        cursor = conn.execute(
+            "UPDATE ideas SET archived_at = COALESCE(archived_at, CURRENT_TIMESTAMP) "
+            "WHERE id = ?",
+            (idea_id,),
+        )
+        if cursor.rowcount == 0:
             return None
-        posts = conn.execute(
-            "DELETE FROM post_history WHERE idea_id = ?", (idea_id,)
-        ).rowcount
-        drafts = conn.execute(
-            "DELETE FROM contents WHERE idea_id = ?", (idea_id,)
-        ).rowcount
-        conn.execute("DELETE FROM ideas WHERE id = ?", (idea_id,))
+        _event(conn, "idea.archived", idea_id=idea_id)
         conn.commit()
-    return {"idea": 1, "contents": drafts, "post_history": posts}
+    return get_idea(idea_id)
+
+
+def unarchive_idea(idea_id: str) -> dict[str, Any] | None:
+    """Bring an archived idea back; its drafts keep their approvals."""
+    with _db_lock:
+        conn = get_pool()
+        cursor = conn.execute(
+            "UPDATE ideas SET archived_at = NULL WHERE id = ?", (idea_id,)
+        )
+        if cursor.rowcount == 0:
+            return None
+        _event(conn, "idea.unarchived", idea_id=idea_id)
+        conn.commit()
+    return get_idea(idea_id)
 
 
 def _sync_idea_status(conn: sqlite3.Connection, idea_id: str) -> None:
@@ -928,7 +948,8 @@ def get_ready_ideas() -> list[dict[str, Any]]:
     with _db_lock:
         conn = get_pool()
         cursor = conn.execute(
-            f"SELECT {COLUMNS_STR} FROM ideas WHERE status IN (?, ?)",
+            f"SELECT {COLUMNS_STR} FROM ideas "
+            "WHERE status IN (?, ?) AND archived_at IS NULL",
             (PENDING_REWRITE, READY_TO_POST),
         )
         results = []
@@ -1832,7 +1853,8 @@ def list_contents(
         )
         SELECT id, idea_id, idea_topic, platform, spec_id, provider, model,
                body, approved_at, paused_at, created_at, idea_paused_at,
-               platform_paused_at, published_count, last_attempt_status,
+               idea_archived_at, platform_paused_at, published_count,
+               last_attempt_status,
                (rank = 1) AS is_latest
         FROM ranked
         {outer_where}
@@ -1870,7 +1892,8 @@ def latest_contents_for_ideas(
             )
             SELECT id, idea_id, platform, spec_id, provider, model, body,
                    approved_at, paused_at, created_at, idea_paused_at,
-                   platform_paused_at, published_count, last_attempt_status
+                   idea_archived_at, platform_paused_at, published_count,
+                   last_attempt_status
             FROM ranked
             WHERE rank = 1
             ORDER BY idea_id, platform
@@ -2056,9 +2079,11 @@ def recent_failed_attempts(content_id: str, *, since: datetime) -> int:
 def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
     """Return one consistent read of the pacing inputs.
 
-    Approved contents carry their two pause scopes and their all-time
-    published count; recent publishes (72h) carry the idea link for the link
-    window and the timestamps for the platform/global gaps. The clock is
+    Approved contents carry their two pause scopes, their own published count
+    (a published variant is spent) and their idea × platform published count
+    and last publish (repeat pacing); recent publishes (72h) carry the idea
+    link for the link window and the timestamps for the platform/global gaps.
+    The clock is
     injected so schedule decisions are testable.
     """
     current = now or datetime.now(UTC)
@@ -2087,7 +2112,13 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
                         ORDER BY p.id DESC LIMIT 1) AS last_published_url,
                        (SELECT p.status FROM post_history p
                         WHERE p.content_id = c.id ORDER BY p.id DESC LIMIT 1)
-                           AS last_attempt_status
+                           AS last_attempt_status,
+                       (SELECT COUNT(*) FROM post_history p
+                        WHERE p.idea_id = c.idea_id AND p.platform = c.platform
+                          AND p.status = 'published') AS pair_published_count,
+                       (SELECT MAX(p.last_posted_at) FROM post_history p
+                        WHERE p.idea_id = c.idea_id AND p.platform = c.platform
+                          AND p.status = 'published') AS pair_last_published_at
                 FROM contents c
                 JOIN ideas i ON i.id = c.idea_id
                 LEFT JOIN connections conn ON conn.platform = c.platform
@@ -2098,6 +2129,7 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
                     GROUP BY idea_id
                 ) fp ON fp.idea_id = c.idea_id
                 WHERE c.approved_at IS NOT NULL
+                  AND i.archived_at IS NULL
                   AND EXISTS (
                       SELECT 1 FROM json_each(i.platforms) AS t
                       WHERE t.value = c.platform
@@ -2464,7 +2496,8 @@ async_set_idea_kind = _to_async(set_idea_kind)
 async_approve_idea = _to_async(approve_idea)
 async_add_idea_platform = _to_async(add_idea_platform)
 async_remove_idea_platform = _to_async(remove_idea_platform)
-async_delete_idea = _to_async(delete_idea)
+async_archive_idea = _to_async(archive_idea)
+async_unarchive_idea = _to_async(unarchive_idea)
 async_set_platform_publish_state = _to_async(set_platform_publish_state)
 async_get_ready_ideas = _to_async(get_ready_ideas)
 async_record_post = _to_async(record_post)

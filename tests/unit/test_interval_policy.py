@@ -351,10 +351,18 @@ def _row(view: dict, content_id: str) -> dict:
     return next(row for row in view["rows"] if row["content_id"] == content_id)
 
 
+def _fresh_rewrite(idea_id: str) -> str:
+    """The next variant after a spent one (D3): a new, approved spec."""
+    content_id = save_content(idea_id, "mastodon", "A fresh rewrite.")["id"]
+    approve_content(content_id)
+    return content_id
+
+
 def test_a_closed_lifetime_retires_the_row_until_the_policy_is_cleared(db):
     """A window closed long ago blocks selection; clearing it revives the row."""
-    idea_id, content_id = _approved_content(lifetime_days=30)
-    _published(content_id, idea_id, days_ago=400)
+    idea_id, spent_id = _approved_content(lifetime_days=30)
+    _published(spent_id, idea_id, days_ago=400)
+    content_id = _fresh_rewrite(idea_id)
 
     view = scheduler.schedule_view(health={"mastodon": True})
     retired = _row(view, content_id)
@@ -373,8 +381,9 @@ def test_a_closed_lifetime_retires_the_row_until_the_policy_is_cleared(db):
 
 def test_a_finite_lifetime_inside_the_window_stays_eligible(db):
     """Only a closed window retires a row; an open finite one still publishes."""
-    idea_id, content_id = _approved_content(lifetime_days=30)
-    _published(content_id, idea_id, days_ago=10)
+    idea_id, spent_id = _approved_content(lifetime_days=30)
+    _published(spent_id, idea_id, days_ago=10)
+    content_id = _fresh_rewrite(idea_id)
 
     view = scheduler.schedule_view(health={"mastodon": True})
     row = _row(view, content_id)
