@@ -337,6 +337,16 @@ The queue lists the eligible drafts first, in that order (*next*, *#2*, …).
 Caps, gaps and windows always win: ranking never lets a draft past them.
 Each decision in the event log carries its rank and seed.
 
+### The 30-day simulation (P5.3)
+
+`just test-sim` replays a month of the real scheduler on a simulated clock in
+about 20 seconds; `just verify` includes it. Run it after any change to
+pacing, windows, ranking or the reserve. It found that reserve variants
+stretched every idea's cadence to about two months, and that a recurring
+idea's repeat interval could outrun its 30-day promise; both are fixed (the
+pool counts ideas, and a recurring cadence is capped three days inside its
+gap).
+
 ## Reviewing drafts (P4.3)
 
 The **Review** page lists every draft waiting for you, grouped by idea

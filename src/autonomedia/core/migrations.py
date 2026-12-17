@@ -155,6 +155,22 @@ def _v7_rejected(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE contents ADD COLUMN rejected_at TIMESTAMP")
 
 
+def _v8_history_indexes(conn: sqlite3.Connection) -> None:
+    """Index ``post_history`` by content and by idea × platform.
+
+    The queue reads both per row every tick (spent variants, repeat pacing);
+    the 30-day simulation (P5.3) showed them as full scans.
+    """
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS ix_post_history_content "
+        "ON post_history(content_id, status)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS ix_post_history_pair "
+        "ON post_history(idea_id, platform, status)"
+    )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline schema (pre-versioning installs)", _v1_baseline),
     Migration(2, "events table replaces posting_logs", _v2_events),
@@ -165,6 +181,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(5, "variant lines: contents.replaces", _v5_variant_lines),
     Migration(6, "jobs table for background work", _v6_jobs),
     Migration(7, "reject drafts in review: contents.rejected_at", _v7_rejected),
+    Migration(8, "post_history indexes for the queue", _v8_history_indexes),
 )
 LATEST = MIGRATIONS[-1].version
 

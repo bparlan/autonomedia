@@ -125,6 +125,9 @@ def _jitter_seconds(content_id: str) -> int:
     )
 
 
+RECURRING_LEAD_DAYS = 3.0
+
+
 def repeat_interval_days(content: dict[str, Any], pool_size: int) -> float:
     """Return the repeat interval for one content at its current cycle count."""
     # ``or`` would turn an explicit 0 into a week; 0 means due next tick.
@@ -136,7 +139,15 @@ def repeat_interval_days(content: dict[str, Any], pool_size: int) -> float:
     stretch = max(1.0, pool_size / soft_pool)
     cycles = max(1, int(content.get("published_count") or 0))
     interval = base * stretch * (2 ** min(cycles - 1, 4))
-    return float(min(interval, settings.sched_max_interval_days))
+    interval = min(interval, settings.sched_max_interval_days)
+    gap = effective_max_gap_days(
+        {"kind": content.get("idea_kind"), "max_gap_days": content.get("max_gap_days")}
+    )
+    if gap is not None:
+        # D2: a recurring idea's cadence never outruns its promise; it comes
+        # due RECURRING_LEAD_DAYS before the longest gap closes.
+        interval = min(interval, max(gap - RECURRING_LEAD_DAYS, gap / 2))
+    return float(interval)
 
 
 def next_due(content: dict[str, Any], now: datetime) -> datetime:
@@ -253,6 +264,20 @@ def schedule_view(
     check_session: bool = True,
     mode: str | None = None,
 ) -> dict[str, Any]:
+    """Compute the queue; see ``_schedule_view``. Settings are read once."""
+    with registry.snapshot():
+        return _schedule_view(
+            now, health=health, check_session=check_session, mode=mode
+        )
+
+
+def _schedule_view(
+    now: datetime | None = None,
+    *,
+    health: dict[str, bool] | None = None,
+    check_session: bool = True,
+    mode: str | None = None,
+) -> dict[str, Any]:
     """Compute the queue, next due instants and blocking reasons.
 
     ``health`` maps platform to the live probe verdict. When it is ``None`` the
@@ -271,10 +296,14 @@ def schedule_view(
     active_mode = mode or saved_mode
     window = windows.state(current, settings.posting_windows, settings.timezone)
 
-    pools: dict[str, int] = {}
+    # The pool is the ideas in rotation on a platform, not its draft rows:
+    # reserve variants and spent drafts of one idea must not stretch every
+    # idea's cadence (the P5.3 simulation found a 59-day repeat this way).
+    pool_ideas: dict[str, set[str]] = {}
     for content in contents:
         if content["paused_at"] is None and content["idea_paused_at"] is None:
-            pools[content["platform"]] = pools.get(content["platform"], 0) + 1
+            pool_ideas.setdefault(content["platform"], set()).add(content["idea_id"])
+    pools = {platform: len(ideas) for platform, ideas in pool_ideas.items()}
 
     platform_last: dict[str, datetime] = {}
     global_last: datetime | None = None
@@ -292,6 +321,22 @@ def schedule_view(
     link_scope = settings.sched_link_window_scope
     states = sessions.all_states(current) if health is None and check_session else {}
     publishable = settings.publishable_platforms
+    link_hours = settings.sched_link_window_hours
+
+    # What every row of a platform or link shares, computed once per view.
+    today_by_platform: dict[str, list[datetime]] = {}
+    recent_by_link: dict[str, list[dict[str, Any]]] = {}
+    for publish in publishes:
+        at = _parse_timestamp(publish.get("last_posted_at"))
+        if at is None:
+            continue
+        if _in_window(publish, current, 24):
+            today_by_platform.setdefault(publish["platform"], []).append(at)
+        link_used = (publish.get("link_url") or "").strip()
+        if link_used and _in_window(publish, current, link_hours):
+            recent_by_link.setdefault(link_used, []).append({**publish, "_at": at})
+    for times in today_by_platform.values():
+        times.sort()
 
     def claims_link(publish: dict[str, Any], content: dict[str, Any]) -> bool:
         """Whether a past publish counts against this content's link window."""
@@ -352,21 +397,10 @@ def schedule_view(
             elif session == EXPIRED:
                 reasons.append("session refused; reconnect the platform")
 
-        today = [
-            publish
-            for publish in publishes
-            if publish["platform"] == platform and _in_window(publish, current, 24)
-        ]
+        expiring = today_by_platform.get(platform, [])
         cap = caps.get(platform)
-        if cap is not None and len(today) >= cap:
-            reasons.append(f"daily cap reached ({len(today)}/{cap})")
-            expiring = sorted(
-                at
-                for at in (
-                    _parse_timestamp(publish.get("last_posted_at")) for publish in today
-                )
-                if at is not None
-            )
+        if cap is not None and len(expiring) >= cap:
+            reasons.append(f"daily cap reached ({len(expiring)}/{cap})")
             if cap > 0 and len(expiring) >= cap:
                 cap_until = expiring[len(expiring) - cap] + timedelta(hours=24)
                 next_eligible = max(next_eligible, cap_until)
@@ -392,21 +426,13 @@ def schedule_view(
         link = (content.get("link_url") or "").strip()
         if link:
             link_times = [
-                at
-                for at in (
-                    _parse_timestamp(publish.get("last_posted_at"))
-                    for publish in publishes
-                    if (publish.get("link_url") or "").strip() == link
-                    and claims_link(publish, content)
-                    and _in_window(publish, current, settings.sched_link_window_hours)
-                )
-                if at is not None
+                publish["_at"]
+                for publish in recent_by_link.get(link, [])
+                if claims_link(publish, content)
             ]
             if link_times:
                 reasons.append("link used within the window")
-                link_until = max(link_times) + timedelta(
-                    hours=settings.sched_link_window_hours
-                )
+                link_until = max(link_times) + timedelta(hours=link_hours)
                 next_eligible = max(next_eligible, link_until)
 
         paused = (

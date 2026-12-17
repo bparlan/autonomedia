@@ -23,7 +23,9 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -550,8 +552,38 @@ def fallback(key: str) -> tuple[Any, Source]:
     return (dict(default) if isinstance(default, dict) else default), "default"
 
 
+# One read per setting inside ``snapshot()``: a view that consults settings
+# per row (the scheduler's) reads each once. A ContextVar keeps concurrent
+# requests apart.
+_SNAPSHOT: ContextVar[dict[str, tuple[Any, Source]] | None] = ContextVar(
+    "settings_snapshot", default=None
+)
+
+
+@contextmanager
+def snapshot() -> Iterator[None]:
+    """Hold every setting read inside the block to its first value."""
+    if _SNAPSHOT.get() is not None:
+        yield  # already inside one: the outer snapshot rules
+        return
+    token = _SNAPSHOT.set({})
+    try:
+        yield
+    finally:
+        _SNAPSHOT.reset(token)
+
+
 def resolve(key: str) -> tuple[Any, Source]:
     """The effective value of one setting and where it came from."""
+    memo = _SNAPSHOT.get()
+    if memo is not None:
+        if key not in memo:
+            memo[key] = _resolve(key)
+        return memo[key]
+    return _resolve(key)
+
+
+def _resolve(key: str) -> tuple[Any, Source]:
     from autonomedia.core import database  # local: database imports config
 
     spec = SPECS[key]

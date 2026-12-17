@@ -172,3 +172,42 @@ def test_the_cli_prints_rank_and_overdue(db, capsys, monkeypatch):
     approved(kind=RECURRING)
     main(["schedule"])
     assert "#1 (owes first post)" in capsys.readouterr().out
+
+
+# --- cadence fixes the 30-day simulation found (P5.3) ------------------------------
+def test_a_recurring_cadence_never_outruns_its_longest_gap(monkeypatch):
+    monkeypatch.setenv("SCHED_MAX_INTERVAL_DAYS", "112")
+    content = {
+        "cooldown_hours": 168.0,
+        "published_count": 3,  # doubling would give 4 × 7 × 2.8 = 78 days
+        "idea_kind": RECURRING,
+        "max_gap_days": None,
+    }
+    assert scheduler.repeat_interval_days(content, 28) == 30 - 3
+    assert scheduler.repeat_interval_days({**content, "max_gap_days": 4}, 28) == 2
+    one_shot = {**content, "idea_kind": "one_shot"}
+    assert scheduler.repeat_interval_days(one_shot, 28) > 30
+
+
+def test_the_pool_counts_ideas_not_their_variants(db, monkeypatch):
+    """Twelve approved variants of one idea are one idea in rotation."""
+    monkeypatch.setenv("SCHED_SOFT_POOL", "10")
+    idea_id = store_idea("One idea", "Base.", ["mastodon"], cooldown_hours=168)
+    ids = [
+        save_content(idea_id, "mastodon", f"V{n}.", new_line=True)["id"]
+        for n in range(12)
+    ]
+    for content_id in ids:
+        approve_content(content_id)
+    posted(ids[0], 1)  # one variant went out a day ago
+
+    view = scheduler.schedule_view(NOW, check_session=False)
+    row = next(r for r in view["rows"] if r["content_id"] == ids[1])
+
+    last = NOW - timedelta(days=1)
+    due = datetime.fromisoformat(row["next_due"])
+    # Pool 1 (no stretch): the base week. Counting rows (13) would stretch it
+    # to 9.1 days.
+    assert abs(due - (last + timedelta(days=7))) <= timedelta(
+        seconds=scheduler.JITTER_MAX_SECONDS
+    )

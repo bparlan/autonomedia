@@ -96,14 +96,20 @@ gate scope paths="tests/":
 	@just test-collect "{{paths}}"
 	@just graph-scope-check "{{scope}}"
 
-# Full local gate: static checks, collection, unit, integration, and E2E use cases.
+# Full local gate: static checks, collection, unit, the 30-day simulation,
+# integration, and E2E use cases.
 # CI invokes this recipe, so the local and hosted gates cannot drift.
 verify:
 	@just check
 	@just test-collect tests/
 	@uv run python -m pytest tests/unit -q
+	@just test-sim
 	@uv run python -m pytest tests/integration -q
 	@just test-e2e
+
+# The 30-day scheduler simulation (P5.3): caps, windows, fresh text, recurrence.
+test-sim:
+	@uv run python -m pytest tests/simulation -q
 
 # Single-Test Mutation Oracle Pass (mutmut for pure Python)
 mutate:

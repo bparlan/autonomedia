@@ -221,6 +221,16 @@ These are requirements, not descriptions; each has a test in
   of content ids). Queue rows carry `rank`, `overdue_days` (`"never shown"` for a pair that owes
   its first post) and `turn_seed`; each `scheduler.decision` event logs all three, so any choice
   can be reproduced (`tests/unit/test_priority.py`).
+- **INV-32 — Thirty simulated days stay inside the rules (P5.3).** `just test-sim`
+  (part of `just verify`) runs the real `run_tick` and wake rule on a simulated clock over 30
+  days for a library shaped like today's (28 recurring ideas, 136 idea × platform pairs), with the
+  laptop closed nightly, on six afternoons and for one whole day. When approvals keep up: no
+  platform exceeds its cap in any rolling 24 hours, nothing posts outside a window, no text posts
+  twice on a platform, every pair appears within 30 days and never goes 30 days without it, and
+  every pair's next variant comes due inside its 30 days. When approvals stop, the recurring
+  Overdue alert is raised. The repeat pool counts ideas per platform, not draft rows, and a
+  recurring idea's cadence is capped at its longest gap less three days
+  (`tests/simulation/test_thirty_days.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the
