@@ -68,9 +68,49 @@ def _v2_events(conn: sqlite3.Connection) -> None:
     events.insert(conn, "schema.migrated", **data)
 
 
+def _v3_idea_kinds(conn: sqlite3.Connection) -> None:
+    """Give every idea a kind (plan D2) and an optional longest gap.
+
+    ``RefLink`` and ``SelfPromotion`` ideas become recurring; everything else
+    stays one-shot. The count is kept on a ``schema.migrated`` event.
+    """
+    from autonomedia.core import events  # local: keep this module import-light
+    from autonomedia.core.idea_kind import KINDS, ONE_SHOT, RECURRING, RECURRING_TYPES
+
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(ideas)")}
+    if "kind" in existing:
+        return  # re-run over an applied v3: keep the operator's kinds
+    allowed = ", ".join(repr(kind) for kind in KINDS)
+    conn.execute(
+        f"ALTER TABLE ideas ADD COLUMN kind TEXT NOT NULL DEFAULT {ONE_SHOT!r} "
+        f"CHECK (kind IN ({allowed}))"
+    )
+    conn.execute(
+        "ALTER TABLE ideas ADD COLUMN max_gap_days REAL DEFAULT NULL "
+        "CHECK (max_gap_days IS NULL OR max_gap_days > 0)"
+    )
+    types = sorted(RECURRING_TYPES)
+    placeholders = ", ".join("?" for _ in types)
+    cursor = conn.execute(
+        f"UPDATE ideas SET kind = ? WHERE type IN ({placeholders})",
+        (RECURRING, *types),
+    )
+    events.insert(
+        conn,
+        "schema.migrated",
+        version=3,
+        summary="idea kinds",
+        recurring=cursor.rowcount,
+        types=types,
+    )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline schema (pre-versioning installs)", _v1_baseline),
     Migration(2, "events table replaces posting_logs", _v2_events),
+    Migration(
+        3, "idea kind and longest gap; RefLink/SelfPromotion recurring", _v3_idea_kinds
+    ),
 )
 LATEST = MIGRATIONS[-1].version
 

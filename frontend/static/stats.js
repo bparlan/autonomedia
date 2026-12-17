@@ -76,8 +76,9 @@ function renderPlatforms(data) {
 function renderOverdue(data) {
     const overdue = data.recurring.overdue;
     document.getElementById('stats-recurring-note').textContent =
-        `${data.recurring.types.join(' and ')} ideas must reach each platform they target `
-        + `at least once in ${data.recurring.window_days} days. Paused ideas are left out.`;
+        'Recurring ideas must reach each platform they target at least once per their '
+        + `longest gap (${data.recurring.window_days} days unless the idea sets its own). `
+        + 'Paused ideas are left out.';
     const body = document.getElementById('stats-overdue');
     if (!overdue.length) {
         body.replaceChildren(emptyRow(4, 'Nothing overdue.'));

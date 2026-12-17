@@ -940,6 +940,35 @@ async function toggleIdeaPause(idea, button) {
     }
 }
 
+// Plan D2: a recurring idea must reach every platform it targets at least
+// once per its longest gap; a one-shot idea promises nothing.
+function ideaKindText(idea) {
+    if (idea.kind !== 'recurring') return 'one-shot';
+    const gap = idea.max_gap_days_effective;
+    const own = idea.max_gap_days == null ? '' : ' (its own gap)';
+    return `recurring: at least every ${gap} d on each platform${own}`;
+}
+
+async function setIdeaKind(idea, kind, button) {
+    button.disabled = true;
+    try {
+        const response = await fetch(
+            `/api/ideas/${encodeURIComponent(idea.id)}/kind`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ kind }),
+            },
+        );
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+        await refreshIdeaSurface();
+    } catch (err) {
+        await noticeAction({ title: 'Kind change failed', message: err.message });
+        button.disabled = false;
+    }
+}
+
 async function generateDrafts(idea, button) {
     button.disabled = true;
     try {
@@ -1020,6 +1049,7 @@ function buildIdeaDetailRow(idea, expanded) {
     const cadenceWindow =
         idea.lifetime_days == null ? 'evergreen' : `${idea.lifetime_days} d`;
     metaEntry(meta, 'Cadence', `every ${cadenceHours} h, ${cadenceWindow}`);
+    metaEntry(meta, 'Kind', ideaKindText(idea));
     if (idea.link_url) {
         if (/^https?:\/\//i.test(idea.link_url)) {
             const link = document.createElement('a');
@@ -1078,9 +1108,21 @@ function buildIdeaDetailRow(idea, expanded) {
     deleteButton.setAttribute('aria-label', `Delete idea ${idea.topic || idea.id}`);
     deleteButton.addEventListener('click', () => deleteIdea(idea, deleteButton));
 
+    const kindButton = document.createElement('button');
+    kindButton.type = 'button';
+    const toRecurring = idea.kind !== 'recurring';
+    kindButton.textContent = toRecurring ? 'Make recurring' : 'Make one-shot';
+    kindButton.setAttribute(
+        'aria-label',
+        `${kindButton.textContent} idea ${idea.topic || idea.id}`,
+    );
+    kindButton.addEventListener('click', () => setIdeaKind(
+        idea, toRecurring ? 'recurring' : 'one_shot', kindButton,
+    ));
+
     const detailActions = document.createElement('div');
     detailActions.className = 'row-actions';
-    detailActions.append(pauseButton, generateButton, deleteButton);
+    detailActions.append(pauseButton, kindButton, generateButton, deleteButton);
     right.append(controlsTitle, controlsNote, detailActions);
 
     grid.append(left, right);

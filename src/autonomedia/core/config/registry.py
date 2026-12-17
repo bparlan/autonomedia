@@ -200,6 +200,18 @@ REGISTRY: tuple[SettingSpec, ...] = (
         unit="days",
     ),
     SettingSpec(
+        "recurring_max_gap_days",
+        "Pacing",
+        "Recurring ideas: longest gap",
+        "A recurring idea must appear on every platform it targets at least "
+        "this often, unless the idea sets its own gap.",
+        "float",
+        30.0,
+        minimum=1,
+        maximum=365,
+        unit="days",
+    ),
+    SettingSpec(
         "llm_enabled",
         "Drafts",
         "Model rewrites",

@@ -1,0 +1,54 @@
+"""Idea kinds (plan D2): what an idea owes the queue over time.
+
+* ``one_shot`` (default): an idea with no visibility promise.
+* ``recurring``: must be visible on every platform it targets at least once
+  per ``max_gap_days``; an empty value follows the ``recurring_max_gap_days``
+  setting (30).
+
+The shortest gap between two appearances stays the idea's existing
+``cooldown_hours`` (the repeat cadence); it is not duplicated here.
+
+Imported idea types ``RefLink`` and ``SelfPromotion`` start recurring. The
+kind is the truth afterwards: the operator may change it either way.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Final
+
+ONE_SHOT: Final = "one_shot"
+RECURRING: Final = "recurring"
+KINDS: tuple[str, ...] = (ONE_SHOT, RECURRING)
+
+# Exporter types whose ideas start recurring (import and migration v3).
+RECURRING_TYPES = frozenset({"RefLink", "SelfPromotion"})
+
+MAX_GAP_DAYS_LIMIT = 365.0
+
+
+def kind_for_type(idea_type: str | None) -> str:
+    """The starting kind for an imported idea type."""
+    return RECURRING if (idea_type or "") in RECURRING_TYPES else ONE_SHOT
+
+
+def effective_max_gap_days(idea: dict[str, Any]) -> float | None:
+    """The longest allowed gap for a recurring idea; ``None`` for one-shot."""
+    if idea.get("kind") != RECURRING:
+        return None
+    own = idea.get("max_gap_days")
+    if own is not None:
+        return float(own)
+    from autonomedia.core.config import settings  # local: config imports database
+
+    return float(settings.recurring_max_gap_days)
+
+
+__all__ = [
+    "KINDS",
+    "MAX_GAP_DAYS_LIMIT",
+    "ONE_SHOT",
+    "RECURRING",
+    "RECURRING_TYPES",
+    "effective_max_gap_days",
+    "kind_for_type",
+]

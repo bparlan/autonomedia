@@ -3,7 +3,7 @@
 * Posts per platform per local day, from ``post_history`` (it predates events).
 * Publish outcomes, click-to-proof time and probe failures, from ``events``.
 * Queue depth, fresh runway (approved, never published / daily cap) and
-  recurring compliance (RefLink and SelfPromotion ideas must reach each
+  recurring compliance (recurring ideas must reach each
   targeted platform at least once in 30 days).
 * The same numbers feed the CLI, ``GET /api/stats`` and the rail's counts.
 """
@@ -27,8 +27,10 @@ from autonomedia.core.database import (
     get_pool,
     init_db,
     save_content,
+    set_idea_kind,
     store_idea,
 )
+from autonomedia.core.idea_kind import ONE_SHOT, RECURRING, kind_for_type
 from autonomedia.core.status import FAILED, NEEDS_REVIEW, PUBLISHED
 from autonomedia.web.app import app
 
@@ -43,7 +45,8 @@ def _db(monkeypatch):
 
 
 def _idea(platforms: list[str], kind: str = "idea", topic: str = "Topic") -> str:
-    idea_id = store_idea(topic, "Base content.", platforms)
+    """``kind`` is the exporter type; its starting idea kind follows it."""
+    idea_id = store_idea(topic, "Base content.", platforms, kind=kind_for_type(kind))
     get_pool().execute("UPDATE ideas SET type = ? WHERE id = ?", (kind, idea_id))
     get_pool().commit()
     return idea_id
@@ -174,6 +177,32 @@ def test_recurring_ideas_must_reach_each_target_within_30_days():
     assert never["days_since"] is None
     mastodon = _platform(payload, "mastodon")["recurring"]
     assert mastodon == {"targets": 2, "within": 1, "compliance_pct": 50}
+
+
+def test_the_stored_kind_decides_not_the_exporter_type():
+    made_one_shot = _idea(["mastodon"], kind="RefLink", topic="Now one-shot")
+    set_idea_kind(made_one_shot, ONE_SHOT)
+    made_recurring = _idea(["mastodon"], kind="idea", topic="Now recurring")
+    set_idea_kind(made_recurring, RECURRING)
+
+    overdue = {row["topic"] for row in stats.collect(now=NOW)["recurring"]["overdue"]}
+
+    assert overdue == {"Now recurring"}
+
+
+def test_an_idea_with_its_own_gap_is_measured_against_it():
+    weekly = _idea(["mastodon"], kind="RefLink", topic="Weekly")
+    set_idea_kind(weekly, RECURRING, max_gap_days=7)
+    monthly = _idea(["mastodon"], kind="RefLink", topic="Monthly")
+    _published(_approved(weekly, "mastodon"), NOW - timedelta(days=10))
+    _published(_approved(monthly, "mastodon"), NOW - timedelta(days=10))
+
+    recurring = stats.collect(now=NOW)["recurring"]
+
+    assert [(r["topic"], r["gap_days"]) for r in recurring["overdue"]] == [
+        ("Weekly", 7.0)
+    ]
+    assert recurring["window_days"] == settings.recurring_max_gap_days == 30
 
 
 def test_a_paused_recurring_idea_is_not_overdue():

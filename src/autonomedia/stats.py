@@ -13,9 +13,9 @@ Sources:
   with its proof.
 * the schedule view for queue depth and fresh runway.
 
-Recurring ideas are, until Phase 3 adds an explicit kind, the idea types
-``RefLink`` and ``SelfPromotion``: each must reach every platform it targets at
-least once in ``RECURRING_WINDOW_DAYS``.
+Recurring ideas are those of kind ``recurring`` (plan D2): each must reach
+every platform it targets at least once per its longest gap, which is its own
+``max_gap_days`` or the ``recurring_max_gap_days`` setting.
 """
 
 from __future__ import annotations
@@ -31,10 +31,9 @@ from autonomedia.core import events
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META
 from autonomedia.core.config import settings as runtime_settings
 from autonomedia.core.database import _db_lock, get_pool
+from autonomedia.core.idea_kind import RECURRING, effective_max_gap_days
 from autonomedia.scheduler import schedule_view
 
-RECURRING_TYPES = frozenset({"RefLink", "SelfPromotion"})
-RECURRING_WINDOW_DAYS = 30
 DEFAULT_DAYS = 30
 MAX_DAYS = 365
 OUTCOMES = ("published", "failed", "needs_auth", "needs_review", "interrupted")
@@ -72,15 +71,14 @@ def _published_rows() -> list[dict[str, Any]]:
 
 
 def _recurring_ideas() -> list[dict[str, Any]]:
-    placeholders = ", ".join("?" for _ in RECURRING_TYPES)
     with _db_lock:
         rows = (
             get_pool()
             .execute(
-                f"SELECT id, topic, type, platforms FROM ideas "
-                f"WHERE type IN ({placeholders}) AND paused_at IS NULL "
-                f"ORDER BY topic COLLATE NOCASE",
-                sorted(RECURRING_TYPES),
+                "SELECT id, topic, type, kind, max_gap_days, platforms FROM ideas "
+                "WHERE kind = ? AND paused_at IS NULL "
+                "ORDER BY topic COLLATE NOCASE",
+                (RECURRING,),
             )
             .fetchall()
         )
@@ -90,7 +88,13 @@ def _recurring_ideas() -> list[dict[str, Any]]:
             targets = json.loads(row["platforms"] or "[]")
         except ValueError:
             targets = []
-        ideas.append({**dict(row), "targets": [str(p) for p in targets]})
+        ideas.append(
+            {
+                **dict(row),
+                "targets": [str(p) for p in targets],
+                "gap_days": effective_max_gap_days(dict(row)),
+            }
+        )
     return ideas
 
 
@@ -143,10 +147,10 @@ def _recurring(
         key = (publish["idea_id"], publish["platform"])
         if at is not None and (key not in last or at > last[key]):
             last[key] = at
-    window = timedelta(days=RECURRING_WINDOW_DAYS)
     overdue: list[dict[str, Any]] = []
     per_platform: dict[str, dict[str, Any]] = {}
     for idea in _recurring_ideas():
+        window = timedelta(days=idea["gap_days"])
         for platform in idea["targets"]:
             seen = last.get((idea["id"], platform))
             bucket = per_platform.setdefault(platform, {"targets": 0, "within": 0})
@@ -160,6 +164,7 @@ def _recurring(
                     "topic": idea["topic"],
                     "type": idea["type"],
                     "platform": platform,
+                    "gap_days": idea["gap_days"],
                     "last_posted_at": seen.isoformat() if seen else None,
                     "days_since": (now - seen).days if seen else None,
                 }
@@ -248,8 +253,7 @@ def collect(days: int = DEFAULT_DAYS, now: datetime | None = None) -> dict[str, 
         "platforms": platforms,
         "daily": _daily(in_window, days, current),
         "recurring": {
-            "window_days": RECURRING_WINDOW_DAYS,
-            "types": sorted(RECURRING_TYPES),
+            "window_days": runtime_settings.recurring_max_gap_days,
             "overdue": overdue,
             "compliance_pct": round(100 * within / targets) if targets else None,
         },

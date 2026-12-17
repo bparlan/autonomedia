@@ -327,6 +327,24 @@ visible with the reason `lifetime reached` and re-enters selection if the
 operator clears the window. A policy edit leaves stored drafts, approvals and
 `post_history` untouched.
 
+## Idea kinds: one-shot and recurring (P3.1)
+
+A **recurring** idea must be seen on every platform it targets at least once
+per its longest gap: 30 days (setting *Recurring ideas: longest gap*) unless the
+idea sets its own. A **one-shot** idea promises nothing. RefLink and
+SelfPromotion ideas start recurring; any idea can be switched either way.
+
+```bash
+uv run autonomedia-ideas kind <idea_id>                        # show
+uv run autonomedia-ideas kind <idea_id> recurring --max-gap 14 # its own gap
+uv run autonomedia-ideas kind <idea_id> recurring --default-gap
+uv run autonomedia-ideas kind <idea_id> one_shot
+```
+
+The idea detail shows the kind and has **Make recurring** / **Make one-shot**.
+Stats and the rail's *Overdue* count measure recurring ideas against their own
+gap. The scheduler does not prioritise overdue recurring ideas yet (plan P5.2).
+
 ## Backups and restore
 
 ```bash

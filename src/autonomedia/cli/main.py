@@ -20,6 +20,7 @@ from autonomedia.browser.health import check_all
 from autonomedia.core import backup, first_post, retention, sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, load_settings, registry
 from autonomedia.core.database import (
+    get_idea,
     init_db,
     pause_content,
     pause_idea,
@@ -27,7 +28,9 @@ from autonomedia.core.database import (
     resume_content,
     resume_idea,
     resume_platform,
+    set_idea_kind,
 )
+from autonomedia.core.idea_kind import KINDS, effective_max_gap_days
 from autonomedia.core.instance import AlreadyRunning, instance_lock
 from autonomedia.core.logging import configure_logging
 from autonomedia.publish import PublishError, record_link, run_publish
@@ -39,7 +42,6 @@ from autonomedia.scheduler import (
     select_next,
 )
 from autonomedia.stats import DEFAULT_DAYS as DEFAULT_STATS_DAYS
-from autonomedia.stats import RECURRING_WINDOW_DAYS
 from autonomedia.stats import collect as collect_stats
 
 
@@ -139,6 +141,30 @@ def cmd_pause(args: argparse.Namespace) -> None:
 def cmd_resume(args: argparse.Namespace) -> None:
     """Resume one content, idea or platform scope."""
     print(f"resumed {_pause_target(args, resume=True)}")
+
+
+def cmd_kind(args: argparse.Namespace) -> None:
+    """Show or set an idea's kind (one_shot or recurring) and longest gap."""
+    init_db()
+    if args.kind is None:
+        idea = get_idea(args.idea_id)
+    else:
+        if args.max_gap is not None and args.default_gap:
+            sys.exit("give --max-gap or --default-gap, not both")
+        if args.max_gap is not None and args.max_gap <= 0:
+            sys.exit("--max-gap must be more than 0 days")
+        if args.max_gap is not None or args.default_gap:
+            idea = set_idea_kind(args.idea_id, args.kind, args.max_gap)
+        else:
+            idea = set_idea_kind(args.idea_id, args.kind)
+    if idea is None:
+        sys.exit(f"idea {args.idea_id} not found")
+    gap = effective_max_gap_days(idea)
+    own = "" if idea["max_gap_days"] is None else " (its own)"
+    line = f"{idea['id']}: {idea['kind']}"
+    if gap is not None:
+        line += f", at least every {gap:g} days on each platform{own}"
+    print(line)
 
 
 def cmd_halt(args: argparse.Namespace) -> None:
@@ -256,8 +282,8 @@ def cmd_stats(args: argparse.Namespace) -> None:
         )
     overdue = payload["recurring"]["overdue"]
     if overdue:
-        window = RECURRING_WINDOW_DAYS
-        print(f"recurring overdue ({len(overdue)}, window {window} days):")
+        window = payload["recurring"]["window_days"]
+        print(f"recurring overdue ({len(overdue)}, default gap {window:g} days):")
         for row in overdue[:OVERDUE_LINES]:
             days = row["days_since"]
             since = "never" if days is None else f"{days}d ago"
@@ -450,6 +476,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Post this same text again although it is already published",
     )
     publish_parser.set_defaults(func=cmd_publish)
+
+    kind_parser = subparsers.add_parser(
+        "kind", help="Show or set an idea's kind: one_shot or recurring"
+    )
+    kind_parser.add_argument("idea_id")
+    kind_parser.add_argument("kind", nargs="?", choices=KINDS)
+    kind_parser.add_argument(
+        "--max-gap",
+        type=float,
+        metavar="DAYS",
+        help="Recurring: the idea's own longest gap between appearances",
+    )
+    kind_parser.add_argument(
+        "--default-gap",
+        action="store_true",
+        help="Recurring: drop the idea's own gap and follow the setting",
+    )
+    kind_parser.set_defaults(func=cmd_kind)
 
     link_parser = subparsers.add_parser(
         "record-link",

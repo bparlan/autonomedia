@@ -77,9 +77,21 @@ CREATE TABLE IF NOT EXISTS ideas (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     cooldown_hours REAL DEFAULT 168,
     lifetime_days REAL,
-    paused_at TIMESTAMP
+    paused_at TIMESTAMP,
+    kind TEXT NOT NULL DEFAULT 'one_shot'      -- v3: one_shot | recurring
+        CHECK (kind IN ('one_shot', 'recurring')),
+    max_gap_days REAL DEFAULT NULL             -- v3: NULL = recurring_max_gap_days
+        CHECK (max_gap_days IS NULL OR max_gap_days > 0)
 );
 ```
+
+`kind` (plan D2, schema v3): a `recurring` idea must appear on every platform it
+targets at least once per `max_gap_days`, or the `recurring_max_gap_days` setting
+(30) when that is empty; `one_shot` promises nothing. The shortest gap stays
+`cooldown_hours`. Migration v3 made the exporter types `RefLink` and
+`SelfPromotion` recurring (a `schema.migrated` event keeps the count); imports
+start them recurring too. Afterwards `kind` is the truth, not `type`. The
+registry is `src/autonomedia/core/idea_kind.py`.
 
 Status values are the canonical constants in `src/autonomedia/core/status.py`
 (`pending_rewrite` → `ready_to_post` → `publishing` → `published` /

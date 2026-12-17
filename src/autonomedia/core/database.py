@@ -20,6 +20,7 @@ from autonomedia.core.brand_handles import canonical_handle, split_handle
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORMS, settings
 from autonomedia.core.events import PUBLISH_OUTCOME_KINDS
 from autonomedia.core.events import insert as _event
+from autonomedia.core.idea_kind import KINDS, ONE_SHOT, kind_for_type
 from autonomedia.core.status import (
     ATTEMPTING,
     COMPOSED,
@@ -48,6 +49,7 @@ __all__ = [
     "async_add_idea_platform",
     "async_remove_idea_platform",
     "async_delete_idea",
+    "async_set_idea_kind",
     "async_set_idea_policy",
     "async_set_platform_publish_state",
     "async_get_content",
@@ -124,6 +126,7 @@ __all__ = [
     "mark_posted",
     "record_post",
     "release_claim",
+    "set_idea_kind",
     "set_idea_policy",
     "set_verification",
     "store_idea",
@@ -139,7 +142,7 @@ COLUMNS_STR = (
     "created_at, cooldown_hours, type, source_idea, link_url, batch_id, "
     "hashtags, mentions, ai_rewrites, prepared_content, scheduled_at, "
     "error_log, metadata, attempt_count, last_attempt_at, approved_at, paused_at, "
-    "lifetime_days"
+    "lifetime_days, kind, max_gap_days"
 )
 
 # Retry policy shared by the scheduler loop and manual one-shot posting.
@@ -339,11 +342,14 @@ def store_idea(
     platforms: list[str],
     cooldown_hours: float = 168.0,
     lifetime_days: float | None = None,
+    kind: str = ONE_SHOT,
+    max_gap_days: float | None = None,
 ) -> str:
     """Store a new idea and return its ID.
 
     ``lifetime_days`` is the repeat window measured from the idea's first
-    published appearance; ``None`` means evergreen.
+    published appearance; ``None`` means evergreen. ``kind`` and
+    ``max_gap_days`` are described in :mod:`autonomedia.core.idea_kind`.
     """
     idea_id = str(uuid.uuid4())
     with _db_lock:
@@ -352,9 +358,9 @@ def store_idea(
             f"""
             INSERT INTO ideas (
                 id, topic, base_content, platforms, cooldown_hours,
-                lifetime_days, type, status
+                lifetime_days, kind, max_gap_days, type, status
             )
-            VALUES (?, ?, ?, ?, ?, ?, 'idea', {PENDING_REWRITE!r})
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'idea', {PENDING_REWRITE!r})
             """,
             (
                 idea_id,
@@ -363,6 +369,8 @@ def store_idea(
                 json.dumps(platforms),
                 cooldown_hours,
                 lifetime_days,
+                kind,
+                max_gap_days,
             ),
         )
         conn.commit()
@@ -386,6 +394,38 @@ def set_idea_policy(
             "UPDATE ideas SET cooldown_hours = ?, lifetime_days = ? WHERE id = ?",
             (cooldown_hours, lifetime_days, idea_id),
         )
+        conn.commit()
+        if cursor.rowcount == 0:
+            return None
+    return get_idea(idea_id)
+
+
+_UNCHANGED: Any = object()
+
+
+def set_idea_kind(
+    idea_id: str,
+    kind: str,
+    max_gap_days: float | None = _UNCHANGED,
+) -> dict[str, Any] | None:
+    """Set one idea's kind and, when given, its longest gap (``None`` = setting).
+
+    Forward-looking like the policy: approvals, drafts and history stay.
+    Returns the updated idea, or ``None`` when the idea does not exist.
+    """
+    if kind not in KINDS:
+        raise ValueError(f"unknown idea kind {kind!r}; expected one of {KINDS}")
+    with _db_lock:
+        conn = get_pool()
+        if max_gap_days is _UNCHANGED:
+            cursor = conn.execute(
+                "UPDATE ideas SET kind = ? WHERE id = ?", (kind, idea_id)
+            )
+        else:
+            cursor = conn.execute(
+                "UPDATE ideas SET kind = ?, max_gap_days = ? WHERE id = ?",
+                (kind, max_gap_days, idea_id),
+            )
         conn.commit()
         if cursor.rowcount == 0:
             return None
@@ -416,10 +456,10 @@ def upsert_imported_idea(
         cursor = conn.execute(
             """
             INSERT INTO ideas (
-                id, topic, base_content, platforms, cooldown_hours, type,
+                id, topic, base_content, platforms, cooldown_hours, type, kind,
                 status, source_idea, link_url, batch_id, hashtags, mentions
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO NOTHING
             """,
             (
@@ -429,6 +469,7 @@ def upsert_imported_idea(
                 json.dumps(platforms),
                 cooldown_hours,
                 idea_type,
+                kind_for_type(idea_type),
                 status,
                 "csv-import",
                 link_url,
@@ -2404,6 +2445,7 @@ async_get_idea = _to_async(get_idea)
 async_update_idea_status = _to_async(update_idea_status)
 async_set_verification = _to_async(set_verification)
 async_set_idea_policy = _to_async(set_idea_policy)
+async_set_idea_kind = _to_async(set_idea_kind)
 async_approve_idea = _to_async(approve_idea)
 async_add_idea_platform = _to_async(add_idea_platform)
 async_remove_idea_platform = _to_async(remove_idea_platform)

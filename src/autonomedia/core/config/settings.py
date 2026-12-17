@@ -184,6 +184,10 @@ class Settings:
         return float(registry.get("sched_max_interval_days"))
 
     @property
+    def recurring_max_gap_days(self) -> float:
+        return float(registry.get("recurring_max_gap_days"))
+
+    @property
     def sched_tick_seconds(self) -> float:
         return float(registry.get("sched_tick_seconds"))
 

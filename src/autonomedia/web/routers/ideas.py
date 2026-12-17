@@ -2,7 +2,7 @@
 
 import json
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -25,9 +25,15 @@ from autonomedia.core.database import (
     async_pause_idea,
     async_remove_idea_platform,
     async_resume_idea,
+    async_set_idea_kind,
     async_set_idea_policy,
     async_set_platform_publish_state,
     async_store_idea,
+)
+from autonomedia.core.idea_kind import (
+    MAX_GAP_DAYS_LIMIT,
+    ONE_SHOT,
+    effective_max_gap_days,
 )
 from autonomedia.core.status import PENDING_REWRITE
 
@@ -42,6 +48,15 @@ class IdeaCreate(BaseModel):
     platforms: list[str] | None = None
     cooldown_hours: float = Field(default=168.0, ge=0, le=8760)
     lifetime_days: float | None = Field(default=None, gt=0)
+    kind: Literal["one_shot", "recurring"] = ONE_SHOT
+    max_gap_days: float | None = Field(default=None, gt=0, le=MAX_GAP_DAYS_LIMIT)
+
+
+class IdeaKind(BaseModel):
+    """``max_gap_days`` omitted keeps it; ``null`` follows the setting."""
+
+    kind: Literal["one_shot", "recurring"]
+    max_gap_days: float | None = Field(default=None, gt=0, le=MAX_GAP_DAYS_LIMIT)
 
 
 class IdeaPolicy(BaseModel):
@@ -70,6 +85,7 @@ def _serialize_idea(idea: dict[str, Any]) -> dict[str, Any]:
         "verification_status": json.loads(idea.get("verification_status") or "{}"),
         "hashtags": json.loads(idea.get("hashtags") or "[]"),
         "mentions": json.loads(idea.get("mentions") or "{}"),
+        "max_gap_days_effective": effective_max_gap_days(idea),
     }
 
 
@@ -122,6 +138,8 @@ async def create_idea(payload: IdeaCreate) -> dict[str, Any]:
         platforms=target_platforms,
         cooldown_hours=payload.cooldown_hours,
         lifetime_days=payload.lifetime_days,
+        kind=payload.kind,
+        max_gap_days=payload.max_gap_days,
     )
 
     logger.info(f"Created idea {idea_id} with status {PENDING_REWRITE}")
@@ -133,6 +151,8 @@ async def create_idea(payload: IdeaCreate) -> dict[str, Any]:
         "platforms": target_platforms,
         "cooldown_hours": payload.cooldown_hours,
         "lifetime_days": payload.lifetime_days,
+        "kind": payload.kind,
+        "max_gap_days": payload.max_gap_days,
     }
 
 
@@ -353,6 +373,25 @@ async def set_policy(idea_id: str, payload: IdeaPolicy) -> dict[str, Any]:
         f"Policy for {idea_id}: cooldown {payload.cooldown_hours}h, "
         f"lifetime {payload.lifetime_days}d"
     )
+    return _serialize_idea(idea)
+
+
+@router.post("/{idea_id}/kind")
+async def set_kind(idea_id: str, payload: IdeaKind) -> dict[str, Any]:
+    """Make an idea one-shot or recurring, optionally with its own longest gap.
+
+    A recurring idea must appear on every platform it targets at least once
+    per ``max_gap_days`` (``null``: the ``recurring_max_gap_days`` setting).
+    Approvals, drafts and history are untouched.
+    """
+    await async_init_db()
+    if "max_gap_days" in payload.model_fields_set:
+        idea = await async_set_idea_kind(idea_id, payload.kind, payload.max_gap_days)
+    else:
+        idea = await async_set_idea_kind(idea_id, payload.kind)
+    if idea is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    logger.info(f"Kind for {idea_id}: {payload.kind} (max gap {idea['max_gap_days']})")
     return _serialize_idea(idea)
 
 
