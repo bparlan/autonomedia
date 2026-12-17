@@ -1100,3 +1100,15 @@
         .review-checks .check-ok .check-mark { color: var(--success); }
         .review-checks .check-fail { color: var(--warning); }
         .review-last summary { cursor: pointer; font-size: 0.85rem; }
+
+        /* Timeline (P5.4) */
+        .timeline-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+        @media (max-width: 900px) { .timeline-grid { grid-template-columns: 1fr; } }
+        .timeline-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+        .timeline-item { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; border-left: 3px solid var(--border, #444); padding-left: 0.5rem; }
+        .timeline-when { font-variant-numeric: tabular-nums; min-width: 11ch; color: var(--muted); }
+        .timeline-excerpt { flex-basis: 100%; margin: 0; font-size: 0.8rem; }
+        .timeline-item.tone-published { border-left-color: var(--success); }
+        .timeline-item.tone-failed, .timeline-item.tone-halted, .timeline-item.tone-interrupted { border-left-color: var(--error); }
+        .timeline-item.tone-needs_review, .timeline-item.tone-needs_auth { border-left-color: var(--warning); }
+        .timeline-item.tone-forecast { border-left-style: dashed; border-left-color: var(--accent, #4af); }

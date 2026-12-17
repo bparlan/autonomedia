@@ -4,6 +4,7 @@ import { firstPostBlock, loadFirstPosts } from './first_post.js';
 import { refreshRail, startRail } from './rail.js';
 import { loadReview, reviewKey } from './review.js';
 import { loadSettings } from './settings.js';
+import { bindTimeline, loadTimeline } from './timeline.js';
 import { bindStats, loadStats } from './stats.js';
 import { confirmAction, noticeAction, promptAction } from './ui.js';
 
@@ -418,7 +419,7 @@ async function applyPolicy() {
 }
 
 // Sidebar navigation: swap views without a page reload.
-const VIEW_NAMES = ['ideas', 'contents', 'review', 'brands', 'platforms', 'scheduler', 'stats', 'settings'];
+const VIEW_NAMES = ['ideas', 'contents', 'review', 'brands', 'platforms', 'scheduler', 'timeline', 'stats', 'settings'];
 
 function switchView(viewName) {
     for (const name of VIEW_NAMES) {
@@ -444,6 +445,8 @@ function switchView(viewName) {
         loadBrands();
     } else if (viewName === 'scheduler') {
         loadScheduler();
+    } else if (viewName === 'timeline') {
+        loadTimeline();
     } else if (viewName === 'stats') {
         loadStats();
     } else if (viewName === 'settings') {
@@ -3169,3 +3172,4 @@ for (const button of document.querySelectorAll('[data-scheduler-mode]')) {
 }
 
 document.getElementById('review-refresh-btn')?.addEventListener('click', loadReview);
+bindTimeline();

@@ -1,0 +1,170 @@
+"""The 7-day forecast (plan P5.4): the real selector on a simulated clock.
+
+What would the scheduler post over the next days, if it ran? The forecast
+copies the database to a temporary file and, in a separate process pointed at
+that copy, steps a simulated clock through ``scheduler.schedule_view`` and
+``select_next`` exactly as a tick does, recording each pick as a post in the
+copy so caps, gaps, windows, spending and ranking all advance. The live
+database is only read (one consistent backup); nothing is published, no event
+is written, and the copy is deleted afterwards.
+
+Assumptions, stated in the result: the app runs the whole time (no sleep),
+sessions stay as they are now, and no new variant is approved meanwhile.
+The scheduler mode and the publishing switch are reported, not applied: the
+forecast shows what *would* go out once the scheduler is live.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+DEFAULT_DAYS = 7
+MAX_DAYS = 14
+TICK = timedelta(minutes=15)
+EXCERPT = 140
+
+
+def copy_database(target: Path) -> None:
+    """One consistent copy of the live database (SQLite backup API)."""
+    from autonomedia.core import database
+
+    with database._db_lock:
+        source = database.get_pool()
+        destination = sqlite3.connect(target)
+        try:
+            source.backup(destination)
+        finally:
+            destination.close()
+
+
+def _record(conn: sqlite3.Connection, row: dict[str, Any], at: datetime) -> None:
+    conn.execute(
+        "INSERT INTO post_history (idea_id, platform, status, content_id, "
+        "published_url, last_posted_at) VALUES (?, ?, 'published', ?, ?, ?)",
+        (
+            row["idea_id"],
+            row["platform"],
+            row["content_id"],
+            "forecast",
+            at.isoformat(),
+        ),
+    )
+    conn.commit()
+
+
+def simulate(start: datetime, days: int) -> list[dict[str, Any]]:
+    """Step the real selector; run only against a copy (see ``main``)."""
+    from autonomedia import scheduler
+    from autonomedia.core.database import get_pool
+
+    picks: list[dict[str, Any]] = []
+    now = start
+    end = start + timedelta(days=days)
+    while now < end:
+        view = scheduler.schedule_view(now, mode="dry")
+        window = view["window"]
+        if not window["open"] and window["opens_at"]:
+            # Nothing is due outside a window: skip to the next one opening.
+            now = max(now + TICK, datetime.fromisoformat(window["opens_at"]))
+            continue
+        selected = scheduler.select_next(view)
+        if selected is not None:
+            _record(get_pool(), selected, now)
+            body = selected.get("body") or ""
+            picks.append(
+                {
+                    "at": now.isoformat(),
+                    "platform": selected["platform"],
+                    "content_id": selected["content_id"],
+                    "idea_id": selected["idea_id"],
+                    "idea_topic": selected.get("idea_topic"),
+                    "spec_id": selected.get("spec_id"),
+                    "excerpt": body[:EXCERPT] + ("…" if len(body) > EXCERPT else ""),
+                    "rank": selected.get("rank"),
+                    "overdue_days": selected.get("overdue_days"),
+                }
+            )
+        now += TICK
+    return picks
+
+
+def _switches() -> dict[str, Any]:
+    from autonomedia.core.config import registry, settings
+
+    return {
+        "scheduler_mode": registry.get("scheduler_mode"),
+        "publish_enabled": settings.publish_enabled,
+        "windows": settings.posting_windows,
+        "timezone": settings.timezone,
+    }
+
+
+async def forecast(
+    days: int = DEFAULT_DAYS, start: datetime | None = None
+) -> dict[str, Any]:
+    """Copy the database, run the forecast in a child process, return its picks."""
+    days = max(1, min(int(days), MAX_DAYS))
+    begin = (start or datetime.now(UTC)).replace(second=0, microsecond=0)
+    with tempfile.TemporaryDirectory(prefix="autonomedia-forecast-") as folder:
+        copy = Path(folder) / "forecast.db"
+        await asyncio.to_thread(copy_database, copy)
+        env = {**os.environ, "AUTONOMEDIA_DB_PATH": str(copy)}
+        env.pop("AUTONOMEDIA_LOG_FILE", None)
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "autonomedia.forecast",
+            "--start",
+            begin.isoformat(),
+            "--days",
+            str(days),
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await process.communicate()
+    if process.returncode != 0:
+        raise RuntimeError(f"forecast failed: {err.decode(errors='replace')[-500:]}")
+    picks = json.loads(out)
+    return {
+        "start": begin.isoformat(),
+        "days": days,
+        "tick_minutes": int(TICK.total_seconds() // 60),
+        "assumes": (
+            "the app runs throughout, sessions stay as they are now, "
+            "and no new variant is approved"
+        ),
+        **_switches(),
+        "picks": picks,
+    }
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Child process: forecast against the copy in AUTONOMEDIA_DB_PATH."""
+    parser = argparse.ArgumentParser(prog="autonomedia.forecast")
+    parser.add_argument("--start", required=True)
+    parser.add_argument("--days", type=int, default=DEFAULT_DAYS)
+    args = parser.parse_args(argv)
+    if "forecast" not in Path(os.environ.get("AUTONOMEDIA_DB_PATH", "")).name:
+        sys.exit("refusing to forecast against anything but a forecast copy")
+    from autonomedia.core.database import init_db
+
+    init_db()
+    start = datetime.fromisoformat(args.start)
+    json.dump(simulate(start, args.days), sys.stdout)
+
+
+if __name__ == "__main__":
+    main()
+
+
+__all__ = ["DEFAULT_DAYS", "MAX_DAYS", "copy_database", "forecast", "simulate"]

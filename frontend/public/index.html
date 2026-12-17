@@ -62,6 +62,9 @@
                         <span class="sr-only"> Publish </span><span class="sr-only" id="status-publish" data-tone="muted">—</span>
                     </span>
                 </button>
+                <button type="button" class="nav-item" data-view="timeline" aria-label="Timeline">
+                    <span class="nav-label">Timeline</span>
+                </button>
                 <div class="rail-section">System</div>
                 <button type="button" class="nav-item" data-view="stats" aria-label="Stats">
                     <span class="nav-label">Stats</span>
@@ -364,6 +367,34 @@
                     <p class="muted keys-hint">Keys: <kbd>j</kbd>/<kbd>k</kbd> next/previous draft · <kbd>a</kbd> approve · <kbd>r</kbd> reject (kept; approving undoes it)</p>
                 </div>
                 <div id="review-list" class="review-list"></div>
+            </section>
+
+            <section id="view-timeline" class="view" role="region" aria-label="Timeline view" hidden>
+                <div class="card">
+                    <div class="view-head">
+                        <h2 class="page-title">Timeline</h2>
+                        <div class="stats-controls">
+                            <label for="timeline-days">Span</label>
+                            <select id="timeline-days">
+                                <option value="7" selected>7 days each way</option>
+                                <option value="14">14 days each way</option>
+                            </select>
+                            <button id="timeline-refresh-btn" type="button">Refresh forecast</button>
+                        </div>
+                    </div>
+                    <p id="timeline-summary" class="view-summary" role="status" aria-live="polite">Loading…</p>
+                    <p id="timeline-assumes" class="muted"></p>
+                </div>
+                <div class="timeline-grid">
+                    <section class="card" aria-label="Past events">
+                        <h3>Past</h3>
+                        <ol id="timeline-past" class="timeline-list"></ol>
+                    </section>
+                    <section class="card" aria-label="Forecast">
+                        <h3 id="timeline-now">Now</h3>
+                        <ol id="timeline-future" class="timeline-list"></ol>
+                    </section>
+                </div>
             </section>
 
             <section id="view-brands" class="view" role="region" aria-label="Brands view" hidden>

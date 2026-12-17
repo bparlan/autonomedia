@@ -347,6 +347,23 @@ idea's repeat interval could outrun its 30-day promise; both are fixed (the
 pool counts ideas, and a recurring cadence is capped three days inside its
 gap).
 
+## Timeline and forecast (P5.4)
+
+The **Timeline** page shows the last seven days of the event log (posts and
+their outcomes, halts, wakes, rejections, new rewrites) next to a forecast
+of the next seven: what the scheduler would post, when, and why (*owes first
+post*, *overdue N d*). The forecast runs the real scheduler on a simulated
+clock over a throwaway copy of the database, so nothing is posted and the
+live data is not changed. It assumes the app runs throughout, sessions stay
+as they are, and nothing new is approved; while the scheduler is `dry` it
+shows what would go out once it is live. **Refresh forecast** recomputes it
+(it is otherwise reused for two minutes).
+
+```bash
+uv run autonomedia-ideas forecast            # next 7 days
+uv run autonomedia-ideas forecast --days 14
+```
+
 ## Reviewing drafts (P4.3)
 
 The **Review** page lists every draft waiting for you, grouped by idea

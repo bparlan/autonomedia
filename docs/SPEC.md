@@ -231,6 +231,15 @@ These are requirements, not descriptions; each has a test in
   Overdue alert is raised. The repeat pool counts ideas per platform, not draft rows, and a
   recurring idea's cadence is capped at its longest gap less three days
   (`tests/simulation/test_thirty_days.py`).
+- **INV-33 — The forecast never touches the live database (P5.4).** `GET /api/forecast?days=`
+  (1–14, default 7) copies the database with the SQLite backup API and, in a child process pointed
+  only at that copy (it refuses any other path), steps a 15-minute simulated clock through the real
+  `schedule_view` and `select_next`, recording each pick in the copy so caps, gaps, windows,
+  spending and ranking advance; closed windows are skipped. It reports the scheduler mode,
+  publishing switch, windows, timezone and its assumptions (the app runs throughout, sessions stay
+  as now, no new approvals). `GET /api/timeline` pairs it with the last days of the event log;
+  the forecast is cached for two minutes (`?fresh=true` recomputes). CLI `forecast [--days N]
+  [--json]`; the Timeline page shows past ← now → forecast (`tests/unit/test_forecast.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

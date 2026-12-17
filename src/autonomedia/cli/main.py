@@ -269,6 +269,32 @@ def cmd_approve_passing(args: argparse.Namespace) -> None:
         print(f"  skipped {skip['id']} {skip['platform']}: {', '.join(skip['failed'])}")
 
 
+def cmd_forecast(args: argparse.Namespace) -> None:
+    """Print what the scheduler would post over the next days (reads only)."""
+    from autonomedia.forecast import forecast
+
+    init_db()
+    result = asyncio.run(forecast(args.days))
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return
+    print(
+        f"next {result['days']} day(s) from {result['start']} "
+        f"(mode {result['scheduler_mode']}, windows {result['windows']}, "
+        f"{result['timezone']})"
+    )
+    print(f"assumes {result['assumes']}")
+    for pick in result["picks"]:
+        owed = pick["overdue_days"]
+        why = "" if owed is None else (
+            "  owes first post" if owed == "never shown" else f"  overdue {owed} d"
+        )
+        print(f"  {pick['at']}  {pick['platform']:<15}{pick['idea_topic']} "
+              f"({pick['idea_id']}){why}")
+    if not result["picks"]:
+        print("  nothing would post")
+
+
 def cmd_halt(args: argparse.Namespace) -> None:
     """Halt everything, or one platform with ``--platform``, with a reason."""
     halt_scheduler(args.reason, args.platform)
@@ -653,6 +679,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     passing_parser.add_argument("idea_id")
     passing_parser.set_defaults(func=cmd_approve_passing)
+
+    forecast_parser = subparsers.add_parser(
+        "forecast", help="What the scheduler would post over the next days"
+    )
+    forecast_parser.add_argument("--days", type=int, default=7)
+    forecast_parser.add_argument("--json", action="store_true", help="Print JSON")
+    forecast_parser.set_defaults(func=cmd_forecast)
 
     link_parser = subparsers.add_parser(
         "record-link",
