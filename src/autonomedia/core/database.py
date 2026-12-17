@@ -145,6 +145,18 @@ COLUMNS_STR = (
     "lifetime_days, kind, max_gap_days"
 )
 
+# The facts content_state() reads (core/content_state.py), for a content row
+# aliased ``c``; correlated subqueries, so any query over contents can add them.
+CONTENT_FACT_COLUMNS = """
+    (SELECT paused_at FROM ideas WHERE id = c.idea_id) AS idea_paused_at,
+    (SELECT paused_at FROM connections WHERE platform = c.platform)
+        AS platform_paused_at,
+    (SELECT COUNT(*) FROM post_history p
+     WHERE p.content_id = c.id AND p.status = 'published') AS published_count,
+    (SELECT p.status FROM post_history p
+     WHERE p.content_id = c.id ORDER BY p.id DESC LIMIT 1) AS last_attempt_status
+"""
+
 # Retry policy shared by the scheduler loop and manual one-shot posting.
 MAX_ATTEMPTS = 3
 BACKOFF_BASE_SECONDS = 60
@@ -897,13 +909,11 @@ def set_platform_publish_state(
             f"SELECT {COLUMNS_STR} FROM ideas WHERE id = ?", (idea_id,)
         ).fetchone()
         content = conn.execute(
-            """
-            SELECT id, idea_id, platform, spec_id, provider, model, body,
-                   approved_at, paused_at, created_at,
-                   CASE WHEN paused_at IS NOT NULL THEN 'paused'
-                        WHEN approved_at IS NOT NULL THEN 'approved'
-                        ELSE 'draft' END AS draft_status
-            FROM contents WHERE id = ?
+            f"""
+            SELECT c.id, c.idea_id, c.platform, c.spec_id, c.provider, c.model,
+                   c.body, c.approved_at, c.paused_at, c.created_at,
+                   {CONTENT_FACT_COLUMNS}
+            FROM contents c WHERE c.id = ?
             """,
             (latest["id"],),
         ).fetchone()
@@ -1747,20 +1757,25 @@ def save_content(
 
 
 def get_contents(idea_id: str) -> list[dict[str, Any]]:
-    """Return every draft for an idea, oldest spec first."""
+    """Return every draft for an idea, oldest spec first, with state facts."""
     with _db_lock:
         rows = get_pool().execute(
-            """
-            SELECT id, idea_id, platform, spec_id, provider, model, body,
-                   approved_at, paused_at, created_at
-            FROM contents WHERE idea_id = ?
+            f"""
+            SELECT c.id, c.idea_id, c.platform, c.spec_id, c.provider, c.model,
+                   c.body, c.approved_at, c.paused_at, c.created_at,
+                   {CONTENT_FACT_COLUMNS}
+            FROM contents c WHERE c.idea_id = ?
             """,
             (idea_id,),
         ).fetchall()
-        return sorted(
-            (dict(row) for row in rows),
-            key=lambda row: (row["platform"], _spec_number(row["spec_id"])),
-        )
+    ordered = sorted(
+        (dict(row) for row in rows),
+        key=lambda row: (row["platform"], _spec_number(row["spec_id"])),
+    )
+    newest = {row["platform"]: row["id"] for row in ordered}
+    return [
+        {**row, "is_latest": newest[row["platform"]] == row["id"]} for row in ordered
+    ]
 
 
 def list_contents(
@@ -1768,15 +1783,14 @@ def list_contents(
     latest_only: bool = False,
     q: str | None = None,
     platform: str | None = None,
-    status: str | None = None,
     limit: int | None = 100,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
     """Return drafts for the Contents page, newest spec per row.
 
-    ``status`` filters on the derived draft state: ``draft`` (never approved),
-    ``approved`` (approved and running) or ``paused``. ``latest_only`` keeps
-    just the highest spec per idea/platform before the status filter applies.
+    Rows carry the facts ``content_state()`` reads; the state itself, and any
+    filter on it, is applied by ``autonomedia.lifecycle``. ``latest_only``
+    keeps just the highest spec per idea/platform.
     """
     inner: list[str] = []
     params: list[Any] = []
@@ -1792,12 +1806,6 @@ def list_contents(
     inner_where = f"WHERE {' AND '.join(inner)}" if inner else ""
 
     outer: list[str] = []
-    if status == "draft":
-        outer.append("approved_at IS NULL")
-    elif status == "approved":
-        outer.append("approved_at IS NOT NULL AND paused_at IS NULL")
-    elif status == "paused":
-        outer.append("paused_at IS NOT NULL")
     if latest_only:
         outer.append("rank = 1")
     outer_where = f"WHERE {' AND '.join(outer)}" if outer else ""
@@ -1813,12 +1821,7 @@ def list_contents(
             SELECT c.id, c.idea_id, c.platform, c.spec_id, c.provider,
                    c.model, c.body, c.approved_at, c.paused_at, c.created_at,
                    i.topic AS idea_topic,
-                   CASE WHEN c.paused_at IS NOT NULL THEN 'paused'
-                        WHEN c.approved_at IS NOT NULL THEN 'approved'
-                        ELSE 'draft' END AS draft_status,
-                   (SELECT COUNT(*) FROM post_history p
-                    WHERE p.content_id = c.id AND p.status = 'published')
-                       AS published_count,
+                   {CONTENT_FACT_COLUMNS},
                    ROW_NUMBER() OVER (
                        PARTITION BY c.idea_id, c.platform
                        ORDER BY CAST(SUBSTR(c.spec_id, 2) AS INTEGER) DESC
@@ -1828,8 +1831,9 @@ def list_contents(
             {inner_where}
         )
         SELECT id, idea_id, idea_topic, platform, spec_id, provider, model,
-               body, approved_at, paused_at, created_at, draft_status,
-               published_count, (rank = 1) AS is_latest
+               body, approved_at, paused_at, created_at, idea_paused_at,
+               platform_paused_at, published_count, last_attempt_status,
+               (rank = 1) AS is_latest
         FROM ranked
         {outer_where}
         ORDER BY idea_topic COLLATE NOCASE, platform, rank DESC
@@ -1854,20 +1858,19 @@ def latest_contents_for_ideas(
         rows = get_pool().execute(
             f"""
             WITH ranked AS (
-                SELECT id, idea_id, platform, spec_id, provider, model, body,
-                       approved_at, paused_at, created_at,
+                SELECT c.id, c.idea_id, c.platform, c.spec_id, c.provider,
+                       c.model, c.body, c.approved_at, c.paused_at, c.created_at,
+                       {CONTENT_FACT_COLUMNS},
                        ROW_NUMBER() OVER (
-                           PARTITION BY idea_id, platform
-                           ORDER BY CAST(SUBSTR(spec_id, 2) AS INTEGER) DESC
+                           PARTITION BY c.idea_id, c.platform
+                           ORDER BY CAST(SUBSTR(c.spec_id, 2) AS INTEGER) DESC
                        ) AS rank
-                FROM contents
-                WHERE idea_id IN ({placeholders})
+                FROM contents c
+                WHERE c.idea_id IN ({placeholders})
             )
             SELECT id, idea_id, platform, spec_id, provider, model, body,
-                   approved_at, paused_at, created_at,
-                   CASE WHEN paused_at IS NOT NULL THEN 'paused'
-                        WHEN approved_at IS NOT NULL THEN 'approved'
-                        ELSE 'draft' END AS draft_status
+                   approved_at, paused_at, created_at, idea_paused_at,
+                   platform_paused_at, published_count, last_attempt_status
             FROM ranked
             WHERE rank = 1
             ORDER BY idea_id, platform
@@ -1900,17 +1903,26 @@ def latest_content(idea_id: str, platform: str) -> dict[str, Any] | None:
 
 
 def get_content(content_id: str) -> dict[str, Any] | None:
-    """Return one draft row, or ``None``."""
+    """Return one draft row with its state facts, or ``None``."""
     with _db_lock:
         row = get_pool().execute(
-            """
-            SELECT id, idea_id, platform, spec_id, provider, model, body,
-                   approved_at, paused_at, created_at
-            FROM contents WHERE id = ?
+            f"""
+            SELECT c.id, c.idea_id, c.platform, c.spec_id, c.provider, c.model,
+                   c.body, c.approved_at, c.paused_at, c.created_at,
+                   {CONTENT_FACT_COLUMNS},
+                   c.id = (
+                       SELECT x.id FROM contents x
+                       WHERE x.idea_id = c.idea_id AND x.platform = c.platform
+                       ORDER BY CAST(SUBSTR(x.spec_id, 2) AS INTEGER) DESC
+                       LIMIT 1
+                   ) AS is_latest
+            FROM contents c WHERE c.id = ?
             """,
             (content_id,),
         ).fetchone()
-        return dict(row) if row else None
+        if row is None:
+            return None
+        return {**dict(row), "is_latest": bool(row["is_latest"])}
 
 
 def approve_content(content_id: str) -> dict[str, Any] | None:
@@ -2072,7 +2084,10 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
                            AS last_published_at,
                        (SELECT p.published_url FROM post_history p
                         WHERE p.content_id = c.id AND p.status = 'published'
-                        ORDER BY p.id DESC LIMIT 1) AS last_published_url
+                        ORDER BY p.id DESC LIMIT 1) AS last_published_url,
+                       (SELECT p.status FROM post_history p
+                        WHERE p.content_id = c.id ORDER BY p.id DESC LIMIT 1)
+                           AS last_attempt_status
                 FROM contents c
                 JOIN ideas i ON i.id = c.idea_id
                 LEFT JOIN connections conn ON conn.platform = c.platform

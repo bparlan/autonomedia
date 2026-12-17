@@ -19,6 +19,7 @@ from autonomedia import __version__, stats
 from autonomedia.core import events, first_post, sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META, registry
 from autonomedia.core.config import settings as runtime_settings
+from autonomedia.core.content_state import DRAFT, PAUSED, content_state
 from autonomedia.core.database import list_contents, runtime_flag, schedule_snapshot
 from autonomedia.core.status import EXPIRED, GREEN, UNINITIALIZED
 from autonomedia.scheduler import schedule_view
@@ -205,10 +206,14 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
         "next_up": next_up,
         "platforms": platforms,
         "counts": {
-            "needs_approval": len(
-                list_contents(latest_only=True, status="draft", limit=None)
+            "needs_approval": sum(
+                1
+                for row in list_contents(latest_only=True, limit=None)
+                if content_state(row) == DRAFT
             ),
-            "approved_queue": sum(1 for row in view["rows"] if not row["paused"]),
+            "approved_queue": sum(
+                1 for row in view["rows"] if row["content_state"] != PAUSED
+            ),
             **stats.rail_counts(stats.collect(days=1, now=current)),
         },
         "alerts": alerts,

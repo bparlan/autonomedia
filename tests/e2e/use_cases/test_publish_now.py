@@ -150,6 +150,7 @@ def test_an_already_published_draft_offers_no_second_publish(
         for row in rows:
             if row["idea_id"] == idea_id:
                 row["published_count"] = 1
+                row["state"] = "published"
         route.fulfill(json=rows)
 
     page.route("**/api/contents?*", published_once)
@@ -165,6 +166,48 @@ def test_an_already_published_draft_offers_no_second_publish(
     expect(
         view.get_by_text("Published; a repeat needs a fresh rewrite")
     ).to_be_visible()
+    expect(
+        view.get_by_role("button", name=f"Publish the bluesky draft for {idea_id} now")
+    ).to_have_count(0)
+
+
+def test_a_needs_review_draft_shows_its_state_and_offers_no_publish_now(
+    page: Page, dashboard_base_url: str
+) -> None:
+    """It may already be live: the row shows needs review (plan D1) and only
+    the record-link path, never a second Publish now. The state is stubbed."""
+    created = page.request.post(
+        f"{dashboard_base_url}/api/ideas",
+        data={
+            "topic": "Needs review e2e",
+            "content": "A body.",
+            "platforms": ["bluesky"],
+        },
+    ).json()
+    idea_id = created["idea_id"]
+    page.request.post(
+        f"{dashboard_base_url}/api/ideas/{idea_id}/platforms/bluesky/draft"
+    )
+    page.request.post(f"{dashboard_base_url}/api/ideas/{idea_id}/approve-drafts")
+
+    def needs_review(route) -> None:
+        rows = route.fetch().json()
+        for row in rows:
+            if row["idea_id"] == idea_id:
+                row["state"] = "needs_review"
+        route.fulfill(json=rows)
+
+    page.route("**/api/contents?*", needs_review)
+    page.goto(f"{dashboard_base_url}/")
+    page.get_by_role("navigation", name="Main navigation").get_by_role(
+        "button", name="Contents", exact=True
+    ).click()
+    view = page.get_by_role("region", name="Contents view")
+    view.get_by_role("textbox", name="Search").fill("Needs review e2e")
+    view.get_by_role("button", name="Apply filters", exact=True).click()
+    row = view.get_by_role("row").filter(has_text="Needs review e2e").first
+    expect(row).to_contain_text("needs review")
+    row.click()
     expect(
         view.get_by_role("button", name=f"Publish the bluesky draft for {idea_id} now")
     ).to_have_count(0)

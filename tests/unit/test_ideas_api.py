@@ -125,9 +125,9 @@ def test_list_ideas_reports_targets_and_coverage_separately(client: TestClient):
     states = {state["platform"]: state for state in idea["platform_states"]}
 
     assert states["mastodon"]["targeted"] is True
-    assert states["mastodon"]["draft_status"] == "draft"
+    assert states["mastodon"]["state"] == "draft"
     assert states["linkedin"]["targeted"] is True
-    assert states["linkedin"]["draft_status"] is None
+    assert states["linkedin"]["state"] is None
     assert states["x"]["targeted"] is False
     assert idea["coverage"] == {
         "targets": 2,

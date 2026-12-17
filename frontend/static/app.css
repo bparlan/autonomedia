@@ -666,6 +666,7 @@
         .chip.draft, .chip.blocked, .chip.retired { color: var(--muted); }
         .chip.waiting { color: var(--muted); border-style: dashed; }
         .chip.eligible { color: var(--success); border-color: var(--success); }
+        .chip.used, .chip.archived { color: var(--muted); }
         .topic-link {
             background: none;
             border: none;

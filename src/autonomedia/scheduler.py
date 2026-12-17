@@ -20,6 +20,7 @@ from typing import Any
 from autonomedia.content.drafts import ensure_draft
 from autonomedia.core import events, first_post, sessions
 from autonomedia.core.config import load_settings, registry, settings
+from autonomedia.core.content_state import content_state
 from autonomedia.core.database import (
     async_has_compose_attempt,
     async_record_compose,
@@ -417,6 +418,7 @@ def schedule_view(
                 "last_published_at": content["last_published_at"],
                 "last_published_url": content["last_published_url"],
                 "eligible": not reasons,
+                "content_state": content_state(content, eligible=not reasons),
                 "state": state,
                 "state_reason": state_reason,
                 "actionable": state == "ready",

@@ -168,8 +168,9 @@ def test_untargeting_revokes_approval_and_repreview_needs_a_target(client):
     listed = _listed_idea(client, idea_id)
     assert listed["status"] == "ready_to_post"
     contents = {row["platform"]: row for row in listed["contents"]}
-    assert contents["mastodon"]["draft_status"] == "approved"
-    assert contents["linkedin"]["draft_status"] == "approved"
+    # Approved; the scheduler may already find it eligible (plan D1).
+    assert contents["mastodon"]["state"] in {"approved", "eligible"}
+    assert contents["linkedin"]["state"] in {"approved", "eligible"}
     mastodon_id = contents["mastodon"]["id"]
 
     removed_mastodon = client.put(
@@ -182,8 +183,8 @@ def test_untargeting_revokes_approval_and_repreview_needs_a_target(client):
 
     listed = _listed_idea(client, idea_id)
     contents = {row["platform"]: row for row in listed["contents"]}
-    assert contents["mastodon"]["draft_status"] == "draft"
-    assert contents["linkedin"]["draft_status"] == "approved"
+    assert contents["mastodon"]["state"] == "draft"
+    assert contents["linkedin"]["state"] in {"approved", "eligible"}
     revoked = database.get_content(mastodon_id)
     assert revoked is not None
     assert revoked["approved_at"] is None

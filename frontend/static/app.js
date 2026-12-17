@@ -568,9 +568,18 @@ const STATUS_LABELS = {
     approved: 'approved',
     paused: 'paused',
     retired: 'retired',
+    eligible: 'eligible',
+    used: 'used',
+    archived: 'archived',
     idea_paused: 'idea paused',
     platform_paused: 'platform paused',
 };
+
+// Content states (plan D1), as core/content_state.py names them.
+const APPROVED_STATES = new Set(['approved', 'eligible', 'published', 'used', 'needs_review', 'failed']);
+// Publish now: approved and not yet posted, or a definite failure to retry.
+// needs_review may already be live, so it offers Record the real link instead.
+const PUBLISHABLE_STATES = new Set(['approved', 'eligible', 'failed']);
 
 function statusChip(status, label = STATUS_LABELS[status] || status) {
     const chip = document.createElement('span');
@@ -659,17 +668,17 @@ function setPlatformPicker(containerId, checked) {
 function platformMark(idea, platform, targeted, platformState) {
     const drafts = Array.isArray(idea.contents) ? idea.contents : [];
     const draft = platformState
-        ? (platformState.draft_status ? { draft_status: platformState.draft_status } : null)
+        ? (platformState.state ? { state: platformState.state } : null)
         : drafts.find((item) => item.platform === platform);
     const name = PLATFORM_LABELS[platform] || platform;
-    const state = !draft ? 'no draft yet' : draft.draft_status;
+    const state = !draft ? 'no draft yet' : (STATUS_LABELS[draft.state] || draft.state);
     const wrap = document.createElement('button');
     wrap.type = 'button';
     wrap.className = 'platform-mark';
     wrap.classList.add(targeted ? 'targeted' : 'untargeted');
     if (draft) wrap.classList.add('has-draft');
     else if (targeted) wrap.classList.add('needs-draft');
-    if (draft && ['approved', 'published'].includes(draft.draft_status)) {
+    if (draft && APPROVED_STATES.has(draft.state)) {
         wrap.classList.add('draft-ready');
     }
     wrap.disabled = Boolean(idea.publishing);
@@ -738,9 +747,11 @@ function metaEntry(list, label, value) {
     list.append(dt, dd);
 }
 
+// The action follows the row's own facts (an idea-level pause is resumed on
+// the idea, not here); the chip shows the one state (plan D1).
 function draftStateAction(draft) {
-    if (draft.draft_status === 'draft') return 'approve';
-    if (draft.draft_status === 'paused') return 'resume';
+    if (draft.paused_at) return 'resume';
+    if (!draft.approved_at) return 'approve';
     return 'pause';
 }
 
@@ -762,12 +773,12 @@ function contentCard(idea, draft) {
     const schedule = scheduledRow(draft.id);
     const action = draftStateAction(draft);
     const card = document.createElement('article');
-    card.className = `content-card${draft.draft_status === 'paused' ? ' paused' : ''}`;
+    card.className = `content-card${draft.state === 'paused' ? ' paused' : ''}`;
 
     const header = document.createElement('header');
     const title = document.createElement('h5');
     title.textContent = `${PLATFORM_LABELS[draft.platform] || draft.platform} · ${draft.spec_id}`;
-    header.append(title, statusChip(draft.draft_status));
+    header.append(title, statusChip(draft.state));
     card.appendChild(header);
 
     const body = document.createElement('div');
@@ -1494,11 +1505,7 @@ function toggleContentDetail(draft, button) {
 }
 
 function contentStateAction(draft) {
-    return draft.draft_status === 'draft'
-        ? 'approve'
-        : draft.draft_status === 'paused'
-            ? 'resume'
-            : 'pause';
+    return draftStateAction(draft);
 }
 
 let draftDialogContext = null;
@@ -1619,7 +1626,7 @@ function contentActionRow(draft, versionsHost) {
     );
     stateButton.addEventListener('click', () => setContentState(draft.id, stateAction, stateButton));
     actions.appendChild(stateButton);
-    if (draft.draft_status === 'approved' && draft.published_count > 0) {
+    if (['published', 'used'].includes(draft.state)) {
         // Posted once already: a repeat is a fresh rewrite, so the page offers
         // no second click. The deliberate override lives in the CLI.
         const done = document.createElement('span');
@@ -1627,7 +1634,7 @@ function contentActionRow(draft, versionsHost) {
         done.textContent = 'Published; a repeat needs a fresh rewrite';
         done.title = `To post this same text again: autonomedia-ideas publish --repost ${draft.id}`;
         actions.appendChild(done);
-    } else if (draft.draft_status === 'approved') {
+    } else if (PUBLISHABLE_STATES.has(draft.state)) {
         const publishBtn = document.createElement('button');
         publishBtn.type = 'button';
         publishBtn.className = 'primary';
@@ -1900,7 +1907,7 @@ async function loadContents() {
             source.title = source.textContent;
             specCell.append(spec, source);
             const statusCell = document.createElement('td');
-            statusCell.appendChild(statusChip(draft.draft_status));
+            statusCell.appendChild(statusChip(draft.state));
             if (!draft.is_latest) {
                 const stale = document.createElement('span');
                 stale.className = 'muted-id';
@@ -2095,6 +2102,11 @@ function schedulerGateCell(entry) {
     const cell = document.createElement('td');
     const gate = schedulerGateState(entry);
     cell.appendChild(statusChip(gate.status, gate.label));
+    // The gate says whether it may post now; the content state says what it
+    // has been through (plan D1). Shown when it adds something.
+    if (['published', 'used', 'needs_review', 'failed'].includes(entry.content_state)) {
+        cell.appendChild(statusChip(entry.content_state));
+    }
     if (entry.retired) cell.appendChild(statusChip('retired'));
     if (entry.content_paused) cell.appendChild(statusChip('paused'));
     if (entry.idea_paused) cell.appendChild(statusChip('idea_paused', 'idea paused'));

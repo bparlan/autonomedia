@@ -100,6 +100,11 @@ remain in the vocabulary but no runtime path writes them). `verifications` are a
 JSON column here, not a table. `paused_at` pauses every draft of an idea;
 `connections.paused_at` pauses one platform globally.
 
+A content row's lifecycle state is derived, never stored: `content_state()` in
+`src/autonomedia/core/content_state.py` reads `approved_at`, the three pause scopes, whether
+a newer spec exists, the published count and the last `post_history` status for the row
+(`CONTENT_FACT_COLUMNS` in `database.py`), plus the scheduler's eligibility.
+
 Draft approval is authoritative in `contents.approved_at`; the legacy
 `ideas.approved_at` remains readable for older rows. `claim_content_for_publish`
 atomically requires an approved, unpaused content row and an unpaused idea and

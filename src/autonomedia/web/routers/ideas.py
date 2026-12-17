@@ -1,5 +1,6 @@
 """Ideas router for creating content ideas via API."""
 
+import asyncio
 import json
 import logging
 from typing import Any, Literal
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 from autonomedia.content.drafts import ensure_draft
 from autonomedia.content.render import decorate_draft
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORMS
+from autonomedia.core.content_state import APPROVED_STATES
 from autonomedia.core.database import (
     async_add_idea_platform,
     async_approve_idea,
@@ -36,6 +38,7 @@ from autonomedia.core.idea_kind import (
     effective_max_gap_days,
 )
 from autonomedia.core.status import PENDING_REWRITE
+from autonomedia.lifecycle import apply_states, eligible_ids, with_states
 
 logger = logging.getLogger("api_ideas")
 
@@ -102,7 +105,7 @@ def _platform_states(
             {
                 "platform": platform,
                 "targeted": platform in targets,
-                "draft_status": draft["draft_status"] if draft else None,
+                "state": draft["state"] if draft else None,
                 "spec_id": draft["spec_id"] if draft else None,
                 "warnings": list(draft.get("warnings") or []) if draft else [],
             }
@@ -115,12 +118,8 @@ def _coverage(states: list[dict[str, Any]]) -> dict[str, int]:
     targeted = [state for state in states if state["targeted"]]
     return {
         "targets": len(targeted),
-        "drafted": sum(1 for state in targeted if state["draft_status"]),
-        "approved": sum(
-            1
-            for state in targeted
-            if state["draft_status"] in {"approved", "published"}
-        ),
+        "drafted": sum(1 for state in targeted if state["state"]),
+        "approved": sum(1 for state in targeted if state["state"] in APPROVED_STATES),
         "warnings": sum(len(state["warnings"]) for state in targeted),
     }
 
@@ -184,11 +183,14 @@ async def list_ideas(
     idea_ids = [idea["id"] for idea in ideas]
     latest = await async_latest_posts_for_ideas(idea_ids)
     contents = await async_latest_contents_for_ideas(idea_ids)
+    flat = [row for rows in contents.values() for row in rows]
+    eligible = await asyncio.to_thread(eligible_ids) if flat else set()
     results: list[dict[str, Any]] = []
     for idea in ideas:
         serialized = _serialize_idea(idea)
         drafts = [
-            decorate_draft(row) for row in contents.get(idea["id"], [])
+            decorate_draft(row)
+            for row in apply_states(contents.get(idea["id"], []), eligible)
         ]
         states = _platform_states(serialized, drafts)
         results.append(
@@ -295,10 +297,10 @@ async def set_platform_publish(
     logger.info(
         f"Set {platform} publishing for idea {idea_id} to {payload.enabled}"
     )
-    return {
-        "idea": _serialize_idea(result["idea"]),
-        "content": result["content"],
-    }
+    content = result["content"]
+    if content is not None:
+        (content,) = await asyncio.to_thread(with_states, [content])
+    return {"idea": _serialize_idea(result["idea"]), "content": content}
 
 
 @router.post("/{idea_id}/pause")

@@ -1,5 +1,6 @@
 """Contents router: reviewable per-platform drafts."""
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -8,8 +9,10 @@ from pydantic import BaseModel
 from autonomedia.content.drafts import rerender_draft
 from autonomedia.content.render import decorate_draft
 from autonomedia.core.config import PLATFORMS
+from autonomedia.core.content_state import STATES
 from autonomedia.core.database import (
     async_approve_content,
+    async_get_content,
     async_get_content_variants,
     async_get_contents,
     async_get_idea,
@@ -18,6 +21,7 @@ from autonomedia.core.database import (
     async_resume_content,
     async_save_content,
 )
+from autonomedia.lifecycle import filter_state, with_states
 
 router = APIRouter(prefix="/contents", tags=["contents"])
 
@@ -36,7 +40,16 @@ async def list_contents(
     limit: int = 100,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
-    """Return drafts for one idea, or a filtered view for the Contents page."""
+    """Return drafts for one idea, or a filtered view for the Contents page.
+
+    Every row carries its one ``state`` (plan D1); ``status`` filters on it,
+    so with a filter the page is cut after the states are known.
+    """
+    if status is not None and status not in STATES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown state {status!r}; expected one of {', '.join(STATES)}",
+        )
     if idea_id:
         rows = await async_get_contents(idea_id)
     else:
@@ -44,11 +57,13 @@ async def list_contents(
             latest_only=latest_only,
             q=q,
             platform=platform,
-            status=status,
-            limit=limit,
-            offset=offset,
+            limit=None if status else limit,
+            offset=0 if status else offset,
         )
-    return [decorate_draft(row) for row in rows]
+    stated = filter_state(await asyncio.to_thread(with_states, rows), status)
+    if status and not idea_id:
+        stated = stated[max(0, offset) : max(0, offset) + max(0, min(limit, 500))]
+    return [decorate_draft(row) for row in stated]
 
 
 @router.put("/{idea_id}/{platform}")
@@ -91,13 +106,21 @@ async def rerender_content(idea_id: str, platform: str) -> dict[str, Any]:
     return await rerender_draft(idea, platform)
 
 
+async def _stated(content_id: str) -> dict[str, Any]:
+    """The content row after an action, with its one state."""
+    row = await async_get_content(content_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"unknown content: {content_id}")
+    return (await asyncio.to_thread(with_states, [row]))[0]
+
+
 @router.post("/{content_id}/approve")
 async def approve_content(content_id: str) -> dict[str, Any]:
     """Approve exactly this draft row; later text does not inherit it."""
     row = await async_approve_content(content_id)
     if row is None:
         raise HTTPException(status_code=404, detail=f"unknown content: {content_id}")
-    return row
+    return await _stated(content_id)
 
 
 @router.post("/{content_id}/pause")
@@ -109,7 +132,7 @@ async def pause_content(content_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:
         raise HTTPException(status_code=404, detail=f"unknown content: {content_id}")
-    return row
+    return await _stated(content_id)
 
 
 @router.post("/{content_id}/resume")
@@ -121,4 +144,4 @@ async def resume_content(content_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:
         raise HTTPException(status_code=404, detail=f"unknown content: {content_id}")
-    return row
+    return await _stated(content_id)

@@ -28,7 +28,8 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | Inspect every stored spec and re-render | `GET /api/contents/{idea_id}/{platform}/variants`, `POST /api/contents/{idea_id}/{platform}/rerender` -> appends a new unapproved spec |
 | Maintain the brand ledger | `GET|POST /api/brands`, `PATCH /api/brands/{key}` (`display_name` and/or `hashtag`), `PUT /api/brands/{key}/handles/{platform}`, `POST /api/brands/{key}/recheck|archive|unarchive`; `GET /api/brands/tokens` and `/coverage` feed the rail |
 | Resolve handles per platform | `{{brand:<key>}}` tokens resolve before rendering, case-insensitively; a known brand uses its platform handle, or its stored baseline hashtag (defaulting from the display name, for example `#Kalshi`) when that platform has no handle; an unknown key renders `⟨unresolved:<key>⟩`, reports a warning and blocks publish with `409` |
-| Approve, pause or resume one stored draft | `POST /api/contents/{content_id}/approve`, `/pause`, `/resume` — rows are approved one at a time; an edit revokes every earlier approval for that idea/platform |
+| Approve, pause or resume one stored draft | `POST /api/contents/{content_id}/approve`, `/pause`, `/resume` — rows are approved one at a time; an edit revokes every earlier approval for that idea/platform; each answer carries the row's `state` |
+| See and filter a draft's state | `GET /api/contents?status=<state>` with one of `draft`, `approved`, `eligible`, `published`, `used`, `paused`, `needs_review`, `failed`, `archived` (422 otherwise); the Contents state filter; the chip on every draft. Publish now shows on `approved`, `eligible` and `failed` only |
 | Bulk approve an idea's drafts | `POST /api/ideas/{id}/approve-drafts`; pause/resume all via `/api/ideas/{id}/pause` and `/resume` |
 | Enable or disable publishing for one idea/platform | `POST /api/ideas/{id}/platforms/{platform}/publish` with `{"enabled": true|false}` — enabling approves the newest draft of the pair; disabling revokes every approval of the pair |
 | Import an exported idea CSV | `uv run autonomedia-ideas import <csv> --batch <id> [--dry-run]` — derives platform sets, links, hashtags and mentions; re-imports change nothing |
@@ -155,6 +156,13 @@ These are requirements, not descriptions; each has a test in
   with a link; the confirmation is a `runtime_flags` row (`first_post:<platform>`) plus a
   `platform.confirmed` event. A manual publish is not gated. Each step of the checklist is derived
   from recorded history (`tests/unit/test_first_post.py`).
+- **INV-23 — One content state (P3.2, D1).** A content row's state is answered only by
+  `core/content_state.content_state()`: `draft → approved → eligible → published → used`, side
+  states `paused`, `needs_review`, `failed`, `archived` (a newer spec superseded it). It reads the
+  facts `database.CONTENT_FACT_COLUMNS` selects; *eligible* is the scheduler's own verdict
+  (`lifecycle.py`); *used* waits for variant spending (P3.3). The Contents and Ideas APIs return it
+  as `state` (and filter on it with `status=`), queue rows as `content_state`, and the rail counts
+  from it; no other draft-state derivation remains (`tests/unit/test_content_state.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

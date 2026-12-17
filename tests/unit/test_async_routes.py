@@ -25,6 +25,8 @@ CHEAP = {
     "connection_status": "one stat and a small JSON read of session.json",
     "project_path": "path joining",
     "select_next": "picks one row from an already-built schedule view",
+    "apply_states": "content_state() over rows, given already-read eligible ids",
+    "filter_state": "keeps the rows in one state from an in-memory list",
 }
 
 
