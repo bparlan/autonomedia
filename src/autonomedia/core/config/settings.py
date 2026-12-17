@@ -122,6 +122,10 @@ class Settings:
         return str(registry.get("timezone"))
 
     @property
+    def posting_windows(self) -> str:
+        return str(registry.get("posting_windows"))
+
+    @property
     def publish_enabled(self) -> bool:
         """Kill switch for the only irreversible action; off by default."""
         return bool(registry.get("publish_enabled"))

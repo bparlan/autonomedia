@@ -53,6 +53,13 @@ def _first_posts_confirmed(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _any_time(monkeypatch):
+    # Posting windows (P5.1) depend on the clock; tests that are not about them
+    # must not pass or fail by the hour they run. Window tests set their own.
+    monkeypatch.setenv("POSTING_WINDOWS", "any")
+
+
+@pytest.fixture(autouse=True)
 def _template_drafts_only(monkeypatch):
     monkeypatch.setenv("AUTONOMEDIA_LLM", "off")
 

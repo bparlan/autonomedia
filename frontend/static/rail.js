@@ -74,6 +74,28 @@ function renderMode(data) {
         + (data.launched_by === 'launchd' ? '; started at login' : '; started by hand');
 }
 
+// Posting windows (P5.1): open until when, or when the next one opens.
+function renderWindow(data, now) {
+    const node = byId('live-window');
+    const window_ = data.window;
+    if (!window_) {
+        node.textContent = '—';
+        node.dataset.tone = 'muted';
+        return;
+    }
+    if (window_.always) {
+        node.textContent = 'any time';
+        node.dataset.tone = 'muted';
+    } else if (window_.open) {
+        node.textContent = `open until ${clock(window_.closes_at)}`;
+        node.dataset.tone = 'ok';
+    } else {
+        node.textContent = `opens ${when(window_.opens_at, now)}`;
+        node.dataset.tone = 'muted';
+    }
+    node.title = `posting windows ${window_.windows} (${window_.timezone})`;
+}
+
 function renderScheduler(data) {
     const scheduler = data.scheduler || {};
     const [label, tone] = SCHEDULER_LABELS[scheduler.state] || ['unknown', 'muted'];
@@ -181,6 +203,7 @@ function render(data) {
     timezone = data.timezone;
     const now = new Date(data.now);
     renderMode(data);
+    renderWindow(data, now);
     renderScheduler(data);
     renderNext(data, now);
     renderPlatforms(data);

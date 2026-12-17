@@ -85,6 +85,7 @@ files = [
     "src/autonomedia/core/idea_kind.py",
     "src/autonomedia/core/content_state.py",
     "src/autonomedia/core/jobs.py",
+    "src/autonomedia/core/windows.py",
     "src/autonomedia/content/checks.py",
     "src/autonomedia/core/instance.py",
     "src/autonomedia/core/status.py",

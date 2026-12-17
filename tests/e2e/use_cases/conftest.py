@@ -56,6 +56,7 @@ def dashboard_base_url() -> Iterator[str]:
     # The session-scoped server starts before function-scoped autouse fixtures,
     # so tests/conftest.py's LLM kill switch never reaches this subprocess.
     env["AUTONOMEDIA_LLM"] = "off"
+    env["POSTING_WINDOWS"] = "any"  # the queue must not depend on the hour
     # Log to a file, never a pipe: uvicorn's access log would fill an unread
     # pipe and block the server mid-suite.
     log_path = REPO_ROOT / "runtime" / "tmp" / "e2e-uvicorn.log"

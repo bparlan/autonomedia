@@ -308,6 +308,21 @@ checks for any draft:
 uv run autonomedia-ideas checks <content_id>
 ```
 
+## Posting windows (P5.1)
+
+The scheduler posts only inside the *Posting windows* (Settings → Pacing),
+read in the *Timezone* setting: by default 09:00–11:00, 13:00–14:00,
+18:00–20:00 and 23:00–01:00. **Set the timezone first** (for example
+`Europe/Athens` for UTC+2 in winter): with the default `UTC` the windows are
+read in UTC. Write `any` to post at any time.
+
+Outside a window the queue shows `outside the posting windows` and the next
+due time is when the next window opens. A window missed while the laptop
+slept is not made up: when the scheduler wakes it logs `scheduler.woke`
+(with how many windows were missed), posts nothing on that pass, and checks
+the session again before the next post. The rail's *Window* line shows
+"open until …" or "opens …". **Publish now** is your call and ignores windows.
+
 ## Reviewing drafts (P4.3)
 
 The **Review** page lists every draft waiting for you, grouped by idea

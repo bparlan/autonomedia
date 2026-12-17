@@ -293,6 +293,15 @@ def cmd_schedule(args: argparse.Namespace) -> None:
         f"mode={view['mode']} halted={view['halted']!r} "
         f"platform_halts={view['platform_halts']!r} rows={len(view['rows'])}"
     )
+    window = view["window"]
+    if window["always"]:
+        print("posting window: any time")
+    elif window["open"]:
+        zone = window["timezone"]
+        print(f"posting window: open until {window['closes_at']} ({zone})")
+    else:
+        zone = window["timezone"]
+        print(f"posting window: closed; opens {window['opens_at']} ({zone})")
     for row in view["rows"]:
         state = "eligible" if row["eligible"] else row["blocked_reason"]
         print(

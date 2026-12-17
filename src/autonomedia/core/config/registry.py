@@ -33,7 +33,15 @@ from .platforms import PLATFORM_META, PLATFORMS
 logger = logging.getLogger("autonomedia.settings")
 
 Kind = Literal[
-    "bool", "int", "float", "choice", "text", "timezone", "platforms", "platform_ints"
+    "bool",
+    "int",
+    "float",
+    "choice",
+    "text",
+    "timezone",
+    "platforms",
+    "platform_ints",
+    "windows",
 ]
 Source = Literal["safe_mode", "db", "env", "default"]
 
@@ -187,6 +195,17 @@ REGISTRY: tuple[SettingSpec, ...] = (
         "global",
         env="SCHED_LINK_WINDOW_SCOPE",
         choices=("global", "idea", "platform"),
+    ),
+    SettingSpec(
+        "posting_windows",
+        "Pacing",
+        "Posting windows",
+        "Local times (in the timezone above) when the scheduler may publish, "
+        "HH:MM-HH:MM separated by commas; a window may cross midnight. Missed "
+        "windows are skipped, never made up. 'any' means any time.",
+        "windows",
+        "09:00-11:00, 13:00-14:00, 18:00-20:00, 23:00-01:00",
+        env="POSTING_WINDOWS",
     ),
     SettingSpec(
         "sched_max_interval_days",
@@ -457,6 +476,12 @@ def coerce(spec: SettingSpec, raw: Any) -> Any:
                 f"'{raw}' is not an IANA timezone name (for example Europe/Istanbul)"
             ) from None
         return raw.strip()
+    if spec.kind == "windows":
+        if not isinstance(raw, str):
+            raise ValueError("must be text like 09:00-11:00, 18:00-20:00")
+        from autonomedia.core import windows  # local: windows is import-light
+
+        return windows.canonical(raw)
     if spec.kind == "platforms":
         return _platform_set(raw)
     if spec.kind == "platform_ints":

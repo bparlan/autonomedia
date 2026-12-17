@@ -14,11 +14,12 @@ import logging
 import os
 import sys
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from autonomedia.content.drafts import ensure_draft
-from autonomedia.core import events, first_post, sessions
+from autonomedia.core import events, first_post, sessions, windows
 from autonomedia.core.config import load_settings, registry, settings
 from autonomedia.core.content_state import content_state
 from autonomedia.core.database import (
@@ -169,6 +170,8 @@ def _in_window(publish: dict[str, Any], now: datetime, hours: float) -> bool:
 
 # D3: a published variant is spent on its platform; it never posts again.
 SPENT_REASON = "variant spent; a repeat needs a fresh rewrite"
+# D5 (P5.1): outside every posting window nothing is due; it is not made up.
+WINDOW_REASON = "outside the posting windows"
 
 _REASON_ACTIONS: tuple[tuple[str, str], ...] = (
     ("halted:", "Clear the halt in Scheduler."),
@@ -189,6 +192,7 @@ _REASON_ACTIONS: tuple[tuple[str, str], ...] = (
     ("lifetime reached", "Raise the lifetime window or retire the idea."),
     ("repeat not due", "Wait for the next due time."),
     ("variant spent", "Write and approve a fresh rewrite for the next repeat."),
+    (WINDOW_REASON, "Wait for the next posting window."),
     ("link used within the window", "Wait for the link window or change the link."),
 )
 
@@ -203,6 +207,7 @@ def _next_action(reasons: list[str]) -> str | None:
 
 
 _TIMING_REASON_PREFIXES: tuple[str, ...] = (
+    WINDOW_REASON,
     "platform minimum gap",
     "global minimum gap",
     "daily cap reached",
@@ -262,6 +267,7 @@ def schedule_view(
     trusted = first_post.confirmed_platforms()
     saved_mode, mode_source = registry.resolve("scheduler_mode")
     active_mode = mode or saved_mode
+    window = windows.state(current, settings.posting_windows, settings.timezone)
 
     pools: dict[str, int] = {}
     for content in contents:
@@ -313,6 +319,9 @@ def schedule_view(
 
         if int(content["published_count"] or 0) > 0:
             reasons.append(SPENT_REASON)
+        if not window["open"]:
+            reasons.append(WINDOW_REASON)
+            next_eligible = max(next_eligible, window["opens_at"])
         if halt:
             reasons.append(f"halted: {halt}")
         if platform in halted_platforms:
@@ -467,8 +476,21 @@ def schedule_view(
         "publishable_platforms": sorted(publishable),
         "halted": halt,
         "platform_halts": halted_platforms,
+        "window": _window_view(window),
         "rows": rows,
         "counts": {**snapshot["counts"], **row_counts},
+    }
+
+
+def _window_view(window: dict[str, Any]) -> dict[str, Any]:
+    """The window state with ISO instants, as the API and rail show it."""
+    return {
+        "always": window["always"],
+        "open": window["open"],
+        "closes_at": window["closes_at"].isoformat() if window["closes_at"] else None,
+        "opens_at": window["opens_at"].isoformat() if window["opens_at"] else None,
+        "windows": settings.posting_windows,
+        "timezone": settings.timezone,
     }
 
 
@@ -590,8 +612,18 @@ async def run_scheduler(
     ``stop`` is checked only between ticks, so shutdown never interrupts a
     publish halfway; without it the loop runs until cancelled.
     """
+    last_pass: datetime | None = None
     while stop is None or not stop.is_set():
         active_mode = mode or effective_mode()
+        now = _now()
+        woke = woke_from_sleep(last_pass, now)
+        last_pass = now
+        if woke and active_mode != "off":
+            # D5 (P5.1): no catch-up. This pass publishes nothing; the next
+            # publish re-checks its session, and closed windows stay missed.
+            _beat("woke", active_mode)
+            await _pause(stop, settings.sched_tick_seconds)
+            continue
         if active_mode != "off":
             await _check_sessions(prober)
         if runtime_flag("halt"):
@@ -615,6 +647,36 @@ async def run_scheduler(
         await _pause(stop, settings.sched_tick_seconds)
     _beat("stopped", mode)
     logger.info("Scheduler stopped")
+
+
+def _now() -> datetime:
+    """The loop's clock: wall time, which keeps running while the Mac sleeps."""
+    return datetime.now(UTC)
+
+
+def woke_from_sleep(last_pass: datetime | None, now: datetime) -> bool:
+    """A pass gap over twice the tick means the machine slept (plan §4).
+
+    Records ``scheduler.woke`` with the gap and the windows missed in it, and
+    stamps ``woke_at`` so the next publish re-checks its session first.
+    """
+    if last_pass is None:
+        return False
+    gap = now - last_pass
+    if gap <= timedelta(seconds=2 * settings.sched_tick_seconds):
+        return False
+    missed = windows.closed_between(
+        last_pass, now, settings.posting_windows, settings.timezone
+    )
+    with suppress(Exception):
+        set_runtime_flag("woke_at", now.isoformat())
+    _record_quietly(
+        "scheduler.woke", gap_seconds=int(gap.total_seconds()), windows_missed=missed
+    )
+    logger.info(
+        "Woke after %ss; %s posting window(s) missed", int(gap.total_seconds()), missed
+    )
+    return True
 
 
 async def _check_sessions(prober: Prober | None) -> None:

@@ -205,6 +205,15 @@ These are requirements, not descriptions; each has a test in
   409, and approving a rejected draft undoes the rejection. `POST /api/ideas/{id}/approve-passing`
   approves an idea's queued drafts whose checks all pass and names the ones it skipped
   (`tests/unit/test_review.py`).
+- **INV-30 — Posting windows, no catch-up (P5.1, D5).** `core/windows.py` reads the
+  `posting_windows` setting (default `09:00-11:00, 13:00-14:00, 18:00-20:00, 23:00-01:00`, local
+  wall-clock times in `timezone`; a window may cross midnight; `any` means always open; daylight
+  saving via `zoneinfo`). Outside every window each queue row waits (`outside the posting windows`,
+  a timing reason) until the next window opens; a manual publish is not held to windows. A
+  scheduler pass gap over twice the tick is a wake: it records `scheduler.woke` with the gap and the
+  windows missed, publishes nothing that pass, and stamps `woke_at` so the next publish re-checks
+  its session. Missed windows are never made up. `GET /api/schedule` and `/api/rail` carry
+  `window` (`tests/unit/test_windows.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

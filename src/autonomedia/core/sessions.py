@@ -223,6 +223,9 @@ async def ensure_live(
 ) -> dict[str, Any]:
     """Check one platform before a publish unless it was verified very recently.
 
+    "Recently" means within ``PUBLISH_FRESH`` and after the machine last woke
+    from sleep (``woke_at``, P5.1): a session may have lapsed while it slept.
+
     Returns the state after the check. A refused probe leaves it ``expired``,
     which also blocks it in the queue until the operator reconnects.
     """
@@ -231,7 +234,14 @@ async def ensure_live(
     if not usable(state):
         return state
     verified = _parse(state["verified_at"])
-    if state["status"] == GREEN and verified and current - verified <= PUBLISH_FRESH:
+    woke = _parse(database.runtime_flag("woke_at"))
+    fresh = (
+        state["status"] == GREEN
+        and verified is not None
+        and current - verified <= PUBLISH_FRESH
+        and (woke is None or verified >= woke)  # checked since the last wake
+    )
+    if fresh:
         return state
     results = await (prober or _default_prober)([platform])
     record_probes(results)

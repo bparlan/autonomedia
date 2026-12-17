@@ -4,8 +4,9 @@ The panel polls this every 20 s, so it reads only local state: the database,
 the session files and the heartbeat. It never launches a browser; a platform's
 session state comes from ``core/sessions.py``, the one session truth.
 
-``window`` belongs to Phase 5 and is ``None`` until then, so the panel can lay
-it out now. ``recurring_overdue`` and ``runway_days`` come from
+``window`` is the posting-window state the scheduler uses (P5.1): open or
+not, when it closes, when the next opens.
+``recurring_overdue`` and ``runway_days`` come from
 ``stats.rail_counts`` so the panel and the Stats page never disagree.
 """
 
@@ -202,7 +203,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
             "halted": halt,
             "platform_halts": halted_platforms,
         },
-        "window": None,
+        "window": view["window"],
         "next_up": next_up,
         "platforms": platforms,
         "counts": {

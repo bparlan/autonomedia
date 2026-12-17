@@ -49,7 +49,7 @@ from autonomedia.core.status import (
     NEEDS_REVIEW,
     PUBLISHED,
 )
-from autonomedia.scheduler import SPENT_REASON, schedule_view
+from autonomedia.scheduler import SPENT_REASON, WINDOW_REASON, schedule_view
 
 logger = logging.getLogger("publish")
 
@@ -193,6 +193,7 @@ def _ignore_manual_blocks(block: str) -> bool:
         "repeat not due",
         "first post not confirmed",  # a manual publish is how the first one happens
         SPENT_REASON,  # the already-published check below names the CLI override
+        WINDOW_REASON,  # windows pace the loop; an operator posts when they choose
     )
 
 
