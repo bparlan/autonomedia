@@ -111,7 +111,9 @@ def checklist(platform: str) -> dict[str, Any]:
     done = {
         "connected": sessions.usable(state),
         "checked": _probed_live(platform, state),
-        "composer": bool(composed),
+        # A publish types into the composer and reads it back before clicking,
+        # so a published post proves the composer as well as a check does.
+        "composer": bool(composed) or proof is not None,
         "approved": approved > 0,
         "published": proof is not None,
         "confirmed": record is not None,
@@ -119,7 +121,11 @@ def checklist(platform: str) -> dict[str, Any]:
     detail = {
         "connected": state["reason"],
         "checked": "a check found it live" if done["checked"] else "not checked yet",
-        "composer": f"last at {composed[0]['created_at']}" if composed else "none yet",
+        "composer": f"last at {composed[0]['created_at']}"
+        if composed
+        else "the published post used it"
+        if proof
+        else "none yet",
         "approved": f"{approved} approved" if approved else "none approved",
         "published": f"at {proof['last_posted_at']}"
         if proof

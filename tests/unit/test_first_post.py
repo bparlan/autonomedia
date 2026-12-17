@@ -122,6 +122,17 @@ def test_a_published_post_with_a_link_can_be_confirmed():
     assert checklist["can_confirm"] is True
 
 
+def test_a_published_post_proves_the_composer_without_a_separate_check():
+    """Live, Dec 2026: X published straight away and still asked for a check."""
+    idea_id, content_id = _approved("x")
+    _published(idea_id, content_id, "x", "https://x.com/me/status/1")
+
+    composer = _steps("x")["composer"]
+
+    assert composer["done"] is True
+    assert composer["detail"] == "the published post used it"
+
+
 # --- confirming -----------------------------------------------------------------------
 def test_confirm_is_refused_without_proof():
     with pytest.raises(first_post.NotReady, match="no published post"):
