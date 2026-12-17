@@ -210,6 +210,21 @@ def cmd_reserve(args: argparse.Namespace) -> None:
     print(f"queued jobs: {len(state['queued'])}")
 
 
+def cmd_checks(args: argparse.Namespace) -> None:
+    """Print the mechanical checks (P4.2) for one stored draft."""
+    from autonomedia.reserve import draft_checks
+
+    init_db()
+    result = draft_checks(args.content_id)
+    if result is None:
+        sys.exit(f"content {args.content_id} not found")
+    for check in result["checks"]:
+        mark = "ok  " if check["ok"] else "FAIL"
+        print(f"{mark} {check['name']:<7}{check['detail']}")
+    if not result["ok"]:
+        sys.exit(1)
+
+
 def cmd_halt(args: argparse.Namespace) -> None:
     """Halt everything, or one platform with ``--platform``, with a reason."""
     halt_scheduler(args.reason, args.platform)
@@ -555,6 +570,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     reserve_parser.add_argument("--json", action="store_true", help="Print JSON")
     reserve_parser.set_defaults(func=cmd_reserve)
+
+    checks_parser = subparsers.add_parser(
+        "checks", help="Run the mechanical checks on one stored draft"
+    )
+    checks_parser.add_argument("content_id")
+    checks_parser.set_defaults(func=cmd_checks)
 
     link_parser = subparsers.add_parser(
         "record-link",

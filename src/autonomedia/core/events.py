@@ -86,6 +86,11 @@ _KINDS: tuple[EventKind, ...] = (
         "rewrite.generated", INFO, "the reserve job stored a fresh rewrite for review"
     ),
     EventKind("rewrite.failed", WARNING, "a reserve rewrite could not be written"),
+    EventKind(
+        "rewrite.rejected",
+        WARNING,
+        "a reserve rewrite failed a mechanical check and was not stored",
+    ),
     EventKind("job.failed", ERROR, "a background job gave up after its retries"),
     EventKind(
         "platform.confirmed",

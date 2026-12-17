@@ -251,6 +251,17 @@ REGISTRY: tuple[SettingSpec, ...] = (
         unit="variants",
     ),
     SettingSpec(
+        "similarity_threshold",
+        "Drafts",
+        "Variant similarity limit",
+        "A reserve rewrite whose wording is this close (0 to 1, difflib) to an "
+        "earlier variant of the same idea and platform is rejected and rewritten.",
+        "float",
+        0.85,
+        minimum=0.5,
+        maximum=1.0,
+    ),
+    SettingSpec(
         "rewrite_per_hour",
         "Drafts",
         "Rewrites per hour",

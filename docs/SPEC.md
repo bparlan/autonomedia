@@ -189,6 +189,13 @@ These are requirements, not descriptions; each has a test in
   hour, only while model rewrites are on. Each rewrite is asked to differ from the pair's earlier
   posts and is refused if the model did not write it or it repeats one; it is stored as a draft
   (`rewrite.generated` / `rewrite.failed`) for the operator to approve (`tests/unit/test_reserve.py`).
+- **INV-28 — Mechanical checks before review (P4.2).** `content/checks.check_variant()` checks a
+  body for the idea's exact link, no unresolved brand token, the platform limit, and freshness:
+  `difflib` similarity below `similarity_threshold` (0.85) against the pair's other variants,
+  compared without links, hashtags, mentions, case or spacing. A reserve rewrite that fails any
+  check is not stored; `rewrite.rejected` names the failed checks and the job is retried later
+  (a rejection counts against `rewrite_per_hour`). `GET /api/contents/{id}/checks` and CLI
+  `checks <content_id>` show the same checks for any stored draft (`tests/unit/test_checks.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

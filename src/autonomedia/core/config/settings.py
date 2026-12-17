@@ -188,6 +188,10 @@ class Settings:
         return int(registry.get("variant_reserve"))
 
     @property
+    def similarity_threshold(self) -> float:
+        return float(registry.get("similarity_threshold"))
+
+    @property
     def rewrite_per_hour(self) -> int:
         return int(registry.get("rewrite_per_hour"))
 

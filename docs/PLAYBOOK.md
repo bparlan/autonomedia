@@ -296,6 +296,18 @@ and 40 minutes apart, then shows as `job.failed` in the event log.
 To edit one variant, use **Edit** on that draft: only its own line loses
 approval; the other variants keep theirs.
 
+Before a rewrite is stored it must pass four checks (P4.2): the idea's exact
+link is in it, no brand token is unresolved, it fits the platform limit, and
+its wording is less than 85% similar to every earlier variant of that idea on
+that platform (setting *Variant similarity limit*; links, hashtags and
+mentions are ignored, since every variant shares them). A rewrite that fails
+is dropped, logged as `rewrite.rejected`, and written again later. To see the
+checks for any draft:
+
+```bash
+uv run autonomedia-ideas checks <content_id>
+```
+
 ## Archiving an idea (P3.3)
 
 Nothing deletes an idea. **Archive idea** on the idea detail (or

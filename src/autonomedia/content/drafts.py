@@ -14,6 +14,7 @@ from typing import Any
 
 from autonomedia.ai.freellmapi import GATEWAY_PROVIDER, rewrite_for_platform
 from autonomedia.content.brands import resolve_brands_with_tags
+from autonomedia.content.checks import Check, check_variant, failed
 from autonomedia.content.render import draft_limit, idea_envelope, render_draft
 from autonomedia.core.config import settings
 from autonomedia.core.database import latest_content, save_content
@@ -37,17 +38,28 @@ class VariantUnavailable(RuntimeError):
     """The model did not write a fresh variant, so nothing was stored."""
 
 
+class VariantRejected(VariantUnavailable):
+    """A variant failed a mechanical check (P4.2), so nothing was stored."""
+
+    def __init__(self, platform: str, checks: list[Check]) -> None:
+        self.checks = checks
+        names = ", ".join(f"{c.name} ({c.detail})" for c in failed(checks))
+        super().__init__(f"the {platform} variant failed: {names}")
+
+
 async def _generate_draft(
     idea: dict[str, Any],
     platform: str,
     *,
     avoid: list[str] | None = None,
     new_line: bool = False,
+    earlier: list[str] | None = None,
 ) -> dict[str, Any]:
     """Resolve handles, rewrite, render and store one new draft spec.
 
-    With ``new_line`` (a reserve variant) the model must have written it:
-    the verbatim template would repeat earlier text, which D3 forbids.
+    With ``new_line`` (a reserve variant) the model must have written it (the
+    verbatim template would repeat earlier text, which D3 forbids) and it must
+    pass every mechanical check against ``earlier`` (P4.2) to be stored.
     """
     envelope = idea_envelope(idea)
     source_text = idea.get("base_content") or ""
@@ -87,8 +99,15 @@ async def _generate_draft(
     ).strip()
     if not body:
         raise ValueError("draft body is empty")
-    if new_line and body.strip() in {text.strip() for text in avoid or []}:
-        raise VariantUnavailable(f"the {platform} variant repeated an earlier post")
+    if new_line:
+        checks = check_variant(
+            body,
+            platform=platform,
+            link=envelope["link"],
+            earlier=earlier if earlier is not None else avoid or [],
+        )
+        if failed(checks):
+            raise VariantRejected(platform, checks)
     row = save_content(
         idea["id"],
         platform,
@@ -116,10 +135,25 @@ async def rerender_draft(
 
 
 async def generate_variant(
-    idea: dict[str, Any], platform: str, avoid: list[str]
+    idea: dict[str, Any],
+    platform: str,
+    avoid: list[str],
+    earlier: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Write one reserve variant: a new line, worded unlike ``avoid`` (D3, D11)."""
-    return await _generate_draft(idea, platform, avoid=avoid, new_line=True)
+    """Write one reserve variant: a new line, worded unlike ``avoid`` (D3, D11).
+
+    It is stored only if it passes the checks against ``earlier`` (every
+    stored body of the pair; ``avoid`` when not given).
+    """
+    return await _generate_draft(
+        idea, platform, avoid=avoid, new_line=True, earlier=earlier
+    )
 
 
-__all__ = ["VariantUnavailable", "ensure_draft", "generate_variant", "rerender_draft"]
+__all__ = [
+    "VariantRejected",
+    "VariantUnavailable",
+    "ensure_draft",
+    "generate_variant",
+    "rerender_draft",
+]
