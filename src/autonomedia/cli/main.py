@@ -225,6 +225,50 @@ def cmd_checks(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def cmd_review(args: argparse.Namespace) -> None:
+    """List drafts awaiting review with their checks (read-only)."""
+    from autonomedia.review import queue
+
+    init_db()
+    items = queue(args.idea)
+    if args.json:
+        print(json.dumps(items, indent=2, default=str))
+        return
+    print(f"{len(items)} draft(s) awaiting review")
+    for item in items:
+        failed = [c["name"] for c in item["checks"] if not c["ok"]]
+        verdict = "pass" if not failed else "FAIL " + ",".join(failed)
+        print(f"  {item['id']}  {item['platform']:<15}{item['spec_id']:<5}"
+              f"{verdict:<20}{item['idea_topic']} ({item['idea_id']})")
+
+
+def cmd_reject(args: argparse.Namespace) -> None:
+    """Reject one draft in review; approving it later undoes this."""
+    from autonomedia.core.database import ContentNotRejectable, reject_content
+
+    init_db()
+    try:
+        row = reject_content(args.content_id)
+    except ContentNotRejectable as exc:
+        sys.exit(str(exc))
+    if row is None:
+        sys.exit(f"content {args.content_id} not found")
+    print(f"{row['id']}: rejected (kept; the reserve writes a fresh variant)")
+
+
+def cmd_approve_passing(args: argparse.Namespace) -> None:
+    """Approve every queued draft of one idea whose checks all pass."""
+    from autonomedia.review import approve_passing
+
+    init_db()
+    if get_idea(args.idea_id) is None:
+        sys.exit(f"idea {args.idea_id} not found")
+    result = approve_passing(args.idea_id)
+    print(f"approved {len(result['approved'])}, skipped {len(result['skipped'])}")
+    for skip in result["skipped"]:
+        print(f"  skipped {skip['id']} {skip['platform']}: {', '.join(skip['failed'])}")
+
+
 def cmd_halt(args: argparse.Namespace) -> None:
     """Halt everything, or one platform with ``--platform``, with a reason."""
     halt_scheduler(args.reason, args.platform)
@@ -576,6 +620,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     checks_parser.add_argument("content_id")
     checks_parser.set_defaults(func=cmd_checks)
+
+    review_parser = subparsers.add_parser(
+        "review", help="List drafts awaiting review with their checks"
+    )
+    review_parser.add_argument("--idea", help="Only this idea's drafts")
+    review_parser.add_argument("--json", action="store_true", help="Print JSON")
+    review_parser.set_defaults(func=cmd_review)
+
+    reject_parser = subparsers.add_parser(
+        "reject", help="Reject one draft in review (kept; approving undoes it)"
+    )
+    reject_parser.add_argument("content_id")
+    reject_parser.set_defaults(func=cmd_reject)
+
+    passing_parser = subparsers.add_parser(
+        "approve-passing",
+        help="Approve every queued draft of an idea whose checks all pass",
+    )
+    passing_parser.add_argument("idea_id")
+    passing_parser.set_defaults(func=cmd_approve_passing)
 
     link_parser = subparsers.add_parser(
         "record-link",

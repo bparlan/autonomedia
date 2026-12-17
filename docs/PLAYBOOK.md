@@ -308,6 +308,29 @@ checks for any draft:
 uv run autonomedia-ideas checks <content_id>
 ```
 
+## Reviewing drafts (P4.3)
+
+The **Review** page lists every draft waiting for you, grouped by idea
+(recurring ideas first), each with its four checks and, when there is one,
+the last post that went out on that platform.
+
+| Key | Does |
+|---|---|
+| `j` / `k` | next / previous draft |
+| `a` | approve the focused draft |
+| `r` | reject it: it is kept, never posted, and the reserve writes a replacement |
+
+**Approve all passing** approves every draft of that idea whose checks all
+pass and leaves the others for a look. Approving a rejected draft (from
+Contents) undoes the rejection. Nothing on this page publishes; an approved
+draft only becomes eligible for the scheduler.
+
+```bash
+uv run autonomedia-ideas review               # what is waiting, with check results
+uv run autonomedia-ideas reject <content_id>
+uv run autonomedia-ideas approve-passing <idea_id>
+```
+
 ## Archiving an idea (P3.3)
 
 Nothing deletes an idea. **Archive idea** on the idea detail (or

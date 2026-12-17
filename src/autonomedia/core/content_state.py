@@ -16,7 +16,8 @@ A variant is spent on its platform once it has a published post (D3, P3.3):
 it never posts again, and a repeat is a fresh rewrite. A spent variant is
 ``published`` while it is still the newest spec for its idea and platform,
 and ``used`` once a newer spec supersedes it. A superseded spec that never
-posted is ``archived``, as is every row of an archived idea.
+posted is ``archived``, as is every row of an archived idea and every draft
+rejected in review (P4.3).
 
 Precedence, highest first: archived idea, superseded (used or archived),
 paused (content, idea or platform), draft (not approved), the last attempt's
@@ -56,7 +57,7 @@ def is_spent(row: Mapping[str, Any]) -> bool:
 
 def content_state(row: Mapping[str, Any], *, eligible: bool = False) -> str:
     """The one state of a content row; see the module docstring."""
-    if row.get("idea_archived_at"):
+    if row.get("idea_archived_at") or row.get("rejected_at"):
         return ARCHIVED
     if row.get("is_latest") is not None and not row["is_latest"]:
         return USED if is_spent(row) else ARCHIVED

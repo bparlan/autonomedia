@@ -2,6 +2,7 @@
 
 import { firstPostBlock, loadFirstPosts } from './first_post.js';
 import { refreshRail, startRail } from './rail.js';
+import { loadReview, reviewKey } from './review.js';
 import { loadSettings } from './settings.js';
 import { bindStats, loadStats } from './stats.js';
 import { confirmAction, noticeAction, promptAction } from './ui.js';
@@ -417,7 +418,7 @@ async function applyPolicy() {
 }
 
 // Sidebar navigation: swap views without a page reload.
-const VIEW_NAMES = ['ideas', 'contents', 'brands', 'platforms', 'scheduler', 'stats', 'settings'];
+const VIEW_NAMES = ['ideas', 'contents', 'review', 'brands', 'platforms', 'scheduler', 'stats', 'settings'];
 
 function switchView(viewName) {
     for (const name of VIEW_NAMES) {
@@ -437,6 +438,8 @@ function switchView(viewName) {
         loadConnections();
     } else if (viewName === 'contents') {
         loadContents();
+    } else if (viewName === 'review') {
+        loadReview();
     } else if (viewName === 'brands') {
         loadBrands();
     } else if (viewName === 'scheduler') {
@@ -3038,6 +3041,10 @@ document.addEventListener('keydown', (event) => {
         return;
     }
     if (typing || document.querySelector('dialog[open]')) return;
+    if (!document.getElementById('view-review').hidden && reviewKey(event)) {
+        event.preventDefault();
+        return;
+    }
     if (event.key === 'n') {
         event.preventDefault();
         openIdeaDialog();
@@ -3148,3 +3155,5 @@ for (const button of document.querySelectorAll('[data-scheduler-mode]')) {
         setSchedulerMode(button.dataset.schedulerMode, button);
     });
 }
+
+document.getElementById('review-refresh-btn')?.addEventListener('click', loadReview);

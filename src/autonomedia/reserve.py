@@ -36,6 +36,7 @@ def _live_unpublished(conn: Any) -> dict[tuple[str, str], int]:
         """
         SELECT c.idea_id, c.platform, COUNT(*) AS n FROM contents c
         WHERE NOT EXISTS (SELECT 1 FROM contents x WHERE x.replaces = c.id)
+          AND c.rejected_at IS NULL
           AND NOT EXISTS (
               SELECT 1 FROM post_history p
               WHERE p.content_id = c.id AND p.status = 'published'

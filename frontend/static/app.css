@@ -1086,3 +1086,17 @@
             }
         }
 }
+
+        /* Review queue (P4.3) */
+        .review-list { display: grid; gap: 1rem; }
+        .review-group { display: grid; gap: 0.75rem; }
+        .review-group-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+        .review-group-head h3 { margin: 0; font-size: 1rem; }
+        .review-card { border: 1px solid var(--border, #444); border-radius: 6px; padding: 0.75rem; display: grid; gap: 0.5rem; }
+        .review-card:focus { outline: 2px solid var(--accent, #4af); outline-offset: 2px; }
+        .review-card.failing { border-color: var(--warning); }
+        .review-card-head { display: flex; gap: 0.75rem; align-items: baseline; }
+        .review-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; font-size: 0.85rem; }
+        .review-checks .check-ok .check-mark { color: var(--success); }
+        .review-checks .check-fail { color: var(--warning); }
+        .review-last summary { cursor: pointer; font-size: 0.85rem; }

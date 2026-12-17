@@ -128,6 +128,7 @@ __all__ = [
     "mark_posted",
     "record_post",
     "release_claim",
+    "reject_content",
     "set_idea_kind",
     "set_idea_policy",
     "set_verification",
@@ -161,8 +162,14 @@ CONTENT_FACT_COLUMNS = """
      WHERE p.content_id = c.id AND p.status = 'published') AS published_count,
     (SELECT p.status FROM post_history p
      WHERE p.content_id = c.id ORDER BY p.id DESC LIMIT 1) AS last_attempt_status,
-    NOT EXISTS (SELECT 1 FROM contents x WHERE x.replaces = c.id) AS is_latest
+    NOT EXISTS (SELECT 1 FROM contents x WHERE x.replaces = c.id) AS is_latest,
+    c.rejected_at AS rejected_at
 """
+# The names CONTENT_FACT_COLUMNS adds, for queries that re-select from a CTE.
+CONTENT_FACT_NAMES = (
+    "idea_paused_at, idea_archived_at, platform_paused_at, published_count, "
+    "last_attempt_status, is_latest, rejected_at"
+)
 
 # Retry policy shared by the scheduler loop and manual one-shot posting.
 MAX_ATTEMPTS = 3
@@ -1883,9 +1890,7 @@ def list_contents(
             {inner_where}
         )
         SELECT id, idea_id, idea_topic, platform, spec_id, provider, model,
-               body, approved_at, paused_at, created_at, idea_paused_at,
-               idea_archived_at, platform_paused_at, published_count,
-               last_attempt_status, is_latest
+               body, approved_at, paused_at, created_at, {CONTENT_FACT_NAMES}
         FROM ranked
         {outer_where}
         ORDER BY idea_topic COLLATE NOCASE, platform, rank DESC
@@ -1922,9 +1927,7 @@ def latest_contents_for_ideas(
                   AND NOT EXISTS (SELECT 1 FROM contents x WHERE x.replaces = c.id)
             )
             SELECT id, idea_id, platform, spec_id, provider, model, body,
-                   approved_at, paused_at, created_at, idea_paused_at,
-                   idea_archived_at, platform_paused_at, published_count,
-                   last_attempt_status, is_latest
+                   approved_at, paused_at, created_at, {CONTENT_FACT_NAMES}
             FROM ranked
             WHERE rank = 1
             ORDER BY idea_id, platform
@@ -1982,8 +1985,8 @@ def approve_content(content_id: str) -> dict[str, Any] | None:
     with _db_lock:
         conn = get_pool()
         cursor = conn.execute(
-            "UPDATE contents SET approved_at = CURRENT_TIMESTAMP, paused_at = NULL "
-            "WHERE id = ?",
+            "UPDATE contents SET approved_at = CURRENT_TIMESTAMP, paused_at = NULL, "
+            "rejected_at = NULL WHERE id = ?",
             (content_id,),
         )
         if cursor.rowcount == 0:
@@ -2001,6 +2004,46 @@ def approve_content(content_id: str) -> dict[str, Any] | None:
             _sync_idea_status(conn, row["idea_id"])
         conn.commit()
         return dict(row) if row else None
+
+
+class ContentNotRejectable(ValueError):
+    """A posted draft is history, not a candidate: it cannot be rejected."""
+
+
+def reject_content(content_id: str) -> dict[str, Any] | None:
+    """Reject one draft in review (P4.3): kept, never posted, out of the reserve.
+
+    It loses any approval and reads ``archived``; the reserve writes a fresh
+    variant in its place. Approving it later undoes the rejection. A draft
+    with a published post refuses. Returns the row, or ``None`` when unknown.
+    """
+    with _db_lock:
+        conn = get_pool()
+        row = conn.execute(
+            "SELECT idea_id, platform, EXISTS (SELECT 1 FROM post_history p "
+            "WHERE p.content_id = c.id AND p.status = 'published') AS published "
+            "FROM contents c WHERE c.id = ?",
+            (content_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        if row["published"]:
+            raise ContentNotRejectable(f"{content_id} was published; it is history")
+        conn.execute(
+            "UPDATE contents SET approved_at = NULL, paused_at = NULL, "
+            "rejected_at = COALESCE(rejected_at, CURRENT_TIMESTAMP) WHERE id = ?",
+            (content_id,),
+        )
+        _event(
+            conn,
+            "content.rejected",
+            platform=row["platform"],
+            idea_id=row["idea_id"],
+            content_id=content_id,
+        )
+        _sync_idea_status(conn, row["idea_id"])
+        conn.commit()
+    return get_content(content_id)
 
 
 def approve_latest_contents_for_idea(idea_id: str) -> dict[str, Any]:
@@ -2156,6 +2199,7 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
                 WHERE c.approved_at IS NOT NULL
                   AND i.archived_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM contents x WHERE x.replaces = c.id)
+                  AND c.rejected_at IS NULL
                   AND EXISTS (
                       SELECT 1 FROM json_each(i.platforms) AS t
                       WHERE t.value = c.platform

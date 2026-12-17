@@ -29,6 +29,7 @@ from .routers import (
     publish,
     rail,
     reserve,
+    review,
     schedule,
     settings,
     stats,
@@ -127,6 +128,7 @@ app.include_router(first_post.router, prefix="/api")
 app.include_router(stats.router, prefix="/api")
 app.include_router(settings.router, prefix="/api")
 app.include_router(reserve.router, prefix="/api")
+app.include_router(review.router, prefix="/api")
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR / "static"), name="static")
 
 

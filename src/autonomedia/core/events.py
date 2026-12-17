@@ -83,6 +83,9 @@ _KINDS: tuple[EventKind, ...] = (
     ),
     EventKind("idea.unarchived", INFO, "an archived idea was brought back"),
     EventKind(
+        "content.rejected", INFO, "the operator rejected a draft in review; it is kept"
+    ),
+    EventKind(
         "rewrite.generated", INFO, "the reserve job stored a fresh rewrite for review"
     ),
     EventKind("rewrite.failed", WARNING, "a reserve rewrite could not be written"),

@@ -107,6 +107,10 @@ running job per pair), `payload` JSON, `status` (`queued`, `running`, `done`,
 `failed`), `run_after`, `attempts`, `last_error`, `created_at`, `finished_at`.
 The only kind today is `rewrite` (the reserve, `src/autonomedia/reserve.py`).
 
+`contents.rejected_at` (schema v7) marks a draft rejected in review: kept,
+unapproved, read as `archived`, outside the queue and the reserve count.
+Approving it clears the mark.
+
 Status values are the canonical constants in `src/autonomedia/core/status.py`
 (`pending_rewrite` → `ready_to_post` → `publishing` → `published` /
 `needs_review` / `needs_auth` / `failed`; `rewriting`, `prepared` and `posted`

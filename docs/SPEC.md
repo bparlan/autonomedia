@@ -38,6 +38,7 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | Check a composer without posting | `POST /api/ideas/{id}/compose/{platform}` types the stored draft, reads the box back and screenshots it; `GET /api/ideas/{id}/compose/{platform}/evidence.png` serves that screenshot |
 | Watch the runtime from the left panel | `GET /api/rail` — version, mode, safe mode, scheduler heartbeat (`running`/`stale`/`stopped`/`never`), next up, one signal per platform with today/cap, counts, alerts (warning/error events, 24 h) and the last 5 events; local reads only, never probes |
 | See how posting went | `GET /api/stats?days=` (1–365), the Stats page, `autonomedia-ideas stats [--days N] [--json]` — posts per platform per local day, publish outcomes (published, failed, signed out, ambiguous), median click-to-proof seconds, probe refusals, queue, fresh runway (approved never-published ÷ daily cap), recurring compliance (ideas of kind `recurring` inside their longest gap, default 30 days, per targeted platform) |
+| Review drafts | the Review page (`j`/`k` move, `a` approve, `r` reject; *Approve all passing* per idea), `GET /api/review[?idea_id=]`, `POST /api/contents/{id}/reject`, `POST /api/ideas/{id}/approve-passing`, CLI `review [--idea ID] [--json]`, `reject <content_id>`, `approve-passing <idea_id>` |
 | See the rewrite reserve | `GET /api/reserve` (reserve size, hourly use, why it is paused, short pairs, queued jobs), CLI `reserve [--run] [--json]` (`--run` writes due variants now), the rail's *Reserve* count; settings *Rewrite reserve* and *Rewrites per hour* |
 | Archive or bring back an idea | `POST /api/ideas/{id}/archive` and `/unarchive`, `GET /api/ideas?archived=true`, CLI `archive <idea_id> [--undo]`, **Archive idea** / **Unarchive idea** on the idea detail and *Archived* in the Ideas filter; drafts and posting history are always kept |
 | Make an idea one-shot or recurring | `POST /api/ideas/{id}/kind` with `{"kind": "one_shot"|"recurring", "max_gap_days": N|null}` (omitted keeps the gap; `null` follows `recurring_max_gap_days`), `kind` and `max_gap_days` on `POST /api/ideas`, CLI `kind <idea_id> [one_shot|recurring] [--max-gap DAYS | --default-gap]`, **Make recurring** / **Make one-shot** on the idea detail |
@@ -196,6 +197,14 @@ These are requirements, not descriptions; each has a test in
   check is not stored; `rewrite.rejected` names the failed checks and the job is retried later
   (a rejection counts against `rewrite_per_hour`). `GET /api/contents/{id}/checks` and CLI
   `checks <content_id>` show the same checks for any stored draft (`tests/unit/test_checks.py`).
+- **INV-29 — Review approves or rejects; it never publishes (P4.3).** `GET /api/review` lists
+  every live draft of a live idea with its checks and the pair's last published post, recurring
+  ideas first. Reject (`POST /api/contents/{id}/reject`, schema v7 `contents.rejected_at`) keeps
+  the draft, clears its approval, reads `archived`, leaves the queue and the reserve count (so the
+  reserve writes a replacement) and records `content.rejected`; a published draft refuses with
+  409, and approving a rejected draft undoes the rejection. `POST /api/ideas/{id}/approve-passing`
+  approves an idea's queued drafts whose checks all pass and names the ones it skipped
+  (`tests/unit/test_review.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

@@ -44,6 +44,10 @@
                     <span class="nav-label">Contents</span>
                     <span class="nav-metric" id="nav-contents-status"><span class="sr-only">Approved </span><span class="status-value" id="status-approved" data-tone="muted">—</span></span>
                 </button>
+                <button type="button" class="nav-item" data-view="review" aria-label="Review" aria-describedby="nav-review-status">
+                    <span class="nav-label">Review</span>
+                    <span class="nav-metric" id="nav-review-status"><span class="sr-only">Waiting </span><span class="status-value" id="status-reviewq" data-tone="muted">—</span></span>
+                </button>
                 <button type="button" class="nav-item" data-view="brands" aria-label="Brands">
                     <span class="nav-label">Brands</span>
                 </button>
@@ -344,6 +348,18 @@
                         </div>
                     </article>
                 </div>
+            </section>
+
+            <section id="view-review" class="view" role="region" aria-label="Review view" hidden>
+                <div class="card">
+                    <div class="view-head">
+                        <h2 class="page-title">Review</h2>
+                        <button id="review-refresh-btn" type="button">Refresh</button>
+                    </div>
+                    <p id="review-summary" class="view-summary" role="status" aria-live="polite">Loading…</p>
+                    <p class="muted keys-hint">Keys: <kbd>j</kbd>/<kbd>k</kbd> next/previous draft · <kbd>a</kbd> approve · <kbd>r</kbd> reject (kept; approving undoes it)</p>
+                </div>
+                <div id="review-list" class="review-list"></div>
             </section>
 
             <section id="view-brands" class="view" role="region" aria-label="Brands view" hidden>

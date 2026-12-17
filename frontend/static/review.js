@@ -1,0 +1,187 @@
+// frontend/static/review.js
+//
+// The Review view (plan P4.3): drafts waiting for the operator, each with its
+// mechanical checks (P4.2) and the pair's last published post. Keys: j/k move
+// between drafts, a approves, r rejects. "Approve all passing" approves every
+// draft of one idea whose checks all pass. Nothing here publishes.
+
+import { noticeAction } from './ui.js';
+
+const PLATFORM_NAMES = {
+    x: 'X',
+    linkedin: 'LinkedIn',
+    facebook_pages: 'Facebook Pages',
+    mastodon: 'Mastodon',
+    threads: 'Threads',
+    bluesky: 'Bluesky',
+};
+
+function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    if (className) node.className = className;
+    return node;
+}
+
+function cards() {
+    return Array.from(document.querySelectorAll('#review-list .review-card'));
+}
+
+async function post(url) {
+    const response = await fetch(url, { method: 'POST' });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+    return result;
+}
+
+// Act on one draft, then reload and keep the focus at the same position.
+async function act(item, action) {
+    const position = cards().findIndex((card) => card.dataset.id === item.id);
+    try {
+        if (action === 'approve') await post(`/api/contents/${encodeURIComponent(item.id)}/approve`);
+        else await post(`/api/contents/${encodeURIComponent(item.id)}/reject`);
+    } catch (err) {
+        await noticeAction({ title: `${action} failed`, message: err.message });
+        return;
+    }
+    await loadReview();
+    const left = cards();
+    if (left.length) left[Math.min(Math.max(position, 0), left.length - 1)].focus();
+}
+
+async function approveIdea(ideaId, topic, button) {
+    button.disabled = true;
+    try {
+        const result = await post(`/api/ideas/${encodeURIComponent(ideaId)}/approve-passing`);
+        await loadReview();
+        const skipped = result.skipped.length;
+        document.getElementById('review-summary').textContent =
+            `Approved ${result.approved.length} draft(s) of ${topic}`
+            + (skipped ? `; ${skipped} left for a look (a check failed).` : '.');
+    } catch (err) {
+        button.disabled = false;
+        await noticeAction({ title: 'Approve failed', message: err.message });
+    }
+}
+
+function checkList(item) {
+    const list = el('ul', null, 'review-checks');
+    for (const check of item.checks) {
+        const entry = el('li', null, check.ok ? 'check-ok' : 'check-fail');
+        entry.append(
+            el('span', check.ok ? '✓' : '✗', 'check-mark'),
+            el('span', ` ${check.name}: `, 'check-name'),
+            el('span', check.detail),
+        );
+        entry.setAttribute(
+            'aria-label',
+            `${check.name} ${check.ok ? 'passed' : 'failed'}: ${check.detail}`,
+        );
+        list.append(entry);
+    }
+    return list;
+}
+
+function card(item) {
+    const platform = PLATFORM_NAMES[item.platform] || item.platform;
+    const node = el('article', null, `review-card${item.ok ? '' : ' failing'}`);
+    node.tabIndex = 0;
+    node.dataset.id = item.id;
+    node.setAttribute(
+        'aria-label',
+        `${platform} draft ${item.spec_id} for ${item.idea_topic}, `
+        + `${item.ok ? 'all checks pass' : 'a check failed'}`,
+    );
+    const head = el('header', null, 'review-card-head');
+    head.append(
+        el('strong', `${platform} · ${item.spec_id}`),
+        el('span', item.provider, 'muted'),
+    );
+    const body = el('div', item.body, 'draft-body');
+    node.append(head, body, checkList(item));
+    if (item.last_published) {
+        const before = el('details', null, 'review-last');
+        before.append(el('summary', 'Last published on this platform'), el('div', item.last_published, 'draft-body'));
+        node.append(before);
+    }
+    const actions = el('div', null, 'row-actions');
+    const approve = el('button', 'Approve (a)', 'primary');
+    approve.type = 'button';
+    approve.setAttribute('aria-label', `Approve the ${platform} draft for ${item.idea_topic}`);
+    approve.addEventListener('click', () => act(item, 'approve'));
+    const reject = el('button', 'Reject (r)');
+    reject.type = 'button';
+    reject.setAttribute('aria-label', `Reject the ${platform} draft for ${item.idea_topic}`);
+    reject.addEventListener('click', () => act(item, 'reject'));
+    actions.append(approve, reject);
+    node.append(actions);
+    node.reviewItem = item;
+    return node;
+}
+
+function group(ideaId, items) {
+    const first = items[0];
+    const section = el('section', null, 'review-group');
+    section.setAttribute('aria-label', `Drafts for ${first.idea_topic}`);
+    const head = el('div', null, 'review-group-head');
+    const title = el('h3', `${first.idea_topic} (${ideaId})`);
+    if (first.idea_kind === 'recurring') title.append(' ', el('span', 'recurring', 'chip eligible'));
+    const passing = items.filter((item) => item.ok).length;
+    const bulk = el('button', `Approve all passing (${passing})`);
+    bulk.type = 'button';
+    bulk.disabled = passing === 0;
+    bulk.setAttribute('aria-label', `Approve all passing drafts for ${first.idea_topic}`);
+    bulk.addEventListener('click', () => approveIdea(ideaId, first.idea_topic, bulk));
+    head.append(title, bulk);
+    section.append(head, ...items.map(card));
+    return section;
+}
+
+export async function loadReview() {
+    const list = document.getElementById('review-list');
+    const summary = document.getElementById('review-summary');
+    let data;
+    try {
+        const response = await fetch('/api/review');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        data = await response.json();
+    } catch (err) {
+        summary.textContent = `Could not load the review queue: ${err.message}`;
+        return;
+    }
+    const groups = new Map();
+    for (const item of data.items) {
+        if (!groups.has(item.idea_id)) groups.set(item.idea_id, []);
+        groups.get(item.idea_id).push(item);
+    }
+    const failing = data.items.filter((item) => !item.ok).length;
+    summary.textContent = data.count
+        ? `${data.count} draft(s) to review over ${groups.size} idea(s); ${failing} with a failed check.`
+        : 'Nothing to review.';
+    const metric = document.getElementById('status-reviewq');
+    if (metric) {
+        metric.textContent = String(data.count);
+        metric.dataset.tone = data.count ? 'warn' : 'ok';
+    }
+    list.replaceChildren(...Array.from(groups, ([ideaId, items]) => group(ideaId, items)));
+}
+
+// Called by the global key handler while the Review view is visible.
+export function reviewKey(event) {
+    const all = cards();
+    if (!all.length) return false;
+    const current = all.indexOf(document.activeElement);
+    if (event.key === 'j' || event.key === 'k') {
+        let next;
+        if (current === -1) next = event.key === 'j' ? 0 : all.length - 1;
+        else next = event.key === 'j' ? Math.min(current + 1, all.length - 1) : Math.max(current - 1, 0);
+        all[next].focus();
+        all[next].scrollIntoView({ block: 'nearest' });
+        return true;
+    }
+    if ((event.key === 'a' || event.key === 'r') && current !== -1) {
+        act(all[current].reviewItem, event.key === 'a' ? 'approve' : 'reject');
+        return true;
+    }
+    return false;
+}

@@ -148,6 +148,13 @@ def _v6_jobs(conn: sqlite3.Connection) -> None:
     conn.executescript(jobs.SCHEMA)
 
 
+def _v7_rejected(conn: sqlite3.Connection) -> None:
+    """``contents.rejected_at``: a draft rejected in review (P4.3), kept."""
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(contents)")}
+    if "rejected_at" not in existing:
+        conn.execute("ALTER TABLE contents ADD COLUMN rejected_at TIMESTAMP")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline schema (pre-versioning installs)", _v1_baseline),
     Migration(2, "events table replaces posting_logs", _v2_events),
@@ -157,6 +164,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(4, "archive ideas instead of deleting them", _v4_idea_archive),
     Migration(5, "variant lines: contents.replaces", _v5_variant_lines),
     Migration(6, "jobs table for background work", _v6_jobs),
+    Migration(7, "reject drafts in review: contents.rejected_at", _v7_rejected),
 )
 LATEST = MIGRATIONS[-1].version
 
