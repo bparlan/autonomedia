@@ -202,13 +202,22 @@ Per-platform notes (read from the live sites, Dec 2026):
   **New thread**; the app opens it. After posting the site stays on the feed,
   so the proof link is read from your profile.
 - **X**: inline composer; proof from your profile (`/<handle>/status/<id>`).
-- **LinkedIn**: **Start a post** opens the editor; the proof link is rebuilt
-  from the activity id on your recent-activity page.
+- **LinkedIn**: **Start a post** opens the editor. The proof link comes from
+  the "Post successful · **View post**" notice; failing that, from the post's
+  own item on your recent-activity page. A brand-new post there has no link
+  until its analytics link appears, and the app never borrows the post
+  below it: no link means `needs_review`.
 - **Facebook Pages**: posts go to the Page, never your personal feed. The app
   refuses to type while this profile acts as you: press **Connect** for
   Facebook Pages, open your Page in that window, press **Switch Now**, close
   it, then retry. Its live check reads the page shell (a direct request is
-  answered with HTTP 400).
+  answered with HTTP 400). The proof is the post's timestamp link, below the
+  Page header: the app scrolls to the post and hovers the timestamp (Facebook
+  fills its address in only on hover); nothing is clicked.
+- **Link cards** are built by each platform from the linked page's own tags.
+  X shows a card only when the page has `twitter:card` or `og:` meta tags in
+  its served HTML; the others fall back to the page `<title>`. A page that
+  renders its head with JavaScript gets a bare link on X.
 - A composer that cannot be found while the session is live, a read-back that
   differs, or a missing Post button is a plain failure: nothing was clicked,
   nothing is halted. Only a real sign-out or an unproven click halts.

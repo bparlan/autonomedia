@@ -10,10 +10,13 @@ Each fake copies what the live site showed a signed-in profile (Dec 2026):
   articles linking ``/<handle>/status/<id>``.
 * LinkedIn: **Start a post** opens a ProseMirror editor and a **Post**
   button. Own posts on ``/in/<slug>/recent-activity/all/`` carry only an
-  analytics link with the activity URN.
+  analytics link with the activity URN, and a brand-new post has none yet;
+  the "Post successful" notice links it as **View post**.
 * Facebook Pages: on the Page, a person sees **Switch Now** and must not post;
   acting as the Page, "What's on your mind?" opens a dialog with **Next**
-  then **Post**; posts link to ``/<page>/posts/pfbid…``.
+  then **Post**. Posts sit below the Page header; a post's timestamp links
+  ``/<page>/posts/pfbid…`` only once hovered (a ``?__cft__`` placeholder
+  before).
 
 The real Chromium runs the real publish path; nothing touches the internet.
 """
@@ -41,7 +44,7 @@ from autonomedia.core.database import (
     save_content,
     store_idea,
 )
-from autonomedia.core.status import NEEDS_AUTH, PUBLISHED
+from autonomedia.core.status import NEEDS_AUTH, NEEDS_REVIEW, PUBLISHED
 from autonomedia.publish import publish as publish_mod
 
 pytestmark = pytest.mark.e2e
@@ -61,6 +64,8 @@ class Site:
     posts: list[str] = field(default_factory=list)
     decoys: list[str] = field(default_factory=list)
     acting_as_page: bool = True
+    linkless_new: bool = False  # LinkedIn: new posts have no link yet
+    toast: bool = False  # LinkedIn: show "Post successful · View post"
     base: str = ""
 
     def items(self, render) -> str:
@@ -93,13 +98,20 @@ class Site:
                 )
         if self.platform == "linkedin":
             if path == "/":
-                return LINKEDIN_HOME
+                flag = "<script>window.TOAST = true;</script>" if self.toast else ""
+                return flag + LINKEDIN_HOME
             if path == "/in/me/recent-activity/all/":
                 return self.items(
                     lambda t, k: (
-                        f'<div><div data-testid="expandable-text-box">{t}</div>'
-                        '<a href="/analytics/post-summary/urn:li:activity:'
-                        f'7{k[1:] or 0}7/">views</a></div>'
+                        '<div role="listitem">'
+                        f'<div data-testid="expandable-text-box">{t}</div>'
+                        + (
+                            ""
+                            if self.linkless_new and k != "old"
+                            else '<a href="/analytics/post-summary/urn:li:activity:'
+                            f'7{k[1:] or 0}7/">views</a>'
+                        )
+                        + "</div>"
                     )
                 )
         if self.platform == "facebook_pages" and path == "/me-page":
@@ -110,11 +122,12 @@ class Site:
             )
             posts = self.items(
                 lambda t, k: (
-                    f"<div><div>{t}</div>"
-                    f'<a href="/me-page/posts/pfbid0{k}xyz?__cft__=1">2m</a></div>'
+                    '<div><a href="?__cft__=1" onmouseover="this.href='
+                    f"'/me-page/posts/pfbid0{k}xyz?__cft__=1'\">2m</a>"
+                    f'<div>{t}</div><a href="/hashtag/notes">#notes</a></div>'
                 )
             )
-            return head + posts
+            return head + '<div style="height: 2400px">Page header</div>' + posts
         return None
 
 
@@ -164,7 +177,15 @@ function startPost() {
   document.body.appendChild(box);
   box.querySelector('button').onclick = async () => {
     await record('post', box.querySelector('[role=textbox]').innerText);
-    box.remove(); };
+    box.remove();
+    if (window.TOAST) {
+      const t = document.createElement('div');
+      t.setAttribute('role', 'alert');
+      t.innerHTML = 'Post successful. ' +
+        '<a href="/feed/update/urn:li:activity:7555/">View post</a>';
+      document.body.appendChild(t);
+    }
+  };
 }
 </script>
 <button aria-label="Start a post" onclick="startPost()">Start a post</button>
@@ -256,6 +277,7 @@ def site(request, tmp_path, monkeypatch) -> Iterator[Site]:
     monkeypatch.setenv(f"{upper}_BROWSER_DATA_DIR", str(tmp_path / "profile"))
     monkeypatch.setattr(publish_mod, "SCREENSHOT_DIR", screenshots)
     monkeypatch.setattr(publish_mod, "CONFIRM_TIMEOUT_SECONDS", 3)
+    monkeypatch.setattr(publish_mod, "TOAST_WAIT_SECONDS", 1.5)
     init_db()
     write_session(tmp_path / "profile", HANDLES[platform].format(base=fake.base))
     try:
@@ -310,3 +332,33 @@ async def test_facebook_refuses_to_post_while_acting_as_the_person(site: Site):
     assert result["outcome"] == NEEDS_AUTH
     assert "Switch Now" in result["error"]
     assert site.posts == []
+
+
+@pytest.mark.parametrize("site", ["linkedin"], indirect=True)
+async def test_linkedin_reads_the_new_post_from_its_posted_notice(site: Site):
+    site.linkless_new = True
+    site.toast = True
+    idea_id, content_id = _approved("linkedin")
+
+    result = await publish_mod.run_publish(content_id, "manual")
+
+    assert result["outcome"] == PUBLISHED, result.get("error")
+    assert result["url"].endswith("/feed/update/urn:li:activity:7555/")
+    assert len(site.posts) == 1
+
+
+@pytest.mark.parametrize("site", ["linkedin"], indirect=True)
+async def test_linkedin_never_credits_an_older_post_to_a_linkless_new_one(
+    site: Site,
+):
+    """Live, Dec 2026: the new post had no link yet, and the older post's
+    analytics link was recorded as its proof. No link means review."""
+    site.linkless_new = True
+    idea_id, content_id = _approved("linkedin")
+
+    result = await publish_mod.run_publish(content_id, "manual")
+
+    assert result["outcome"] == NEEDS_REVIEW
+    assert len(site.posts) == 1  # it was posted once; only the proof is open
+    (row,) = get_post_history(idea_id)
+    assert row["published_url"] is None

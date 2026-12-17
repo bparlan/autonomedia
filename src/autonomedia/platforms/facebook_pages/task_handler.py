@@ -15,13 +15,16 @@ from autonomedia.browser.provider import BrowserProvider
 from autonomedia.browser.session import read_session
 from autonomedia.core.config import settings
 from autonomedia.core.platform.base import IdentityMismatch, PlatformHandler
-from autonomedia.core.platform.proof import absolute, find_post_link
+from autonomedia.core.platform.proof import absolute, find_post_link_hovering
 
 SWITCH_TO_PAGE = re.compile(r"^Switch now$", re.IGNORECASE)
 OPEN_COMPOSER = re.compile(
     r"^(What's on your mind|Create post|Write something)", re.IGNORECASE
 )
-POST_LINK = r"/(?:[^/?#]+/posts/(?:\d+|pfbid[0-9A-Za-z]+)|permalink\.php\?story_fbid=)"
+POST_LINK = (
+    r"/(?:[^/?#]+/posts/(?:\d+|pfbid[0-9A-Za-z]+)"
+    r"|permalink\.php\?story_fbid=[^&#]+)"
+)
 
 
 class FacebookPagesHandler(PlatformHandler):
@@ -91,7 +94,9 @@ class FacebookPagesHandler(PlatformHandler):
 
     async def published_link(self, page: Any, handle: str, body: str) -> str | None:
         page_url = self.start_url(handle)
-        href = await find_post_link(page, page_url, body, POST_LINK)
+        # A post's timestamp is its permalink, filled in only on hover, and
+        # the Page's newest posts sit below its header: scroll, then hover.
+        href = await find_post_link_hovering(page, page_url, body, POST_LINK)
         if not href:
             return None
         if "permalink.php" not in href:

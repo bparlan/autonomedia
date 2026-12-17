@@ -96,6 +96,9 @@ class LinkedInHandler(PlatformHandler):
             f"{base}/in/{slug.group(1)}/recent-activity/all/",
             body,
             r"urn:li:(?:activity|share|ugcPost):\d+",
+            # Each post is a list item (Dec 2026). A new post has no link until
+            # its analytics link appears, so look no further than its own item.
+            container="[role=listitem]",
         )
         match = self.POST_URN.search(href or "")
         if not match:

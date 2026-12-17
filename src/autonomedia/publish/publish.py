@@ -100,6 +100,9 @@ def is_permalink(platform: str, url: str) -> bool:
 
 
 CONFIRM_TIMEOUT_SECONDS = 20.0
+# How long to look for a "Post successful · View post" notice once the
+# composer has closed. LinkedIn and X show one, linking the new post.
+TOAST_WAIT_SECONDS = 6.0
 SCREENSHOT_DIR = PROJECT_ROOT / "storage" / "screenshots"
 
 
@@ -326,6 +329,30 @@ async def _status_from_profile(
     return None
 
 
+# The link a site puts in its "posted" notice, named View / View post. Only
+# links that are this platform's permalinks count; a feed's own post links are
+# named by their timestamps, not like this.
+TOAST_LINKS_JS = r"""() => {
+  const named = /^\s*(view|view post|see post|see your post)\s*$/i;
+  return [...document.querySelectorAll('a[href]')]
+    .filter((a) => named.test(a.innerText || '')
+      || named.test(a.getAttribute('aria-label') || ''))
+    .map((a) => a.href);
+}"""
+
+
+async def _toast_permalink(page: Page, platform: str) -> str | None:
+    """The new post's link from the site's own "posted" notice, if one shows."""
+    try:
+        hrefs = await page.evaluate(TOAST_LINKS_JS)
+    except Exception:  # noqa: BLE001 - mid-navigation: no notice to read
+        return None
+    for href in hrefs or []:
+        if is_permalink(platform, str(href)):
+            return str(href)
+    return None
+
+
 async def _confirm_publish(
     page: Page, handler: Any, body: str, profile_dir: str, platform: str
 ) -> dict[str, Any]:
@@ -351,6 +378,20 @@ async def _confirm_publish(
             present = True
         if not present:
             break
+        await asyncio.sleep(0.5)
+
+    # The site's own notice names the new post exactly; a page scan later can
+    # only infer it (and a post without a link yet can't be found there).
+    toast_deadline = time.monotonic() + TOAST_WAIT_SECONDS
+    while time.monotonic() < toast_deadline:
+        toast = await _toast_permalink(page, platform)
+        if toast:
+            return {
+                "status": PUBLISHED,
+                "url": toast,
+                "observed_text": None,
+                "evidence_path": await _screenshot(page, platform),
+            }
         await asyncio.sleep(0.5)
 
     session = read_session(profile_dir) or {}
