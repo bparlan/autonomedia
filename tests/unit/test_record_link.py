@@ -159,8 +159,14 @@ def test_the_api_records_the_link_and_explains_a_refusal(db):
     assert (latest["status"], latest["published_url"]) == (PUBLISHED, LINKEDIN_POST)
 
 
-def test_the_cli_records_the_link_and_exits_with_the_reason_on_refusal(db, capsys):
+def test_the_cli_records_the_link_and_exits_with_the_reason_on_refusal(
+    db, capsys, monkeypatch
+):
+    from autonomedia.cli import main as cli_main
     from autonomedia.cli.main import main
+
+    # main() reads the operator's .env into the environment; keep it out.
+    monkeypatch.setattr(cli_main, "load_settings", lambda: None)
 
     _idea_id, content_id, attempt_id = attempt("linkedin", NEEDS_REVIEW)
 
