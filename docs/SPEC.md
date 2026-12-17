@@ -216,9 +216,12 @@ These are requirements, not descriptions; each has a test in
   `window` (`tests/unit/test_windows.py`).
 - **INV-31 — Who posts next (P5.2, D4).** Among the rows caps, gaps and windows allow,
   `scheduler.rank_eligible()` puts overdue recurring pairs first (past their longest gap; never
-  shown before all; most overdue first), then turn-taking: the platform that posted longest ago,
+  shown before all; most overdue first), then pairs at risk (within `RECURRING_LEAD_DAYS`, 3, of
+  their gap; least `slack_days` left first), then turn-taking: the platform that posted longest ago,
   and inside it the day's seeded shuffle (`turn_seed` = local date and platform, a SHA-256 order
-  of content ids). Queue rows carry `rank`, `overdue_days` (`"never shown"` for a pair that owes
+  of content ids). An at-risk pair also holds its link: the idea's other rows that the link window
+  would let block it wait with "link held for <platform>" until it posts. Queue rows carry `rank`,
+  `slack_days`, `overdue_days` (`"never shown"` for a pair that owes
   its first post) and `turn_seed`; each `scheduler.decision` event logs all three, so any choice
   can be reproduced (`tests/unit/test_priority.py`).
 - **INV-32 — Thirty simulated days stay inside the rules (P5.3).** `just test-sim`
@@ -229,7 +232,8 @@ These are requirements, not descriptions; each has a test in
   twice on a platform, every pair appears within 30 days and never goes 30 days without it, and
   every pair's next variant comes due inside its 30 days. When approvals stop, the recurring
   Overdue alert is raised. The repeat pool counts ideas per platform, not draft rows, and a
-  recurring idea's cadence is capped at its longest gap less three days
+  recurring idea's cadence is capped at its longest gap less three days. Ids come from a seed, so
+  every run is the same run; `SIM_ID_SEED=<n> just test-sim` replays another world
   (`tests/simulation/test_thirty_days.py`).
 - **INV-33 — The forecast never touches the live database (P5.4).** `GET /api/forecast?days=`
   (1–14, default 7) copies the database with the SQLite backup API and, in a child process pointed

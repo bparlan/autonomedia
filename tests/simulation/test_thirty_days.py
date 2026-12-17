@@ -21,7 +21,9 @@ And when approvals stop, the recurring Overdue alert is raised.
 from __future__ import annotations
 
 import asyncio
+import os
 import random
+import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -53,6 +55,9 @@ DAYS = 30
 TICK = timedelta(minutes=30)
 REFLINK = ("mastodon", "x", "bluesky", "threads")
 ALL = tuple(CONNECTABLE_PLATFORMS)
+# Idea and content ids feed the seeded turn order, so they come from a seed
+# too: every run is the same run. ``SIM_ID_SEED`` replays another world.
+ID_SEED = int(os.environ.get("SIM_ID_SEED", "20270104"))
 
 
 @dataclass
@@ -72,6 +77,10 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setenv("PUBLISH_ENABLED", "true")
     monkeypatch.setenv("PUBLISH_PLATFORMS", ",".join(ALL))
     monkeypatch.setenv("SCHED_TICK_SECONDS", str(int(TICK.total_seconds())))
+    ids = random.Random(ID_SEED)
+    monkeypatch.setattr(
+        uuid, "uuid4", lambda: uuid.UUID(int=ids.getrandbits(128), version=4)
+    )
     init_db()
     from autonomedia.core.config import registry
 

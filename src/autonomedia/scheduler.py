@@ -346,6 +346,38 @@ def _schedule_view(
             return bool(publish.get("platform") == content["platform"])
         return True
 
+    # Link hold (P5.3 follow-up): a recurring pair close to breaking its
+    # longest gap keeps its link to itself. Without it the idea's other
+    # platforms reuse the link every few days, the shared link window keeps
+    # the late pair blocked, and it misses its promise.
+    holders: dict[str, list[dict[str, Any]]] = {}
+    for content in contents:
+        link = (content.get("link_url") or "").strip()
+        slack = slack_days(content, current)
+        if (
+            link
+            and slack is not None
+            and slack <= RECURRING_LEAD_DAYS
+            and int(content["published_count"] or 0) == 0
+            and content["paused_at"] is None
+            and content["idea_paused_at"] is None
+            and content["platform_paused_at"] is None
+            and content["platform"] in publishable
+            and content["platform"] not in halted_platforms
+        ):
+            holders.setdefault(link, []).append(content)
+
+    def held_for(content: dict[str, Any]) -> str | None:
+        """The platform this row yields its link to, if any."""
+        link = (content.get("link_url") or "").strip()
+        for holder in holders.get(link, []):
+            if holder["platform"] == content["platform"]:
+                return None  # this platform is (or shares) the late pair
+        for holder in holders.get(link, []):
+            if claims_link({**holder, "link_url": link}, content):
+                return str(holder["platform"])
+        return None
+
     rows: list[dict[str, Any]] = []
     for content in contents:
         platform = content["platform"]
@@ -421,6 +453,12 @@ def _schedule_view(
                 next_eligible = max(next_eligible, global_until)
         if retired:
             reasons.append("lifetime reached")
+        holder = held_for(content)
+        if holder:
+            reasons.append(
+                f"link held for {holder}: its longest gap closes within "
+                f"{RECURRING_LEAD_DAYS:g} d"
+            )
         if current < due:
             reasons.append("repeat not due")
         link = (content.get("link_url") or "").strip()
@@ -469,6 +507,7 @@ def _schedule_view(
                 "last_published_url": content["last_published_url"],
                 "idea_kind": content.get("idea_kind"),
                 "overdue_days": _json_days(overdue_days(content, current)),
+                "slack_days": slack_days(content, current),
                 "rank": None,
                 "turn_seed": None,
                 "eligible": not reasons,
@@ -554,6 +593,21 @@ def overdue_days(content: dict[str, Any], now: datetime) -> float | None:
     return since - gap if since >= gap else None
 
 
+def slack_days(content: dict[str, Any], now: datetime) -> float | None:
+    """Days left before a recurring pair breaks its longest gap.
+
+    ``None`` for a one-shot idea or a pair never shown (that one is already
+    overdue); negative once overdue.
+    """
+    gap = effective_max_gap_days(
+        {"kind": content.get("idea_kind"), "max_gap_days": content.get("max_gap_days")}
+    )
+    last = _parse_timestamp(content.get("pair_last_published_at"))
+    if gap is None or last is None:
+        return None
+    return round(gap - (now - last).total_seconds() / 86400, 3)
+
+
 def rank_eligible(
     rows: list[dict[str, Any]],
     platform_last: dict[str, datetime],
@@ -562,7 +616,11 @@ def rank_eligible(
     """Rank the eligible rows in place (plan P5.2): who posts next.
 
     1. Overdue recurring pairs, most overdue first (never shown first).
-    2. Then turn-taking: the platform that posted longest ago (or never) goes
+    2. Recurring pairs at risk: within ``RECURRING_LEAD_DAYS`` of their
+       longest gap, least time left first. Without this tier a busy
+       platform (more due pairs than its daily cap) leaves the pick to the
+       shuffle, and an unlucky pair can lose every draw until it is late.
+    3. Then turn-taking: the platform that posted longest ago (or never) goes
        first, and within it ideas follow the day's seeded shuffle
        (``turn_seed``: local date and platform), so the order varies daily
        but is reproducible.
@@ -574,14 +632,18 @@ def rank_eligible(
     eligible = [row for row in rows if row["eligible"]]
     for row in eligible:
         row["turn_seed"] = turn_seed(day, row["platform"])
-    def owed(row: dict[str, Any]) -> float:
+    def urgency(row: dict[str, Any]) -> tuple[int, float]:
         days = row["overdue_days"]
-        return float("inf") if days == "never shown" else float(days or 0.0)
+        if days is not None:
+            return 0, -(float("inf") if days == "never shown" else float(days))
+        slack = row.get("slack_days")
+        if slack is not None and slack <= RECURRING_LEAD_DAYS:
+            return 1, float(slack)
+        return 2, 0.0
 
     eligible.sort(
         key=lambda row: (
-            row["overdue_days"] is None,
-            -owed(row),
+            urgency(row),
             platform_last.get(row["platform"], epoch),
             _turn_key(row["turn_seed"], row["content_id"]),
         )

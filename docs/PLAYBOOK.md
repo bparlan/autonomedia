@@ -330,7 +330,11 @@ Of the drafts that may post now, the scheduler picks in this order:
 1. **Overdue recurring ideas**: a recurring idea that has not appeared on a
    platform within its longest gap (30 days by default), or never has. The
    Scheduler page tags them *owes first post* or *overdue N d*.
-2. **Turn-taking**: the platform that posted longest ago goes first; inside
+2. **Nearly late recurring ideas**: within 3 days of their longest gap, least
+   time left first. While one waits, the same idea's other platforms hold its
+   link back (*link held for linkedin*), so a busy platform with a one-a-day
+   cap cannot leave it to chance.
+3. **Turn-taking**: the platform that posted longest ago goes first; inside
    it, ideas follow a shuffle that is new each day but fixed for the day.
 
 The queue lists the eligible drafts first, in that order (*next*, *#2*, …).

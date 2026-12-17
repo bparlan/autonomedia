@@ -211,3 +211,48 @@ def test_the_pool_counts_ideas_not_their_variants(db, monkeypatch):
     assert abs(due - (last + timedelta(days=7))) <= timedelta(
         seconds=scheduler.JITTER_MAX_SECONDS
     )
+
+
+def test_a_pair_close_to_its_gap_goes_before_the_shuffle(db):
+    """A busy platform must not leave a nearly late pair to the lottery."""
+    far = [approved(kind=RECURRING, topic=f"Far {n}") for n in range(6)]
+    for content_id in far:
+        posted(content_id, days_ago=5)
+    close = approved(kind=RECURRING, topic="Close")
+    posted(close, days_ago=28)  # 2 days left of 30
+    closer = approved(kind=RECURRING, topic="Closer")
+    posted(closer, days_ago=29)  # 1 day left
+
+    ranked = order()
+
+    assert ranked[:2] == [closer, close]  # least time left first
+    view = scheduler.schedule_view(NOW, check_session=False)
+    slack = {row["content_id"]: row["slack_days"] for row in view["rows"]}
+    assert slack[closer] == pytest.approx(1.0)
+    assert slack[far[0]] == pytest.approx(25.0)
+
+
+def test_a_late_pair_holds_its_link_on_the_other_platforms(db):
+    """The idea's other platforms wait, so the shared link window cannot
+    keep the late pair blocked past its promise."""
+    idea_id = store_idea(
+        "Ref", "Base.", ["mastodon", "bluesky"], kind=RECURRING, cooldown_hours=0
+    )
+    get_pool().execute(
+        "UPDATE ideas SET link_url = 'https://example.com/r' WHERE id = ?", (idea_id,)
+    )
+    get_pool().commit()
+    late = save_content(idea_id, "mastodon", "Mastodon draft.")["id"]
+    other = save_content(idea_id, "bluesky", "Bluesky draft.")["id"]
+    approve_content(late)
+    approve_content(other)
+    posted(late, days_ago=28)
+
+    rows = {
+        row["content_id"]: row
+        for row in scheduler.schedule_view(NOW, check_session=False)["rows"]
+    }
+
+    assert rows[late]["eligible"]
+    assert not rows[other]["eligible"]
+    assert "link held for mastodon" in rows[other]["blocked_reason"]
