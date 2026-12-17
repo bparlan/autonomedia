@@ -277,7 +277,21 @@ export async function refreshRail() {
     return inFlight;
 }
 
+// The wordmark fills the panel exactly (10 px from each edge): measured,
+// because a CSS guess depends on the font the system picks.
+export function fitWordmark() {
+    const brand = document.querySelector('.rail-brand');
+    const box = brand?.parentElement;
+    if (!brand || !box || !box.clientWidth) return;
+    brand.style.fontSize = '100px';
+    const width = brand.getBoundingClientRect().width;
+    if (width) brand.style.fontSize = `${(100 * box.clientWidth) / width}px`;
+}
+
 export function startRail() {
+    fitWordmark();
+    document.fonts?.ready.then(fitWordmark);
+    window.addEventListener('resize', fitWordmark);
     refreshRail();
     if (timer === null) {
         timer = setInterval(() => {

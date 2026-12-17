@@ -1,16 +1,17 @@
 @layer app {
         :root {
-            /* Neon dark medium — desaturated toward black/dark gray */
+            /* Darkwire: white on near-black, red for action; green, yellow and
+               red stay for state (ok, check, blocked). */
             --bg: #0a0a0a;
             --surface: #1a1a1a;
             --surface-2: #2a2a2a;
             --border: #3a3a3a;
-            --fg: #00ff00;
-            --muted: #ccccff;
-            --faint: #aaaaaa;
-            --accent: #ff6600;
+            --fg: #f2f2f2;
+            --muted: #c4c4c4;
+            --faint: #969696;
+            --accent: #d81f26;
             --accent-2: #3366ff;
-            --accent-strong: #cc3300;
+            --accent-strong: #a8141a;
             --success: #00ff00;
             --warning: #ffff00;
             --error: #ff3333;
@@ -25,7 +26,7 @@
             --background1: #1a1a1a;
             --background2: #2a2a2a;
             --background3: #3a3a3a;
-            --foreground0: #00ff00;
+            --foreground0: #f2f2f2;
             --foreground1: #ff00ff;
             --foreground2: #ffff00;
             --box-border-color: #3a3a3a;
@@ -56,10 +57,11 @@
             position: fixed;
             inset: 0 auto 0 0;
             width: var(--rail);
-            padding: 0.6rem 0.85rem 0.5rem;
+            padding: 0.6rem 10px 0.5rem;
             background-color: var(--surface);
             border-right: 1px solid var(--border);
             overflow-y: auto;
+            overflow-x: hidden;
             border-radius: var(--radius);
             display: flex;
             flex-direction: column;
@@ -74,13 +76,15 @@
         .rail-brand {
             display: block;
             font-family: "Helvetica Neue", -apple-system, "Segoe UI", system-ui, sans-serif;
-            font-size: calc((var(--rail) - 1.7rem) / 4.05);
+            /* A first guess; fitWordmark() (rail.js) sets the exact size. */
+            font-size: calc((var(--rail) - 20px) / 5.6);
             font-weight: 100;
-            line-height: 0.92;
-            letter-spacing: -0.015em;
-            text-transform: lowercase;
+            line-height: 0.95;
+            letter-spacing: 0;
+            text-transform: uppercase;
             color: #fff;
             white-space: nowrap;
+            width: max-content;
         }
         .rail-subtitle {
             display: block;
@@ -176,11 +180,11 @@
         .platform-halt-list li::before { content: none; display: none; }
         /* Live panel (P1.4): rendered from GET /api/rail by rail.js. */
         .rail-live {
-            margin-top: 0.45rem;
+            margin-top: 10px;
             font-size: 0.72rem;
             color: var(--muted);
             display: grid;
-            gap: 0.35rem;
+            gap: 10px;
         }
         /* One tinted box per section: the eye separates them without rules. */
         .live-box {
@@ -190,17 +194,19 @@
             min-width: 0;
         }
         .live-box[hidden] { display: none; }
-        .live-box--status { border-left-color: var(--accent-2); }
+        .live-box--status { border-left-color: var(--accent); }
         .live-box--alerts { background-color: rgba(255, 255, 0, 0.05); border-left-color: var(--warning); }
         .live-box--problems { background-color: rgba(255, 51, 51, 0.06); border-left-color: var(--error); }
-        .live-box--activity { background-color: rgba(51, 102, 255, 0.06); border-left-color: var(--accent-2); }
+        .live-box--activity { background-color: rgba(255, 255, 255, 0.05); border-left-color: var(--fg); }
         .live-box .live-status { border: 0; padding: 0; }
         .live-box .live-block { margin-top: 0.35rem; }
         .live-box .live-platforms { margin-top: 0; }
         /* Short laptop screens: tighter spacing so the panel never scrolls. */
         @media (max-height: 800px) {
-            .rail-live { gap: 0.2rem; }
-            .live-box { padding: 0.25rem 0.5rem; }
+            .rail-live { gap: 6px; margin-top: 6px; }
+            .live-box { padding: 0.2rem 0.5rem; }
+            .live-counts { margin-top: 0.3rem; }
+            .live-platform { padding: 0.25rem 0 0.15rem; }
             .live-box .live-block { margin-top: 0.2rem; }
             .rail-title { margin-bottom: 0.3rem; }
             .rail-nav .nav-item { padding: 0.22rem 0.45rem; }
@@ -565,7 +571,7 @@
         button.primary {
             background-color: var(--accent);
             border-color: var(--accent);
-            color: var(--bg);
+            color: #fff;
             font-weight: 700;
         }
         button:hover:not(:disabled) { background-color: var(--surface-2); border-color: var(--accent); }

@@ -3011,7 +3011,6 @@ document.getElementById('create-btn').addEventListener('click', createIdea);
 document.getElementById('policy-btn').addEventListener('click', applyPolicy);
 document.getElementById('draft-dialog-save')?.addEventListener('click', saveDraftDialog);
 document.getElementById('draft-dialog-cancel')?.addEventListener('click', closeDraftDialog);
-document.getElementById('close-draft-dialog')?.addEventListener('click', closeDraftDialog);
 document.getElementById('draft-dialog')?.addEventListener('close', () => {
     if (!draftDialogContext) return;
     draftDialogContext = null;
