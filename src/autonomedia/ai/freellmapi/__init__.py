@@ -73,6 +73,7 @@ def _prompt(
     mentions: list[str] | None = None,
     link: str | None = None,
     disclose: bool = False,
+    avoid: list[str] | None = None,
 ) -> str:
     limit = draft_limit(platform)
     rule = (
@@ -102,7 +103,20 @@ def _prompt(
         "Keep the idea's claims and add no facts.\n\n"
         f"Idea topic: {topic}\n"
         f"Idea notes: {content}\n\n"
+        f"{_avoid_block(avoid)}"
         "Write the post."
+    )
+
+
+def _avoid_block(avoid: list[str] | None) -> str:
+    """Earlier posts of this idea on this platform, for a fresh variant (D3)."""
+    if not avoid:
+        return ""
+    earlier = "\n---\n".join(text.strip() for text in avoid if text.strip())
+    return (
+        "Earlier posts of this idea on this platform follow. Write a fresh "
+        "variant: a different opening, angle and wording; reuse none of their "
+        f"sentences.\n---\n{earlier}\n---\n\n"
     )
 
 
@@ -112,12 +126,13 @@ async def _complete(
     model: str,
     messages: list[dict[str, str]],
     limit: int,
+    temperature: float = 0.4,
 ) -> tuple[str, str]:
     response = await client.chat.completions.create(
         model=model,
         messages=messages,
         max_tokens=max(400, limit // 2),
-        temperature=0.4,
+        temperature=temperature,
         extra_body={"reasoning_effort": settings.freellmapi_reasoning_effort},
     )
     text = (response.choices[0].message.content or "").strip()
@@ -133,8 +148,12 @@ async def rewrite_for_platform(
     mentions: list[str] | None = None,
     link: str | None = None,
     disclose: bool = False,
+    avoid: list[str] | None = None,
 ) -> Rewrite:
     """Return the model's draft, or the idea verbatim when the model is off.
+
+    ``avoid`` lists earlier posts of the idea on the platform: the model is
+    asked for a fresh variant, at a higher temperature.
 
     A reply over the platform limit gets one corrective retry. If the retry is
     still over, the deterministic template body is returned instead; stored
@@ -152,7 +171,9 @@ async def rewrite_for_platform(
         mentions=mentions,
         link=link,
         disclose=disclose,
+        avoid=avoid,
     )
+    temperature = 0.8 if avoid else 0.4
     messages = [
         {"role": "system", "content": _SYSTEM},
         {"role": "user", "content": prompt},
@@ -167,7 +188,11 @@ async def rewrite_for_platform(
     try:
         try:
             text, resolved = await _complete(
-                client, model=model, messages=messages, limit=limit
+                client,
+                model=model,
+                messages=messages,
+                limit=limit,
+                temperature=temperature,
             )
             if not text:
                 raise RewriteError(
@@ -190,7 +215,11 @@ async def rewrite_for_platform(
                     }
                 )
                 text, resolved = await _complete(
-                    client, model=model, messages=messages, limit=limit
+                    client,
+                    model=model,
+                    messages=messages,
+                    limit=limit,
+                    temperature=temperature,
                 )
         except RewriteError:
             raise

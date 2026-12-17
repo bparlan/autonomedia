@@ -15,7 +15,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from autonomedia import __version__, stats
+from autonomedia import __version__, reserve, stats
 from autonomedia.core import events, first_post, sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META, registry
 from autonomedia.core.config import settings as runtime_settings
@@ -214,6 +214,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
             "approved_queue": sum(
                 1 for row in view["rows"] if row["content_state"] != PAUSED
             ),
+            "reserve_missing": sum(row["need"] for row in reserve.needs()),
             **stats.rail_counts(stats.collect(days=1, now=current)),
         },
         "alerts": alerts,

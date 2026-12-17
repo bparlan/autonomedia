@@ -27,7 +27,10 @@ router = APIRouter(prefix="/contents", tags=["contents"])
 
 
 class ContentEdit(BaseModel):
+    """``replaces`` names the variant being edited; empty means the newest."""
+
     body: str
+    replaces: str | None = None
 
 
 @router.get("")
@@ -70,7 +73,11 @@ async def list_contents(
 async def edit_content(
     idea_id: str, platform: str, payload: ContentEdit
 ) -> dict[str, Any]:
-    """Store an operator edit as a new draft row with the next spec id."""
+    """Store an operator edit as a new draft row with the next spec id.
+
+    It continues the edited variant's line (``replaces``, default the pair's
+    newest live draft) and revokes only that line's approval.
+    """
     body = payload.body.strip()
     if not body:
         raise HTTPException(status_code=422, detail="body must not be empty")
@@ -78,9 +85,17 @@ async def edit_content(
         raise HTTPException(status_code=404, detail=f"unknown platform: {platform}")
     if await async_get_idea(idea_id) is None:
         raise HTTPException(status_code=404, detail=f"unknown idea: {idea_id}")
-    row = await async_save_content(
-        idea_id, platform, body, provider="operator", model="operator"
-    )
+    try:
+        row = await async_save_content(
+            idea_id,
+            platform,
+            body,
+            provider="operator",
+            model="operator",
+            replaces=payload.replaces,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return decorate_draft(row)
 
 

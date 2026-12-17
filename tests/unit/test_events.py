@@ -142,7 +142,8 @@ def test_migration_v2_replaces_posting_logs_and_keeps_any_rows():
     conn.execute("PRAGMA user_version = 1")
     conn.commit()
 
-    assert migrations.migrate(conn) == [2, 3, 4]  # v3/v4 see their columns
+    # Later migrations see their columns already there and change nothing.
+    assert migrations.migrate(conn) == list(range(2, migrations.LATEST + 1))
 
     tables = {
         row[0]

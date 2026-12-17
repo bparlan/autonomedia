@@ -184,6 +184,14 @@ class Settings:
         return float(registry.get("sched_max_interval_days"))
 
     @property
+    def variant_reserve(self) -> int:
+        return int(registry.get("variant_reserve"))
+
+    @property
+    def rewrite_per_hour(self) -> int:
+        return int(registry.get("rewrite_per_hour"))
+
+    @property
     def recurring_max_gap_days(self) -> float:
         return float(registry.get("recurring_max_gap_days"))
 

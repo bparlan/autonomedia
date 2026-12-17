@@ -182,6 +182,34 @@ def cmd_archive(args: argparse.Namespace) -> None:
         print(f"{idea['id']}: back from the archive")
 
 
+def cmd_reserve(args: argparse.Namespace) -> None:
+    """Show the rewrite reserve; --run writes due variants now (calls the model)."""
+    from autonomedia import reserve
+    from autonomedia.worker import run_cycle
+
+    init_db()
+    if args.run:
+        ran = asyncio.run(run_cycle())
+        print(f"ran {ran} job(s)")
+    state = reserve.status()
+    if args.json:
+        print(json.dumps(state, indent=2, default=str))
+        return
+    print(
+        f"reserve {state['reserve']} per recurring idea and platform; "
+        f"{state['used_last_hour']}/{state['per_hour']} rewrites this hour"
+    )
+    if state["paused_reason"]:
+        print(f"paused: {state['paused_reason']}")
+    print(f"missing {state['missing']} variant(s) over {len(state['short'])} pair(s)")
+    for row in state["short"][:OVERDUE_LINES]:
+        print(f"  {row['platform']:<15}{row['have']}/{state['reserve']}  "
+              f"{row['topic']} ({row['idea_id']})")
+    if len(state["short"]) > OVERDUE_LINES:
+        print(f"  … and {len(state['short']) - OVERDUE_LINES} more (--json lists all)")
+    print(f"queued jobs: {len(state['queued'])}")
+
+
 def cmd_halt(args: argparse.Namespace) -> None:
     """Halt everything, or one platform with ``--platform``, with a reason."""
     halt_scheduler(args.reason, args.platform)
@@ -518,6 +546,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--undo", action="store_true", help="Bring the archived idea back"
     )
     archive_parser.set_defaults(func=cmd_archive)
+
+    reserve_parser = subparsers.add_parser(
+        "reserve", help="Show the rewrite reserve per recurring idea and platform"
+    )
+    reserve_parser.add_argument(
+        "--run", action="store_true", help="Write due variants now (calls the model)"
+    )
+    reserve_parser.add_argument("--json", action="store_true", help="Print JSON")
+    reserve_parser.set_defaults(func=cmd_reserve)
 
     link_parser = subparsers.add_parser(
         "record-link",

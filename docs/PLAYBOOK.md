@@ -274,6 +274,28 @@ queue. For the next repeat, **Edit** or **Re-render** the draft and approve the
 new spec; the old one then reads *used*. The new spec still waits out the
 idea's cadence, counted from the last post of that idea on that platform.
 
+## The rewrite reserve (P4.1)
+
+Each recurring idea needs a new variant per platform for every repeat. The
+reserve job keeps two fresh, unpublished variants ready per recurring idea and
+platform (setting *Rewrite reserve*), asking the model for wording unlike the
+earlier posts. It runs inside the app, at most *Rewrites per hour* (12) model
+calls an hour, and only while *Model rewrites* is on. New variants arrive as
+drafts in Contents; nothing is approved or posted for you.
+
+```bash
+uv run autonomedia-ideas reserve          # what is short, hourly use, queued jobs
+uv run autonomedia-ideas reserve --run    # write due variants now (calls the model)
+```
+
+The rail's *Reserve* count is the number of variants still to write. The first
+fill is large (about two per recurring idea and platform) and takes a day or
+so at the default rate. A rewrite that fails is retried three times, 10, 20
+and 40 minutes apart, then shows as `job.failed` in the event log.
+
+To edit one variant, use **Edit** on that draft: only its own line loses
+approval; the other variants keep theirs.
+
 ## Archiving an idea (P3.3)
 
 Nothing deletes an idea. **Archive idea** on the idea detail (or

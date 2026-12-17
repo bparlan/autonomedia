@@ -83,6 +83,11 @@ _KINDS: tuple[EventKind, ...] = (
     ),
     EventKind("idea.unarchived", INFO, "an archived idea was brought back"),
     EventKind(
+        "rewrite.generated", INFO, "the reserve job stored a fresh rewrite for review"
+    ),
+    EventKind("rewrite.failed", WARNING, "a reserve rewrite could not be written"),
+    EventKind("job.failed", ERROR, "a background job gave up after its retries"),
+    EventKind(
         "platform.confirmed",
         INFO,
         "the operator confirmed a platform's first post; it may publish by itself",

@@ -14,6 +14,7 @@ from autonomedia.core import backup, events
 from autonomedia.core.config import PROJECT_ROOT
 from autonomedia.core.config import settings as runtime_settings
 from autonomedia.core.database import init_db
+from autonomedia.worker import run_worker
 
 from .guard import RequestGuard
 from .routers import (
@@ -27,6 +28,7 @@ from .routers import (
     preview,
     publish,
     rail,
+    reserve,
     schedule,
     settings,
     stats,
@@ -64,6 +66,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     stop = asyncio.Event()
     task = asyncio.create_task(scheduler.run_scheduler(stop=stop), name="scheduler")
     maintenance = asyncio.create_task(backup.run_maintenance(stop), name="maintenance")
+    worker = asyncio.create_task(run_worker(stop), name="worker")
     logger.info("scheduler loop started")
     try:
         yield
@@ -71,6 +74,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         stop.set()
         with suppress(Exception):
             await asyncio.wait_for(maintenance, 10)
+        # A rewrite in flight is cut off; its job is queued again next start.
+        worker.cancel()
+        with suppress(asyncio.CancelledError, Exception):
+            await worker
         try:
             await asyncio.wait_for(asyncio.shield(task), SHUTDOWN_GRACE_SECONDS)
         except TimeoutError:
@@ -119,6 +126,7 @@ app.include_router(rail.router, prefix="/api")
 app.include_router(first_post.router, prefix="/api")
 app.include_router(stats.router, prefix="/api")
 app.include_router(settings.router, prefix="/api")
+app.include_router(reserve.router, prefix="/api")
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR / "static"), name="static")
 
 

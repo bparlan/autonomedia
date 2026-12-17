@@ -1,0 +1,197 @@
+"""Rewrite reserve (plan P4.1, D11): fresh variants ready before they are due.
+
+A recurring idea needs a new variant on a platform for every repeat (D3: a
+published variant is spent). This module keeps ``variant_reserve`` live,
+unpublished variants per recurring idea and targeted platform: :func:`plan`
+queues one ``rewrite`` job per pair that is short, and :func:`handle` asks the
+model for one variant worded unlike the earlier posts, stored as a draft for
+the operator to review. It writes only while model rewrites are on, and at
+most ``rewrite_per_hour`` times an hour. It never approves or publishes.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from autonomedia.ai.freellmapi import enabled as model_enabled
+from autonomedia.content.drafts import generate_variant
+from autonomedia.core import events, jobs
+from autonomedia.core.config import settings
+from autonomedia.core.database import _db_lock, get_idea, get_pool
+from autonomedia.core.idea_kind import RECURRING
+
+JOB_KIND = "rewrite"
+AVOID_LIMIT = 6  # earlier posts shown to the model per pair
+RATE_KINDS = ("rewrite.generated", "rewrite.failed")
+
+
+def _live_unpublished(conn: Any) -> dict[tuple[str, str], int]:
+    """Live variants with no published post, per idea and platform."""
+    rows = conn.execute(
+        """
+        SELECT c.idea_id, c.platform, COUNT(*) AS n FROM contents c
+        WHERE NOT EXISTS (SELECT 1 FROM contents x WHERE x.replaces = c.id)
+          AND NOT EXISTS (
+              SELECT 1 FROM post_history p
+              WHERE p.content_id = c.id AND p.status = 'published'
+          )
+        GROUP BY c.idea_id, c.platform
+        """
+    ).fetchall()
+    return {(row["idea_id"], row["platform"]): int(row["n"]) for row in rows}
+
+
+def needs() -> list[dict[str, Any]]:
+    """Recurring idea × targeted platform pairs below the reserve, most short first."""
+    reserve = settings.variant_reserve
+    if reserve <= 0:
+        return []
+    with _db_lock:
+        conn = get_pool()
+        have = _live_unpublished(conn)
+        ideas = conn.execute(
+            "SELECT id, topic, platforms FROM ideas WHERE kind = ? "
+            "AND paused_at IS NULL AND archived_at IS NULL ORDER BY id",
+            (RECURRING,),
+        ).fetchall()
+    short: list[dict[str, Any]] = []
+    for idea in ideas:
+        try:
+            targets = [str(p) for p in json.loads(idea["platforms"] or "[]")]
+        except ValueError:
+            targets = []
+        for platform in targets:
+            count = have.get((idea["id"], platform), 0)
+            if count < reserve:
+                short.append(
+                    {
+                        "idea_id": idea["id"],
+                        "topic": idea["topic"],
+                        "platform": platform,
+                        "have": count,
+                        "need": reserve - count,
+                    }
+                )
+    short.sort(key=lambda row: (-row["need"], row["idea_id"], row["platform"]))
+    return short
+
+
+def calls_last_hour(now: datetime | None = None) -> int:
+    since = (now or datetime.now(UTC)) - timedelta(hours=1)
+    return len(events.recent(1000, kinds=RATE_KINDS, since=since))
+
+
+def paused_reason() -> str | None:
+    """Why the reserve writes nothing right now, or ``None`` when it may."""
+    if settings.variant_reserve <= 0:
+        return "the rewrite reserve is 0"
+    if not model_enabled():
+        return "model rewrites are off or the gateway is not configured"
+    return None
+
+
+def plan() -> dict[str, Any]:
+    """Queue one rewrite per short pair; a pair already queued is left alone."""
+    reason = paused_reason()
+    if reason is not None:
+        return {"queued": 0, "short": 0, "reason": reason}
+    short = needs()
+    queued = sum(
+        1
+        for row in short
+        if jobs.enqueue(
+            JOB_KIND,
+            f"{row['idea_id']}:{row['platform']}",
+            {"idea_id": row["idea_id"], "platform": row["platform"]},
+        )
+        is not None
+    )
+    return {"queued": queued, "short": len(short), "reason": None}
+
+
+def ready(now: datetime | None = None) -> bool:
+    """The worker may run a rewrite job now (switched on and under the rate)."""
+    return paused_reason() is None and calls_last_hour(now) < settings.rewrite_per_hour
+
+
+def _earlier_posts(idea_id: str, platform: str) -> list[str]:
+    """The pair's stored bodies, newest first: what a fresh variant must avoid."""
+    with _db_lock:
+        rows = get_pool().execute(
+            "SELECT body FROM contents WHERE idea_id = ? AND platform = ? "
+            "ORDER BY CAST(SUBSTR(spec_id, 2) AS INTEGER) DESC LIMIT ?",
+            (idea_id, platform, AVOID_LIMIT),
+        ).fetchall()
+    return [str(row["body"]) for row in rows]
+
+
+def _still_short(idea_id: str, platform: str) -> bool:
+    return any(
+        row["idea_id"] == idea_id and row["platform"] == platform for row in needs()
+    )
+
+
+async def handle(job: dict[str, Any]) -> dict[str, Any]:
+    """Write one variant for the job's pair, or skip when it is no longer short.
+
+    Raises on failure after recording ``rewrite.failed``; the worker retries.
+    """
+    import asyncio
+
+    idea_id = job["payload"]["idea_id"]
+    platform = job["payload"]["platform"]
+    if not await asyncio.to_thread(_still_short, idea_id, platform):
+        return {"skipped": "no longer short"}
+    idea = await asyncio.to_thread(get_idea, idea_id)
+    if idea is None:
+        return {"skipped": "idea is gone"}
+    avoid = await asyncio.to_thread(_earlier_posts, idea_id, platform)
+    try:
+        row = await generate_variant(idea, platform, avoid)
+    except Exception as exc:
+        await asyncio.to_thread(
+            events.record,
+            "rewrite.failed",
+            platform=platform,
+            idea_id=idea_id,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        raise
+    await asyncio.to_thread(
+        events.record,
+        "rewrite.generated",
+        platform=platform,
+        idea_id=idea_id,
+        content_id=row["id"],
+        spec_id=row["spec_id"],
+        model=row["model"],
+    )
+    return {"content_id": row["id"], "spec_id": row["spec_id"]}
+
+
+def status(now: datetime | None = None) -> dict[str, Any]:
+    """What the reserve is doing: switch, rate, short pairs and queued jobs."""
+    short = needs()
+    return {
+        "reserve": settings.variant_reserve,
+        "per_hour": settings.rewrite_per_hour,
+        "used_last_hour": calls_last_hour(now),
+        "paused_reason": paused_reason(),
+        "short": short,
+        "missing": sum(row["need"] for row in short),
+        "queued": jobs.active(JOB_KIND),
+    }
+
+
+__all__ = [
+    "JOB_KIND",
+    "calls_last_hour",
+    "handle",
+    "needs",
+    "paused_reason",
+    "plan",
+    "ready",
+    "status",
+]

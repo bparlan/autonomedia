@@ -149,6 +149,9 @@ COLUMNS_STR = (
 
 # The facts content_state() reads (core/content_state.py), for a content row
 # aliased ``c``; correlated subqueries, so any query over contents can add them.
+# ``is_latest``: no later row replaces this one. Each variant is its own line
+# (``contents.replaces``, schema v5): an edit continues a line, a reserve
+# rewrite starts a new one, so several variants of a pair can be live.
 CONTENT_FACT_COLUMNS = """
     (SELECT paused_at FROM ideas WHERE id = c.idea_id) AS idea_paused_at,
     (SELECT archived_at FROM ideas WHERE id = c.idea_id) AS idea_archived_at,
@@ -157,7 +160,8 @@ CONTENT_FACT_COLUMNS = """
     (SELECT COUNT(*) FROM post_history p
      WHERE p.content_id = c.id AND p.status = 'published') AS published_count,
     (SELECT p.status FROM post_history p
-     WHERE p.content_id = c.id ORDER BY p.id DESC LIMIT 1) AS last_attempt_status
+     WHERE p.content_id = c.id ORDER BY p.id DESC LIMIT 1) AS last_attempt_status,
+    NOT EXISTS (SELECT 1 FROM contents x WHERE x.replaces = c.id) AS is_latest
 """
 
 # Retry policy shared by the scheduler loop and manual one-shot posting.
@@ -1702,6 +1706,20 @@ def _spec_number(spec_id: str) -> int:
     return int(digits) if digits.isdigit() else 0
 
 
+def _newest_live(conn: sqlite3.Connection, idea_id: str, platform: str) -> str | None:
+    """The newest row of a pair that no later row replaces."""
+    row = conn.execute(
+        """
+        SELECT c.id FROM contents c
+        WHERE c.idea_id = ? AND c.platform = ?
+          AND NOT EXISTS (SELECT 1 FROM contents x WHERE x.replaces = c.id)
+        ORDER BY CAST(SUBSTR(c.spec_id, 2) AS INTEGER) DESC LIMIT 1
+        """,
+        (idea_id, platform),
+    ).fetchone()
+    return str(row["id"]) if row else None
+
+
 def save_content(
     idea_id: str,
     platform: str,
@@ -1709,24 +1727,31 @@ def save_content(
     spec_id: str | None = None,
     provider: str = "template",
     model: str = "v1",
+    *,
+    replaces: str | None = None,
+    new_line: bool = False,
 ) -> dict[str, Any]:
     """Append one draft row and return it.
 
-    Rows are never mutated: an edit passes no ``spec_id`` and gets the next
-    ``v<N>`` for that idea and platform, so every draft stays traceable. An
-    edit of an already-stored draft revokes approval: every earlier row for the
-    pair loses ``approved_at`` and ``paused_at``, because the operator approved
-    different text. Creating the first draft does not revoke.
+    Rows are never mutated: a new row gets the next ``v<N>`` for that idea and
+    platform, so every draft stays traceable. An edit continues one variant's
+    line: it ``replaces`` that row (by default the pair's newest live row) and
+    revokes that row's approval and pause, because the operator approved
+    different text. Other live variants keep theirs. ``new_line`` starts a
+    variant that replaces nothing and revokes nothing: a reserve rewrite.
     """
     with _db_lock:
         conn = get_pool()
-        replaced = (
-            conn.execute(
-                "SELECT 1 FROM contents WHERE idea_id = ? AND platform = ? LIMIT 1",
-                (idea_id, platform),
-            ).fetchone()
-            is not None
-        )
+        if new_line:
+            replaces = None
+        elif replaces is None:
+            replaces = _newest_live(conn, idea_id, platform)
+        elif conn.execute(
+            "SELECT 1 FROM contents WHERE id = ? AND idea_id = ? AND platform = ?",
+            (replaces, idea_id, platform),
+        ).fetchone() is None:
+            raise ValueError(f"{replaces} is not a draft of {idea_id} on {platform}")
+        replaced = replaces is not None
         if spec_id is None:
             numbers = [
                 _spec_number(row["spec_id"])
@@ -1740,17 +1765,27 @@ def save_content(
         conn.execute(
             """
             INSERT INTO contents (
-                id, idea_id, platform, spec_id, provider, model, body
+                id, idea_id, platform, spec_id, provider, model, body, replaces
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (content_id, idea_id, platform, spec_id, provider, model, body),
+            (content_id, idea_id, platform, spec_id, provider, model, body, replaces),
         )
         if replaced:
+            # The whole line the edit continues loses approval: every row of
+            # it carried different text. Other variants' lines keep theirs.
             conn.execute(
-                "UPDATE contents SET approved_at = NULL, paused_at = NULL "
-                "WHERE idea_id = ? AND platform = ?",
-                (idea_id, platform),
+                """
+                WITH RECURSIVE line(id) AS (
+                    SELECT ?
+                    UNION
+                    SELECT c.replaces FROM contents c JOIN line ON c.id = line.id
+                    WHERE c.replaces IS NOT NULL
+                )
+                UPDATE contents SET approved_at = NULL, paused_at = NULL
+                WHERE id IN (SELECT id FROM line)
+                """,
+                (replaces,),
             )
             row = conn.execute(
                 "SELECT verification_status FROM ideas WHERE id = ?", (idea_id,)
@@ -1789,14 +1824,10 @@ def get_contents(idea_id: str) -> list[dict[str, Any]]:
             """,
             (idea_id,),
         ).fetchall()
-    ordered = sorted(
-        (dict(row) for row in rows),
+    return sorted(
+        ({**dict(row), "is_latest": bool(row["is_latest"])} for row in rows),
         key=lambda row: (row["platform"], _spec_number(row["spec_id"])),
     )
-    newest = {row["platform"]: row["id"] for row in ordered}
-    return [
-        {**row, "is_latest": newest[row["platform"]] == row["id"]} for row in ordered
-    ]
 
 
 def list_contents(
@@ -1807,11 +1838,11 @@ def list_contents(
     limit: int | None = 100,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
-    """Return drafts for the Contents page, newest spec per row.
+    """Return drafts for the Contents page.
 
     Rows carry the facts ``content_state()`` reads; the state itself, and any
     filter on it, is applied by ``autonomedia.lifecycle``. ``latest_only``
-    keeps just the highest spec per idea/platform.
+    keeps the live rows: those no later row replaces.
     """
     inner: list[str] = []
     params: list[Any] = []
@@ -1828,7 +1859,7 @@ def list_contents(
 
     outer: list[str] = []
     if latest_only:
-        outer.append("rank = 1")
+        outer.append("is_latest")
     outer_where = f"WHERE {' AND '.join(outer)}" if outer else ""
 
     safe_limit = max(0, min(limit, 500)) if limit is not None else None
@@ -1854,8 +1885,7 @@ def list_contents(
         SELECT id, idea_id, idea_topic, platform, spec_id, provider, model,
                body, approved_at, paused_at, created_at, idea_paused_at,
                idea_archived_at, platform_paused_at, published_count,
-               last_attempt_status,
-               (rank = 1) AS is_latest
+               last_attempt_status, is_latest
         FROM ranked
         {outer_where}
         ORDER BY idea_topic COLLATE NOCASE, platform, rank DESC
@@ -1872,7 +1902,7 @@ def list_contents(
 def latest_contents_for_ideas(
     idea_ids: list[str],
 ) -> dict[str, list[dict[str, Any]]]:
-    """Return the newest draft per idea and platform for a batch of ideas."""
+    """Return the newest live draft per idea and platform for a batch of ideas."""
     if not idea_ids:
         return {}
     placeholders = ",".join("?" for _ in idea_ids)
@@ -1889,11 +1919,12 @@ def latest_contents_for_ideas(
                        ) AS rank
                 FROM contents c
                 WHERE c.idea_id IN ({placeholders})
+                  AND NOT EXISTS (SELECT 1 FROM contents x WHERE x.replaces = c.id)
             )
             SELECT id, idea_id, platform, spec_id, provider, model, body,
                    approved_at, paused_at, created_at, idea_paused_at,
                    idea_archived_at, platform_paused_at, published_count,
-                   last_attempt_status
+                   last_attempt_status, is_latest
             FROM ranked
             WHERE rank = 1
             ORDER BY idea_id, platform
@@ -1932,13 +1963,7 @@ def get_content(content_id: str) -> dict[str, Any] | None:
             f"""
             SELECT c.id, c.idea_id, c.platform, c.spec_id, c.provider, c.model,
                    c.body, c.approved_at, c.paused_at, c.created_at,
-                   {CONTENT_FACT_COLUMNS},
-                   c.id = (
-                       SELECT x.id FROM contents x
-                       WHERE x.idea_id = c.idea_id AND x.platform = c.platform
-                       ORDER BY CAST(SUBSTR(x.spec_id, 2) AS INTEGER) DESC
-                       LIMIT 1
-                   ) AS is_latest
+                   {CONTENT_FACT_COLUMNS}
             FROM contents c WHERE c.id = ?
             """,
             (content_id,),
@@ -2130,6 +2155,7 @@ def schedule_snapshot(now: datetime | None = None) -> dict[str, Any]:
                 ) fp ON fp.idea_id = c.idea_id
                 WHERE c.approved_at IS NOT NULL
                   AND i.archived_at IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM contents x WHERE x.replaces = c.id)
                   AND EXISTS (
                       SELECT 1 FROM json_each(i.platforms) AS t
                       WHERE t.value = c.platform

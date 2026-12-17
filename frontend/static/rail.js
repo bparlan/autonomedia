@@ -138,6 +138,8 @@ function renderCounts(data) {
         ['Approval', counts.needs_approval, (n) => (n > 0 ? 'warn' : 'ok')],
         ['Queue', counts.approved_queue, (n) => (n > 0 ? 'neutral' : 'warn')],
         ['Overdue', counts.recurring_overdue, (n) => (n > 0 ? 'error' : 'ok')],
+        // Variants the rewrite reserve still has to write (P4.1).
+        ['Reserve', counts.reserve_missing, (n) => (n > 0 ? 'warn' : 'ok')],
         ['Runway', counts.runway_days, (n) => (n < 7 ? 'warn' : 'ok')],
     ];
     for (const [label, value, toneOf] of cells) {

@@ -112,6 +112,42 @@ def _v4_idea_archive(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE ideas ADD COLUMN archived_at TIMESTAMP")
 
 
+def _v5_variant_lines(conn: sqlite3.Connection) -> None:
+    """``contents.replaces``: which row an edit replaced (plan D11).
+
+    Until now a pair held one line, newest spec wins; that history is kept by
+    pointing each spec at the one before it. Reserve rewrites start new lines.
+    """
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(contents)")}
+    if "replaces" in existing:
+        return
+    conn.execute("ALTER TABLE contents ADD COLUMN replaces TEXT")
+    conn.execute(
+        """
+        UPDATE contents SET replaces = (
+            SELECT prev.id FROM contents prev
+            WHERE prev.idea_id = contents.idea_id
+              AND prev.platform = contents.platform
+              AND CAST(SUBSTR(prev.spec_id, 2) AS INTEGER)
+                  < CAST(SUBSTR(contents.spec_id, 2) AS INTEGER)
+            ORDER BY CAST(SUBSTR(prev.spec_id, 2) AS INTEGER) DESC
+            LIMIT 1
+        )
+        """
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_contents_replaces ON contents(replaces) "
+        "WHERE replaces IS NOT NULL"
+    )
+
+
+def _v6_jobs(conn: sqlite3.Connection) -> None:
+    """The ``jobs`` table one background worker drains (plan §4)."""
+    from autonomedia.core import jobs  # local: keep this module import-light
+
+    conn.executescript(jobs.SCHEMA)
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline schema (pre-versioning installs)", _v1_baseline),
     Migration(2, "events table replaces posting_logs", _v2_events),
@@ -119,6 +155,8 @@ MIGRATIONS: tuple[Migration, ...] = (
         3, "idea kind and longest gap; RefLink/SelfPromotion recurring", _v3_idea_kinds
     ),
     Migration(4, "archive ideas instead of deleting them", _v4_idea_archive),
+    Migration(5, "variant lines: contents.replaces", _v5_variant_lines),
+    Migration(6, "jobs table for background work", _v6_jobs),
 )
 LATEST = MIGRATIONS[-1].version
 

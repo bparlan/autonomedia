@@ -98,6 +98,15 @@ registry is `src/autonomedia/core/idea_kind.py`.
 drafts and `post_history` stay; archived ideas leave listings, the queue and
 recurring compliance until unarchived. No code path deletes an idea.
 
+`contents.replaces` (schema v5) is the row an edit replaced: each variant is a
+line of specs, and a row is live while nothing replaces it. v5 linked every
+existing spec to the one before it, so older history keeps its meaning.
+
+`jobs` (schema v6) is the background queue: `kind`, `key` (one queued or
+running job per pair), `payload` JSON, `status` (`queued`, `running`, `done`,
+`failed`), `run_after`, `attempts`, `last_error`, `created_at`, `finished_at`.
+The only kind today is `rewrite` (the reserve, `src/autonomedia/reserve.py`).
+
 Status values are the canonical constants in `src/autonomedia/core/status.py`
 (`pending_rewrite` → `ready_to_post` → `publishing` → `published` /
 `needs_review` / `needs_auth` / `failed`; `rewriting`, `prepared` and `posted`

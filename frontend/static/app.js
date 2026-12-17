@@ -1566,7 +1566,8 @@ async function saveDraftDialog() {
             {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ body }),
+                // Continue this variant's line, not whichever is newest.
+                body: JSON.stringify({ body, replaces: draft.id || null }),
             },
         );
         const result = await response.json().catch(() => ({}));

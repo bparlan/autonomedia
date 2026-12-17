@@ -58,7 +58,7 @@ def content_state(row: Mapping[str, Any], *, eligible: bool = False) -> str:
     """The one state of a content row; see the module docstring."""
     if row.get("idea_archived_at"):
         return ARCHIVED
-    if row.get("is_latest") is False:
+    if row.get("is_latest") is not None and not row["is_latest"]:
         return USED if is_spent(row) else ARCHIVED
     if (
         row.get("paused_at")

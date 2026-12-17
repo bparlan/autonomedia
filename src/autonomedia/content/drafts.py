@@ -12,7 +12,7 @@ visible marker and an accompanying warning.
 
 from typing import Any
 
-from autonomedia.ai.freellmapi import rewrite_for_platform
+from autonomedia.ai.freellmapi import GATEWAY_PROVIDER, rewrite_for_platform
 from autonomedia.content.brands import resolve_brands_with_tags
 from autonomedia.content.render import draft_limit, idea_envelope, render_draft
 from autonomedia.core.config import settings
@@ -33,10 +33,22 @@ def _decorate(
     }
 
 
+class VariantUnavailable(RuntimeError):
+    """The model did not write a fresh variant, so nothing was stored."""
+
+
 async def _generate_draft(
-    idea: dict[str, Any], platform: str
+    idea: dict[str, Any],
+    platform: str,
+    *,
+    avoid: list[str] | None = None,
+    new_line: bool = False,
 ) -> dict[str, Any]:
-    """Resolve handles, rewrite, render and store one new draft spec."""
+    """Resolve handles, rewrite, render and store one new draft spec.
+
+    With ``new_line`` (a reserve variant) the model must have written it:
+    the verbatim template would repeat earlier text, which D3 forbids.
+    """
     envelope = idea_envelope(idea)
     source_text = idea.get("base_content") or ""
     if not source_text.strip() and idea.get("link_url"):
@@ -58,7 +70,12 @@ async def _generate_draft(
         mentions=envelope["mentions"],
         link=envelope["link"],
         disclose=envelope["disclose"],
+        avoid=avoid,
     )
+    if new_line and rewrite.provider != GATEWAY_PROVIDER:
+        raise VariantUnavailable(
+            f"the model did not write a {platform} variant (got {rewrite.provider})"
+        )
     body = render_draft(
         platform,
         rewrite.text,
@@ -70,8 +87,15 @@ async def _generate_draft(
     ).strip()
     if not body:
         raise ValueError("draft body is empty")
+    if new_line and body.strip() in {text.strip() for text in avoid or []}:
+        raise VariantUnavailable(f"the {platform} variant repeated an earlier post")
     row = save_content(
-        idea["id"], platform, body, provider=rewrite.provider, model=rewrite.model
+        idea["id"],
+        platform,
+        body,
+        provider=rewrite.provider,
+        model=rewrite.model,
+        new_line=new_line,
     )
     return _decorate(row, platform, warnings)
 
@@ -91,4 +115,11 @@ async def rerender_draft(
     return await _generate_draft(idea, platform)
 
 
-__all__ = ["ensure_draft", "rerender_draft"]
+async def generate_variant(
+    idea: dict[str, Any], platform: str, avoid: list[str]
+) -> dict[str, Any]:
+    """Write one reserve variant: a new line, worded unlike ``avoid`` (D3, D11)."""
+    return await _generate_draft(idea, platform, avoid=avoid, new_line=True)
+
+
+__all__ = ["VariantUnavailable", "ensure_draft", "generate_variant", "rerender_draft"]

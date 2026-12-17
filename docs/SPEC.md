@@ -38,6 +38,7 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | Check a composer without posting | `POST /api/ideas/{id}/compose/{platform}` types the stored draft, reads the box back and screenshots it; `GET /api/ideas/{id}/compose/{platform}/evidence.png` serves that screenshot |
 | Watch the runtime from the left panel | `GET /api/rail` — version, mode, safe mode, scheduler heartbeat (`running`/`stale`/`stopped`/`never`), next up, one signal per platform with today/cap, counts, alerts (warning/error events, 24 h) and the last 5 events; local reads only, never probes |
 | See how posting went | `GET /api/stats?days=` (1–365), the Stats page, `autonomedia-ideas stats [--days N] [--json]` — posts per platform per local day, publish outcomes (published, failed, signed out, ambiguous), median click-to-proof seconds, probe refusals, queue, fresh runway (approved never-published ÷ daily cap), recurring compliance (ideas of kind `recurring` inside their longest gap, default 30 days, per targeted platform) |
+| See the rewrite reserve | `GET /api/reserve` (reserve size, hourly use, why it is paused, short pairs, queued jobs), CLI `reserve [--run] [--json]` (`--run` writes due variants now), the rail's *Reserve* count; settings *Rewrite reserve* and *Rewrites per hour* |
 | Archive or bring back an idea | `POST /api/ideas/{id}/archive` and `/unarchive`, `GET /api/ideas?archived=true`, CLI `archive <idea_id> [--undo]`, **Archive idea** / **Unarchive idea** on the idea detail and *Archived* in the Ideas filter; drafts and posting history are always kept |
 | Make an idea one-shot or recurring | `POST /api/ideas/{id}/kind` with `{"kind": "one_shot"|"recurring", "max_gap_days": N|null}` (omitted keeps the gap; `null` follows `recurring_max_gap_days`), `kind` and `max_gap_days` on `POST /api/ideas`, CLI `kind <idea_id> [one_shot|recurring] [--max-gap DAYS | --default-gap]`, **Make recurring** / **Make one-shot** on the idea detail |
 | Supervise the first post per platform | `GET /api/first-post` (checklists, plan order), `GET /api/first-post/{platform}`, `POST /api/first-post/{platform}/confirm` (409 without a published post with a link) and `/unconfirm`, CLI `first-post [platform] [--confirm] [--undo REASON]`, the checklist on each Platforms card |
@@ -176,6 +177,18 @@ These are requirements, not descriptions; each has a test in
   `ideas.archived_at` (schema v4) and keeps every draft and posting-history row; an archived idea
   leaves the Ideas list (`?archived=true` lists them), the queue and recurring compliance, and
   `/unarchive` brings it back whole. There is no delete route (`tests/unit/test_idea_archive.py`).
+- **INV-26 — Variants are lines (P4.1, D11).** `contents.replaces` (schema v5) names the row an
+  edit replaced. An edit continues one variant's line (`PUT /api/contents/{idea}/{platform}` with
+  `replaces`, default the newest live row) and revokes only that line's approval; a reserve rewrite
+  starts a new line and revokes nothing, so several approved variants of a pair can wait their
+  turn. A row is live (`is_latest`) while nothing replaces it; superseded rows never enter the queue.
+- **INV-27 — The rewrite reserve writes, never approves (P4.1, D11).** One background worker drains
+  the `jobs` table (schema v6: one active job per kind and key, retries with backoff, `job.failed`
+  after the last attempt, crash recovery). The reserve keeps `variant_reserve` live, unpublished
+  variants per recurring idea and targeted platform, at most `rewrite_per_hour` model calls an
+  hour, only while model rewrites are on. Each rewrite is asked to differ from the pair's earlier
+  posts and is refused if the model did not write it or it repeats one; it is stored as a draft
+  (`rewrite.generated` / `rewrite.failed`) for the operator to approve (`tests/unit/test_reserve.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

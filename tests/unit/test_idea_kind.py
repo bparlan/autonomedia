@@ -106,7 +106,7 @@ def test_a_rerun_of_v3_keeps_the_operators_kinds(db):
     get_pool().commit()  # an operator kept this RefLink one-shot
     get_pool().execute("PRAGMA user_version = 2")
 
-    assert migrations.migrate(get_pool()) == [3, 4]
+    assert migrations.migrate(get_pool()) == list(range(3, migrations.LATEST + 1))
     assert get_idea(idea_id)["kind"] == ONE_SHOT
 
 
