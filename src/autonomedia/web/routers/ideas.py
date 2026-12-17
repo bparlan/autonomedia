@@ -43,6 +43,7 @@ from autonomedia.core.idea_kind import (
 )
 from autonomedia.core.status import PENDING_REWRITE
 from autonomedia.lifecycle import apply_states, eligible_ids, with_states
+from autonomedia.research.store import get_topic
 
 logger = logging.getLogger("api_ideas")
 
@@ -57,6 +58,8 @@ class IdeaCreate(BaseModel):
     lifetime_days: float | None = Field(default=None, gt=0)
     kind: Literal["one_shot", "recurring"] = ONE_SHOT
     max_gap_days: float | None = Field(default=None, gt=0, le=MAX_GAP_DAYS_LIMIT)
+    # The hot topic this idea was started from (plan Phase 7 lineage).
+    source_topic_id: int | None = Field(default=None, gt=0)
 
 
 class IdeaEdit(BaseModel):
@@ -141,6 +144,10 @@ async def create_idea(payload: IdeaCreate) -> dict[str, Any]:
     await async_init_db()
 
     target_platforms = payload.platforms or ["mastodon"]
+    if payload.source_topic_id is not None and (
+        await asyncio.to_thread(get_topic, payload.source_topic_id) is None
+    ):
+        raise HTTPException(422, f"No topic {payload.source_topic_id}.")
 
     idea_id = await async_store_idea(
         topic=payload.topic,
@@ -150,6 +157,7 @@ async def create_idea(payload: IdeaCreate) -> dict[str, Any]:
         lifetime_days=payload.lifetime_days,
         kind=payload.kind,
         max_gap_days=payload.max_gap_days,
+        source_topic_id=payload.source_topic_id,
     )
 
     logger.info(f"Created idea {idea_id} with status {PENDING_REWRITE}")
@@ -163,6 +171,7 @@ async def create_idea(payload: IdeaCreate) -> dict[str, Any]:
         "lifetime_days": payload.lifetime_days,
         "kind": payload.kind,
         "max_gap_days": payload.max_gap_days,
+        "source_topic_id": payload.source_topic_id,
     }
 
 

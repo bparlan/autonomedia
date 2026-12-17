@@ -146,7 +146,7 @@ COLUMNS_STR = (
     "created_at, cooldown_hours, type, source_idea, link_url, batch_id, "
     "hashtags, mentions, ai_rewrites, prepared_content, scheduled_at, "
     "error_log, metadata, attempt_count, last_attempt_at, approved_at, paused_at, "
-    "lifetime_days, kind, max_gap_days, archived_at"
+    "lifetime_days, kind, max_gap_days, archived_at, source_topic_id"
 )
 
 # The facts content_state() reads (core/content_state.py), for a content row
@@ -371,6 +371,7 @@ def store_idea(
     lifetime_days: float | None = None,
     kind: str = ONE_SHOT,
     max_gap_days: float | None = None,
+    source_topic_id: int | None = None,
 ) -> str:
     """Store a new idea and return its ID.
 
@@ -385,9 +386,9 @@ def store_idea(
             f"""
             INSERT INTO ideas (
                 id, topic, base_content, platforms, cooldown_hours,
-                lifetime_days, kind, max_gap_days, type, status
+                lifetime_days, kind, max_gap_days, source_topic_id, type, status
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'idea', {PENDING_REWRITE!r})
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idea', {PENDING_REWRITE!r})
             """,
             (
                 idea_id,
@@ -398,6 +399,7 @@ def store_idea(
                 lifetime_days,
                 kind,
                 max_gap_days,
+                source_topic_id,
             ),
         )
         conn.commit()
@@ -554,9 +556,7 @@ def get_ideas_by_status(
         params.append(status)
     if q:
         needle = f"%{q}%"
-        clauses.append(
-            "(i.topic LIKE ? OR i.base_content LIKE ? OR i.id LIKE ?)"
-        )
+        clauses.append("(i.topic LIKE ? OR i.base_content LIKE ? OR i.id LIKE ?)")
         params.extend([needle, needle, needle])
     if platform:
         clauses.append("instr(i.platforms, ?) > 0")
@@ -568,9 +568,7 @@ def get_ideas_by_status(
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     safe_limit = max(0, min(limit, 500)) if limit is not None else None
     limit_sql = (
-        f" LIMIT {safe_limit} OFFSET {max(0, offset)}"
-        if safe_limit is not None
-        else ""
+        f" LIMIT {safe_limit} OFFSET {max(0, offset)}" if safe_limit is not None else ""
     )
     sql = f"""
         SELECT i.*,
@@ -598,8 +596,10 @@ def idea_summary() -> dict[str, int]:
     spec row, and ``approved`` every draft that carries an approval.
     """
     with _db_lock:
-        row = get_pool().execute(
-            """
+        row = (
+            get_pool()
+            .execute(
+                """
             SELECT
                 (SELECT COUNT(*) FROM ideas
                  WHERE status = ? AND archived_at IS NULL) AS needs_review,
@@ -607,8 +607,10 @@ def idea_summary() -> dict[str, int]:
                 (SELECT COUNT(*) FROM contents
                  WHERE approved_at IS NOT NULL) AS approved
             """,
-            (NEEDS_REVIEW,),
-        ).fetchone()
+                (NEEDS_REVIEW,),
+            )
+            .fetchone()
+        )
     return dict(row) if row else {"needs_review": 0, "drafts": 0, "approved": 0}
 
 
@@ -698,9 +700,12 @@ def approve_idea(
         # platform clears it so nothing can return to the queue approved.
         if verified:
             # Keep the first approval time: re-approving is idempotent.
-            approved_at = conn.execute(
-                "SELECT approved_at FROM ideas WHERE id = ?", (idea_id,)
-            ).fetchone()["approved_at"] or datetime.now(UTC).isoformat()
+            approved_at = (
+                conn.execute(
+                    "SELECT approved_at FROM ideas WHERE id = ?", (idea_id,)
+                ).fetchone()["approved_at"]
+                or datetime.now(UTC).isoformat()
+            )
         elif status == PENDING_REWRITE:
             approved_at = None
         else:
@@ -945,9 +950,7 @@ def set_platform_publish_state(
         ).fetchall()
         if not drafts:
             raise LookupError(f"no draft for {platform} on idea {idea_id}")
-        latest = max(
-            drafts, key=lambda draft: _spec_number(draft["spec_id"])
-        )
+        latest = max(drafts, key=lambda draft: _spec_number(draft["spec_id"]))
         now = datetime.now(UTC).isoformat()
 
         if enabled:
@@ -1118,13 +1121,17 @@ def latest_publish_attempt(content_id: str) -> dict[str, Any] | None:
     """The newest publish attempt for one content (compose checks excluded)."""
     placeholders = ", ".join("?" for _ in PUBLISH_STATUSES)
     with _db_lock:
-        row = get_pool().execute(
-            "SELECT id, platform, status, published_url, error_log, evidence_path, "
-            "created_at, last_posted_at FROM post_history "
-            f"WHERE content_id = ? AND status IN ({placeholders}) "
-            "ORDER BY id DESC LIMIT 1",
-            (content_id, *PUBLISH_STATUSES),
-        ).fetchone()
+        row = (
+            get_pool()
+            .execute(
+                "SELECT id, platform, status, published_url, error_log, evidence_path, "
+                "created_at, last_posted_at FROM post_history "
+                f"WHERE content_id = ? AND status IN ({placeholders}) "
+                "ORDER BY id DESC LIMIT 1",
+                (content_id, *PUBLISH_STATUSES),
+            )
+            .fetchone()
+        )
         return dict(row) if row else None
 
 
@@ -1136,16 +1143,20 @@ def latest_compose_attempt(idea_id: str, platform: str) -> dict[str, Any] | None
     operator inspects when a draft and the post box disagree.
     """
     with _db_lock:
-        row = get_pool().execute(
-            """
+        row = (
+            get_pool()
+            .execute(
+                """
             SELECT id, idea_id, platform, status, error_log, content_id,
                    observed_text, evidence_path, created_at
             FROM post_history
             WHERE idea_id = ? AND platform = ? AND content_id IS NOT NULL
             ORDER BY id DESC LIMIT 1
             """,
-            (idea_id, platform),
-        ).fetchone()
+                (idea_id, platform),
+            )
+            .fetchone()
+        )
         return dict(row) if row else None
 
 
@@ -1205,9 +1216,7 @@ def record_compose(
             conn.commit()
             return 0
         if success:
-            conn.execute(
-                "UPDATE ideas SET attempt_count = 0 WHERE id = ?", (idea_id,)
-            )
+            conn.execute("UPDATE ideas SET attempt_count = 0 WHERE id = ?", (idea_id,))
             conn.commit()
             return 0
 
@@ -1479,8 +1488,7 @@ def pause_platform(platform: str) -> dict[str, Any] | None:
     with _db_lock:
         conn = get_pool()
         conn.execute(
-            "UPDATE connections SET paused_at = CURRENT_TIMESTAMP "
-            "WHERE platform = ?",
+            "UPDATE connections SET paused_at = CURRENT_TIMESTAMP WHERE platform = ?",
             (platform,),
         )
         conn.commit()
@@ -1502,9 +1510,11 @@ def resume_platform(platform: str) -> dict[str, Any] | None:
 def runtime_flag(name: str) -> str | None:
     """Return one persisted runtime flag value, or ``None``."""
     with _db_lock:
-        row = get_pool().execute(
-            "SELECT value FROM runtime_flags WHERE name = ?", (name,)
-        ).fetchone()
+        row = (
+            get_pool()
+            .execute("SELECT value FROM runtime_flags WHERE name = ?", (name,))
+            .fetchone()
+        )
         return row["value"] if row else None
 
 
@@ -1541,10 +1551,14 @@ def halt_platform(platform: str, reason: str) -> None:
 def platform_halts() -> dict[str, str]:
     """Every halted platform and why."""
     with _db_lock:
-        rows = get_pool().execute(
-            "SELECT name, value FROM runtime_flags WHERE name LIKE ? ORDER BY name",
-            (f"{HALT_PREFIX}%",),
-        ).fetchall()
+        rows = (
+            get_pool()
+            .execute(
+                "SELECT name, value FROM runtime_flags WHERE name LIKE ? ORDER BY name",
+                (f"{HALT_PREFIX}%",),
+            )
+            .fetchall()
+        )
     return {row["name"][len(HALT_PREFIX) :]: row["value"] for row in rows}
 
 
@@ -1657,8 +1671,10 @@ def latest_posts_for_ideas(
         return {}
     placeholders = ",".join("?" for _ in idea_ids)
     with _db_lock:
-        rows = get_pool().execute(
-            f"""
+        rows = (
+            get_pool()
+            .execute(
+                f"""
             SELECT p.idea_id, p.platform, p.status, p.error_log, p.created_at,
                    p.content_id, p.published_url, p.evidence_path,
                    p.last_posted_at,
@@ -1674,8 +1690,10 @@ def latest_posts_for_ideas(
                 GROUP BY idea_id, platform
             ) newest ON newest.id = p.id
             """,
-            idea_ids,
-        ).fetchall()
+                idea_ids,
+            )
+            .fetchall()
+        )
     result: dict[str, dict[str, dict[str, Any]]] = {}
     for row in rows:
         result.setdefault(row["idea_id"], {})[row["platform"]] = {
@@ -1720,21 +1738,29 @@ def upsert_connection(
 def get_connection(platform: str) -> dict[str, Any] | None:
     """Return one platform's connection record, or ``None``."""
     with _db_lock:
-        row = get_pool().execute(
-            "SELECT platform, profile_path, status, last_check, paused_at "
-            "FROM connections WHERE platform = ?",
-            (platform,),
-        ).fetchone()
+        row = (
+            get_pool()
+            .execute(
+                "SELECT platform, profile_path, status, last_check, paused_at "
+                "FROM connections WHERE platform = ?",
+                (platform,),
+            )
+            .fetchone()
+        )
         return dict(row) if row else None
 
 
 def list_connections() -> list[dict[str, Any]]:
     """Return every connection record ordered by platform."""
     with _db_lock:
-        rows = get_pool().execute(
-            "SELECT platform, profile_path, status, last_check, paused_at "
-            "FROM connections ORDER BY platform"
-        ).fetchall()
+        rows = (
+            get_pool()
+            .execute(
+                "SELECT platform, profile_path, status, last_check, paused_at "
+                "FROM connections ORDER BY platform"
+            )
+            .fetchall()
+        )
         return [dict(row) for row in rows]
 
 
@@ -1793,10 +1819,13 @@ def save_content(
             replaces = None
         elif replaces is None:
             replaces = _newest_live(conn, idea_id, platform)
-        elif conn.execute(
-            "SELECT 1 FROM contents WHERE id = ? AND idea_id = ? AND platform = ?",
-            (replaces, idea_id, platform),
-        ).fetchone() is None:
+        elif (
+            conn.execute(
+                "SELECT 1 FROM contents WHERE id = ? AND idea_id = ? AND platform = ?",
+                (replaces, idea_id, platform),
+            ).fetchone()
+            is None
+        ):
             raise ValueError(f"{replaces} is not a draft of {idea_id} on {platform}")
         replaced = replaces is not None
         if spec_id is None:
@@ -1862,15 +1891,19 @@ def save_content(
 def get_contents(idea_id: str) -> list[dict[str, Any]]:
     """Return every draft for an idea, oldest spec first, with state facts."""
     with _db_lock:
-        rows = get_pool().execute(
-            f"""
+        rows = (
+            get_pool()
+            .execute(
+                f"""
             SELECT c.id, c.idea_id, c.platform, c.spec_id, c.provider, c.model,
                    c.body, c.approved_at, c.paused_at, c.created_at,
                    {CONTENT_FACT_COLUMNS}
             FROM contents c WHERE c.idea_id = ?
             """,
-            (idea_id,),
-        ).fetchall()
+                (idea_id,),
+            )
+            .fetchall()
+        )
     return sorted(
         ({**dict(row), "is_latest": bool(row["is_latest"])} for row in rows),
         key=lambda row: (row["platform"], _spec_number(row["spec_id"])),
@@ -1895,9 +1928,7 @@ def list_contents(
     params: list[Any] = []
     if q:
         needle = f"%{q}%"
-        inner.append(
-            "(c.body LIKE ? OR i.topic LIKE ? OR c.idea_id LIKE ?)"
-        )
+        inner.append("(c.body LIKE ? OR i.topic LIKE ? OR c.idea_id LIKE ?)")
         params.extend([needle, needle, needle])
     if platform:
         inner.append("c.platform = ?")
@@ -1911,9 +1942,7 @@ def list_contents(
 
     safe_limit = max(0, min(limit, 500)) if limit is not None else None
     limit_sql = (
-        f" LIMIT {safe_limit} OFFSET {max(0, offset)}"
-        if safe_limit is not None
-        else ""
+        f" LIMIT {safe_limit} OFFSET {max(0, offset)}" if safe_limit is not None else ""
     )
     sql = f"""
         WITH ranked AS (
@@ -1938,10 +1967,7 @@ def list_contents(
     """
     with _db_lock:
         rows = get_pool().execute(sql, params).fetchall()
-        return [
-            {**dict(row), "is_latest": bool(row["is_latest"])}
-            for row in rows
-        ]
+        return [{**dict(row), "is_latest": bool(row["is_latest"])} for row in rows]
 
 
 def latest_contents_for_ideas(
@@ -1952,8 +1978,10 @@ def latest_contents_for_ideas(
         return {}
     placeholders = ",".join("?" for _ in idea_ids)
     with _db_lock:
-        rows = get_pool().execute(
-            f"""
+        rows = (
+            get_pool()
+            .execute(
+                f"""
             WITH ranked AS (
                 SELECT c.id, c.idea_id, c.platform, c.spec_id, c.provider,
                        c.model, c.body, c.approved_at, c.paused_at, c.created_at,
@@ -1972,8 +2000,10 @@ def latest_contents_for_ideas(
             WHERE rank = 1
             ORDER BY idea_id, platform
             """,
-            idea_ids,
-        ).fetchall()
+                idea_ids,
+            )
+            .fetchall()
+        )
     result: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         result.setdefault(row["idea_id"], []).append(dict(row))
@@ -1983,14 +2013,18 @@ def latest_contents_for_ideas(
 def latest_content(idea_id: str, platform: str) -> dict[str, Any] | None:
     """Return the newest draft for one idea and platform."""
     with _db_lock:
-        rows = get_pool().execute(
-            """
+        rows = (
+            get_pool()
+            .execute(
+                """
             SELECT id, idea_id, platform, spec_id, provider, model, body,
                    approved_at, paused_at, created_at
             FROM contents WHERE idea_id = ? AND platform = ?
             """,
-            (idea_id, platform),
-        ).fetchall()
+                (idea_id, platform),
+            )
+            .fetchall()
+        )
         if not rows:
             return None
         return max(
@@ -2002,15 +2036,19 @@ def latest_content(idea_id: str, platform: str) -> dict[str, Any] | None:
 def get_content(content_id: str) -> dict[str, Any] | None:
     """Return one draft row with its state facts, or ``None``."""
     with _db_lock:
-        row = get_pool().execute(
-            f"""
+        row = (
+            get_pool()
+            .execute(
+                f"""
             SELECT c.id, c.idea_id, c.platform, c.spec_id, c.provider, c.model,
                    c.body, c.approved_at, c.paused_at, c.created_at,
                    {CONTENT_FACT_COLUMNS}
             FROM contents c WHERE c.id = ?
             """,
-            (content_id,),
-        ).fetchone()
+                (content_id,),
+            )
+            .fetchone()
+        )
         if row is None:
             return None
         return {**dict(row), "is_latest": bool(row["is_latest"])}
@@ -2163,9 +2201,7 @@ def resume_content(content_id: str) -> dict[str, Any] | None:
             return None
         if row["approved_at"] is None:
             raise ValueError("content must be approved before it can be resumed")
-        conn.execute(
-            "UPDATE contents SET paused_at = NULL WHERE id = ?", (content_id,)
-        )
+        conn.execute("UPDATE contents SET paused_at = NULL WHERE id = ?", (content_id,))
         conn.commit()
         return get_content(content_id)
 
@@ -2173,14 +2209,18 @@ def resume_content(content_id: str) -> dict[str, Any] | None:
 def recent_failed_attempts(content_id: str, *, since: datetime) -> int:
     """Count failed publish attempts for one content since an injected time."""
     with _db_lock:
-        row = get_pool().execute(
-            """
+        row = (
+            get_pool()
+            .execute(
+                """
             SELECT COUNT(*) FROM post_history
             WHERE content_id = ? AND status = ?
               AND julianday(created_at) >= julianday(?)
             """,
-            (content_id, FAILED, since.isoformat()),
-        ).fetchone()
+                (content_id, FAILED, since.isoformat()),
+            )
+            .fetchone()
+        )
         return int(row[0]) if row else 0
 
 
@@ -2325,8 +2365,7 @@ def _group_brands(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
             brand = brands[key] = {
                 "key": key,
                 "display_name": row["display_name"],
-                "hashtag": row["hashtag"]
-                or brand_hashtag(row["display_name"], key),
+                "hashtag": row["hashtag"] or brand_hashtag(row["display_name"], key),
                 "checked_at": row["checked_at"],
                 "archived_at": row["archived_at"],
                 "stale": _brand_is_stale(row["checked_at"]),
@@ -2362,9 +2401,11 @@ def list_brands(include_archived: bool = False) -> list[dict[str, Any]]:
 def get_brand(key: str) -> dict[str, Any] | None:
     """Return one brand by key (case-insensitive), archived or not."""
     with _db_lock:
-        rows = get_pool().execute(
-            _brand_select("WHERE b.key = ? COLLATE NOCASE"), (key,)
-        ).fetchall()
+        rows = (
+            get_pool()
+            .execute(_brand_select("WHERE b.key = ? COLLATE NOCASE"), (key,))
+            .fetchall()
+        )
     brands = _group_brands(rows)
     return brands[0] if brands else None
 
@@ -2528,14 +2569,18 @@ def brand_index() -> dict[str, dict[str, Any]]:
     platform".
     """
     with _db_lock:
-        rows = get_pool().execute(
-            """
+        rows = (
+            get_pool()
+            .execute(
+                """
             SELECT b.key, b.display_name, b.hashtag, h.platform, h.username
             FROM brands b
             LEFT JOIN brand_handles h ON h.brand_key = b.key
             ORDER BY b.key COLLATE NOCASE, h.platform
             """
-        ).fetchall()
+            )
+            .fetchall()
+        )
     index: dict[str, dict[str, Any]] = {}
     for row in rows:
         entry = index.setdefault(
@@ -2573,16 +2618,20 @@ def brand_coverage() -> list[dict[str, Any]]:
 def get_content_variants(idea_id: str, platform: str) -> list[dict[str, Any]]:
     """Every stored draft for one idea and platform, newest spec first."""
     with _db_lock:
-        rows = get_pool().execute(
-            """
+        rows = (
+            get_pool()
+            .execute(
+                """
             SELECT id, idea_id, platform, spec_id, provider, model, body,
                    approved_at, paused_at, created_at
             FROM contents
             WHERE idea_id = ? AND platform = ?
             ORDER BY CAST(SUBSTR(spec_id, 2) AS INTEGER) DESC
             """,
-            (idea_id, platform),
-        ).fetchall()
+                (idea_id, platform),
+            )
+            .fetchall()
+        )
     return [dict(row) for row in rows]
 
 
@@ -2640,9 +2689,7 @@ async_get_contents = _to_async(get_contents)
 async_get_content = _to_async(get_content)
 async_save_content = _to_async(save_content)
 async_approve_content = _to_async(approve_content)
-async_approve_latest_contents_for_idea = _to_async(
-    approve_latest_contents_for_idea
-)
+async_approve_latest_contents_for_idea = _to_async(approve_latest_contents_for_idea)
 async_pause_content = _to_async(pause_content)
 async_resume_content = _to_async(resume_content)
 async_latest_contents_for_ideas = _to_async(latest_contents_for_ideas)

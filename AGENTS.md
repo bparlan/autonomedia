@@ -35,7 +35,7 @@ Local-first autonomous publishing runtime. Deterministic. Modular. Browser-first
 
 ## AI POLICY
 
-**Permitted:** rewrite generation, shortening, tone adaptation, CTA optimization, analytics summarization.
+**Permitted:** rewrite generation, shortening, tone adaptation, CTA optimization, analytics summarization, operator-triggered topic clustering and summarization of fetched sources (citing item ids; brands matched in code).
 **Prohibited:** runtime orchestration, queue management, browser state control, recursive planning.
 
 ## ARCHITECTURE MAP

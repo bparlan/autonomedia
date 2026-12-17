@@ -82,7 +82,8 @@ function control(row) {
             type: 'text', id, value: row.value, list: 'settings-timezones',
             autocomplete: 'off', spellcheck: 'false', disabled: row.locked,
         });
-    case 'platforms': {
+    case 'platforms':
+    case 'options': {
         const group = el('div', { className: 'settings-options', id, role: 'group', 'aria-labelledby': `${id}-label` });
         for (const name of row.options) {
             const box = el('input', {
@@ -103,6 +104,11 @@ function control(row) {
         }
         return group;
     }
+    case 'list':
+        return el('input', {
+            type: 'text', id, value: row.value.join(', '), disabled: row.locked,
+            placeholder: 'comma-separated', autocomplete: 'off',
+        });
     default:
         return el('input', { type: 'text', id, value: row.value, disabled: row.locked });
     }
@@ -118,7 +124,14 @@ function readValue(row, field) {
         return field.querySelector(`#${id}`).value.trim() === ''
             ? null : Number(field.querySelector(`#${id}`).value);
     case 'platforms':
+    case 'options':
         return [...field.querySelectorAll('input[type="checkbox"]:checked')].map((box) => box.value).sort();
+    case 'list': {
+        const seen = new Set();
+        return field.querySelector(`#${id}`).value.split(',')
+            .map((word) => word.trim().split(/\s+/).join(' '))
+            .filter((word) => word && !seen.has(word.toLowerCase()) && seen.add(word.toLowerCase()));
+    }
     case 'platform_ints': {
         const caps = {};
         for (const input of field.querySelectorAll('input[data-platform]')) {
@@ -147,7 +160,7 @@ function same(a, b) {
 function renderField(row) {
     const id = fieldId(row.key);
     const field = el('div', { className: 'form-group setting', 'data-setting': row.key });
-    const isGroup = row.kind === 'platforms' || row.kind === 'platform_ints';
+    const isGroup = ['platforms', 'options', 'platform_ints'].includes(row.kind);
     const label = isGroup
         ? el('span', { className: 'setting-label', id: `${id}-label`, text: row.label })
         : el('label', { for: id, text: row.label });

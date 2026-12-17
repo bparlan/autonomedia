@@ -83,6 +83,8 @@ CREATE TABLE IF NOT EXISTS ideas (
     max_gap_days REAL DEFAULT NULL             -- v3: NULL = recurring_max_gap_days
         CHECK (max_gap_days IS NULL OR max_gap_days > 0),
     archived_at TIMESTAMP                      -- v4: archived, never deleted
+    source_topic_id INTEGER                    -- v9: the hot topic it came from
+        REFERENCES topics(id) ON DELETE SET NULL
 );
 ```
 
@@ -130,6 +132,21 @@ platform. `attempt_count` belongs to the compose path only; no publish path
 increments it, and a successful publish resets it to 0.
 
 ---
+
+## research_runs, research_items, topics (schema v9)
+
+Hot-topic research (plan Phase 7). One `research_runs` row per click: `status`
+`queued` → `running` → `done` | `partial` (a source failed) | `failed`; `method`
+is `model` or `code` (how items were grouped); `source_stats` is JSON with each
+source's item count or error, the duplicate count and topics the grounding rule
+dropped. `research_items` keeps one row per fetched item: `source`, `url` (as the
+feed gave it; Google News links stay Google redirects), `title`, `snippet` (the
+feed's own short text, at most 280 characters, never an article body),
+`published_at`, `signal` (points, searches or uses, when the source has one),
+`rank`, and `dup_of` pointing at the item it repeats. `topics` holds `title`,
+`context`, `tags`, `item_ids` (the cited kept items), `brand_keys` and `idea_ids`
+(matched in code), in `position` order. Deleting a run cascades to its items and
+topics; an idea that used a topic keeps living with `source_topic_id` NULL.
 
 ## connections
 

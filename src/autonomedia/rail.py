@@ -123,7 +123,10 @@ def _event_view(event: dict[str, Any]) -> dict[str, Any]:
 
 
 # What a background job is doing, in the activity bar's words.
-JOB_LABELS = {"rewrite": "writing a fresh variant"}
+JOB_LABELS = {
+    "rewrite": "writing a fresh variant",
+    "research": "researching hot topics",
+}
 
 
 def background() -> dict[str, Any]:

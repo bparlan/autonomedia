@@ -9,6 +9,7 @@ import { refreshRail, startRail } from './rail.js';
 import { loadReview, reviewKey } from './review.js';
 import { loadSettings } from './settings.js';
 import { bindTimeline, loadTimeline } from './timeline.js';
+import { bindTopics, loadTopics } from './topics.js';
 import { bindStats, loadStats } from './stats.js';
 import { confirmAction, noticeAction, promptAction } from './ui.js';
 
@@ -339,6 +340,8 @@ async function createIdea() {
     }
 
     const payload = { topic, content, platforms };
+    const sourceTopic = document.getElementById('source-topic-input').value;
+    if (sourceTopic) payload.source_topic_id = Number(sourceTopic);
     const cooldownRaw = document.getElementById('cooldown-input').value.trim();
     const lifetimeRaw = document.getElementById('lifetime-input').value.trim();
     if (cooldownRaw !== '') payload.cooldown_hours = Number(cooldownRaw);
@@ -423,7 +426,7 @@ async function applyPolicy() {
 }
 
 // Sidebar navigation: swap views without a page reload.
-const VIEW_NAMES = ['ideas', 'contents', 'review', 'brands', 'platforms', 'scheduler', 'timeline', 'stats', 'settings'];
+const VIEW_NAMES = ['ideas', 'topics', 'contents', 'review', 'brands', 'platforms', 'scheduler', 'timeline', 'stats', 'settings'];
 
 function switchView(viewName) {
     for (const name of VIEW_NAMES) {
@@ -449,6 +452,8 @@ function switchView(viewName) {
         loadBrands();
     } else if (viewName === 'scheduler') {
         loadScheduler();
+    } else if (viewName === 'topics') {
+        loadTopics();
     } else if (viewName === 'timeline') {
         loadTimeline();
     } else if (viewName === 'stats') {
@@ -3039,12 +3044,48 @@ function closeIdeaDialog() {
     document.getElementById('idea-dialog')?.close();
 }
 
+// Phase 7 lineage: an idea started from a hot topic remembers it.
+function setSourceTopic(topic) {
+    document.getElementById('source-topic-input').value = topic ? String(topic.id) : '';
+    document.getElementById('idea-from-topic-title').textContent = topic ? topic.title : '';
+    document.getElementById('idea-from-topic').hidden = !topic;
+}
+
+function topicDraft(topic) {
+    const lead = topic.items?.[0];
+    const lines = ['Your take: ', ''];
+    if (topic.context) lines.push(topic.context);
+    if (lead?.url) lines.push(`Source: ${lead.url}`);
+    return lines.join('\n').trim();
+}
+
+// "Use topic" on the Topics page: a one-shot idea, prefilled, for the operator
+// to comment on and send through the usual draft → check → approve path.
+document.addEventListener('autonomedia:use-topic', (event) => {
+    const topic = event.detail;
+    switchView('ideas');
+    document.getElementById('topic-input').value = topic.title;
+    const content = document.getElementById('content-input');
+    content.value = topicDraft(topic);
+    document.getElementById('kind-input').value = 'one_shot';
+    syncKindInputs();
+    document.getElementById('create-status').textContent = '';
+    setSourceTopic(topic);
+    openIdeaDialog();
+    content.focus();
+    content.setSelectionRange('Your take: '.length, 'Your take: '.length);
+    content.scrollTop = 0;
+});
+document.getElementById('idea-from-topic-clear')?.addEventListener('click', () => setSourceTopic(null));
+
 document.getElementById('open-idea-dialog')?.addEventListener('click', () => openIdeaDialog());
 bindIdeaEditor();
+bindTopics();
 installActivityTracking();
 bindBrandInserter('content-input', 'create-brand', 'create-brands');
 document.getElementById('close-idea-dialog')?.addEventListener('click', closeIdeaDialog);
 document.getElementById('idea-dialog')?.addEventListener('close', () => {
+    setSourceTopic(null);
     if (!createdIdeaToReveal) return;
     const ideaId = createdIdeaToReveal;
     createdIdeaToReveal = null;

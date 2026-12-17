@@ -18,6 +18,7 @@ help:
 	@echo "  just agent-status     # What launchd reports for the agent"
 	@echo "  just run-scheduler   # Scheduler only, no dashboard; refused while 'start' runs"
 	@echo "  just backup [list|create|restore FILE]   # Verified database backups"
+	@echo "  just research [run|list|show ID]   # Hot topics: read public feeds now, or browse runs"
 	@echo "  just test-e2e     # Run Playwright use-case E2E suite (self-contained)"
 	@echo "  just verify       # Run the full local gate (static + collect + unit + integration + E2E)"
 	@echo "  just mutate       # Mutation-test cross-module behavior (see [tool.mutmut])"
@@ -115,3 +116,7 @@ test-sim:
 mutate:
 	@uv run mutmut run
 	@uv run mutmut results
+
+# Hot topics (Phase 7): `run` reads the enabled public feeds now; nothing is posted.
+research action="list" run_id="":
+	@uv run autonomedia-ideas research {{action}} {{run_id}}

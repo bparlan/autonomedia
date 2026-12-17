@@ -1,6 +1,14 @@
 ## [Unreleased]
 
 ### Added
+- Hot topics (plan Phase 7): a **Topics** page and `research` job. **Research now** reads the
+  enabled free public feeds (Google News for watch terms and ledger brands, Google Trends, Hacker
+  News, Reddit, Mastodon trends, Bluesky trending), drops duplicates, and groups the items into
+  topics that cite their sources (the model when it is on, shared headline words otherwise).
+  Brands and related ideas are matched in code. Runs are archived and browsable; **Use topic**
+  opens a prefilled one-shot idea that keeps `source_topic_id`. Research settings group; CLI
+  `research run|list|show`; schema v9 (`research_runs`, `research_items`, `topics`,
+  `ideas.source_topic_id`); dependencies `httpx`, `defusedxml`.
 - Brands carry an operator-editable baseline hashtag. `POST /api/brands` and
   `PATCH /api/brands/{key}` accept `hashtag`; a blank or omitted value derives
   from the display name, and the Brands view adds a Baseline hashtag column with

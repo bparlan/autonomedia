@@ -143,6 +143,8 @@
             gap: 0.15rem;
         }
         .rail-nav .nav-item { padding: 0.3rem 0.45rem; margin-bottom: 0; font-size: 0.8rem; }
+        /* A lone last item fills its row instead of leaving two empty cells. */
+        .rail-nav .nav-item:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
         .nav-metric {
             display: inline-flex;
             align-items: baseline;
@@ -1256,6 +1258,30 @@
 
         /* Timeline (P5.4) */
         .timeline-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+        /* Topics (Phase 7): run archive on the left, topic cards on the right. */
+        .topics-grid { display: grid; grid-template-columns: minmax(12rem, 16rem) 1fr; gap: 1rem; align-items: start; }
+        @media (max-width: 900px) { .topics-grid { grid-template-columns: 1fr; } }
+        .research-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; }
+        .research-run { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 0 0.5rem; text-align: left; padding: 0.35rem 0.5rem; border-left: 2px solid transparent; font-size: 0.85rem; }
+        .research-run .muted { grid-column: 1 / -1; font-size: 0.75rem; }
+        .research-run[aria-current="true"] { background-color: var(--surface-2); border-left-color: var(--accent); }
+        .topics-main > .muted { margin: 0 0 0.75rem; }
+        .topics-list { display: grid; gap: 0.75rem; }
+        .topic-card { margin: 0; }
+        .topic-card .topic-title { margin: 0 0 0.4rem; text-transform: none; letter-spacing: 0; color: var(--fg); }
+        .topic-context { margin: 0 0 0.5rem; color: var(--fg); }
+        .topic-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0 0 0.5rem; }
+        .topic-tag { color: var(--muted); }
+        .topic-brand { color: var(--accent); border-color: var(--accent); }
+        .topic-sources { list-style: none; margin: 0 0 0.5rem; padding: 0; display: grid; gap: 0.3rem; font-size: 0.85rem; }
+        .topic-sources li { display: grid; gap: 0.05rem; }
+        .topic-sources li::before, .research-runs li::before { content: none; display: none; }
+        .topic-source-meta { color: var(--faint); font-size: 0.75rem; }
+        .topic-sources a { color: var(--fg); overflow-wrap: anywhere; }
+        .topic-ideas { font-size: 0.8rem; margin: 0 0 0.5rem; }
+        .topic-actions { display: flex; align-items: center; gap: 0.75rem; }
+        .idea-from-topic { margin: 0 0 0.5rem; color: var(--muted); }
+        .idea-from-topic strong { color: var(--fg); }
         @media (max-width: 900px) { .timeline-grid { grid-template-columns: 1fr; } }
         .timeline-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
         .timeline-item { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; border-left: 3px solid var(--border, #444); padding-left: 0.5rem; }

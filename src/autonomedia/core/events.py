@@ -107,6 +107,17 @@ _KINDS: tuple[EventKind, ...] = (
     ),
     EventKind("job.failed", ERROR, "a background job gave up after its retries"),
     EventKind(
+        "research.finished",
+        INFO,
+        "a hot-topic research run stored its topics (data.status: done or partial)",
+    ),
+    EventKind(
+        "research.source_failed",
+        WARNING,
+        "a research source could not be read; the run went on without it",
+    ),
+    EventKind("research.failed", ERROR, "a research run produced nothing"),
+    EventKind(
         "platform.confirmed",
         INFO,
         "the operator confirmed a platform's first post; it may publish by itself",

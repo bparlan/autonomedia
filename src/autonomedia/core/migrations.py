@@ -171,6 +171,19 @@ def _v8_history_indexes(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v9_research(conn: sqlite3.Connection) -> None:
+    """Hot topics (plan Phase 7): runs, fetched items, topics; idea lineage."""
+    from autonomedia.research import store  # local: keep this module import-light
+
+    conn.executescript(store.SCHEMA)
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(ideas)")}
+    if "source_topic_id" not in existing:
+        conn.execute(
+            "ALTER TABLE ideas ADD COLUMN source_topic_id INTEGER "
+            "REFERENCES topics(id) ON DELETE SET NULL"
+        )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline schema (pre-versioning installs)", _v1_baseline),
     Migration(2, "events table replaces posting_logs", _v2_events),
@@ -182,6 +195,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(6, "jobs table for background work", _v6_jobs),
     Migration(7, "reject drafts in review: contents.rejected_at", _v7_rejected),
     Migration(8, "post_history indexes for the queue", _v8_history_indexes),
+    Migration(9, "hot-topic research runs, items, topics", _v9_research),
 )
 LATEST = MIGRATIONS[-1].version
 

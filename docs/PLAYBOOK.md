@@ -425,6 +425,39 @@ uv run autonomedia-ideas redraft-strays             # redraft each exact variant
 A redraft that comes back as `template` is your idea text rendered verbatim
 (the model gateway did not answer); redraft it again later for a rewrite.
 
+## Hot topics (Phase 7)
+
+Research runs only when you click **Research now** on the Topics page (or run
+`just research`). It reads public feeds, groups what it found into topics, and
+keeps every run; nothing is drafted, approved or posted.
+
+- **What it reads.** Settings → Research: the sources, watch terms (searched on
+  Google News together with every brand in the ledger), subreddits, region and
+  language, the Mastodon instance. Reads are plain GETs with no sign-in;
+  responses are cached for 30 minutes in `runtime/research_cache/`, so a second
+  click soon after costs the feeds nothing.
+- **A run ends** `done`, `partial` (a source failed; the Topics page names it,
+  and a `research.source_failed` warning shows under Problems), or `failed`
+  (every source failed). Reddit refuses unknown clients from time to time
+  (404/429); Bluesky's trending endpoint is unofficial. Either failing only
+  makes the run partial.
+- **Topics.** With model rewrites on, the model groups items into at most 12
+  topics with 2-3 sentences of context and tags. Every topic must cite the items
+  it came from; one citing something that was not fetched is dropped (the run
+  shows how many). With the model off or failing (one retry, then fall back),
+  items sharing headline words become topics with no context; the run says
+  "grouped by shared words". Red chips are ledger brands found in the topic's
+  sources, matched in code; related ideas are ideas that name those brands.
+- **Use topic** opens New idea prefilled: the title, "Your take:" for your
+  comment, the context and the lead source link. Pick platforms and create; the
+  idea is one-shot and remembers its topic (the card then says "used in 1
+  idea"). From there it is the normal draft → check → approve path. Google News
+  links are Google redirect links; replace one with the article's own address
+  before you post it.
+- **Without the app running** (`just start`), the click only queues the run;
+  the Topics page says the background worker is not running. `just research`
+  runs one in the terminal instead.
+
 ## Alerts (P5.5)
 
 The left panel's **Alerts** list shows what is wrong *right now*. Each

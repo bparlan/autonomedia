@@ -17,6 +17,7 @@ from typing import Any
 
 from autonomedia import reserve
 from autonomedia.core import jobs
+from autonomedia.research import pipeline as research
 
 logger = logging.getLogger("autonomedia.worker")
 
@@ -32,7 +33,23 @@ class JobKind:
 
 KINDS: dict[str, JobKind] = {
     reserve.JOB_KIND: JobKind(reserve.plan, reserve.ready, reserve.handle),
+    research.JOB_KIND: JobKind(research.plan, research.ready, research.handle),
 }
+
+# Set by a request that queued work the operator is waiting for (a research
+# click), so the worker runs it now instead of at the next interval.
+_wake: asyncio.Event | None = None
+
+
+def wake() -> None:
+    """Run the next cycle now; a no-op when no worker runs in this process."""
+    if _wake is not None:
+        _wake.set()
+
+
+def running() -> bool:
+    """True when this process runs the worker (``autonomedia``, not bare uvicorn)."""
+    return _wake is not None
 
 
 async def run_cycle() -> int:
@@ -64,17 +81,46 @@ async def run_cycle() -> int:
 
 
 async def run_worker(stop: asyncio.Event, *, interval: float = 60) -> None:
-    """Recover interrupted jobs, then run a cycle every ``interval`` seconds."""
+    """Recover interrupted jobs, then run a cycle every ``interval`` seconds.
+
+    :func:`wake` starts the next cycle early.
+    """
+    global _wake
+    _wake = asyncio.Event()
     recovered = await asyncio.to_thread(jobs.recover)
+    await asyncio.to_thread(research.recover_interrupted)
     if recovered:
         logger.info("jobs recovered", extra={"count": recovered})
-    while not stop.is_set():
-        try:
-            await run_cycle()
-        except Exception:  # noqa: BLE001 - never end the worker loop
-            logger.exception("job cycle failed")
-        with suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=interval)
+    try:
+        while not stop.is_set():
+            try:
+                await run_cycle()
+            except Exception:  # noqa: BLE001 - never end the worker loop
+                logger.exception("job cycle failed")
+            stopper = asyncio.ensure_future(stop.wait())
+            waker = asyncio.ensure_future(_wake.wait())
+            try:
+                await asyncio.wait(
+                    {stopper, waker},
+                    timeout=interval,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                for waiter in (stopper, waker):
+                    waiter.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await waiter
+            _wake.clear()
+    finally:
+        _wake = None
 
 
-__all__ = ["KINDS", "PER_CYCLE", "JobKind", "run_cycle", "run_worker"]
+__all__ = [
+    "KINDS",
+    "PER_CYCLE",
+    "JobKind",
+    "run_cycle",
+    "run_worker",
+    "running",
+    "wake",
+]

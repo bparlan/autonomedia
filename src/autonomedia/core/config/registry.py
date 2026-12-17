@@ -44,13 +44,36 @@ Kind = Literal[
     "platforms",
     "platform_ints",
     "windows",
+    "options",
+    "list",
 ]
 Source = Literal["safe_mode", "db", "env", "default"]
 
-GROUPS = ("General", "Publishing", "Pacing", "Drafts", "Maintenance", "Advanced")
+GROUPS = (
+    "General",
+    "Publishing",
+    "Pacing",
+    "Drafts",
+    "Research",
+    "Maintenance",
+    "Advanced",
+)
 TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
 FALSE_WORDS = frozenset({"0", "false", "no", "off"})
 SAFE_MODE_ENV = "AUTONOMEDIA_SAFE_MODE"
+
+# Hot-topic sources (plan Phase 7): key -> label. ``research/sources.py`` holds
+# the fetchers; a unit test keeps the two in step.
+RESEARCH_SOURCES = {
+    "google_news": "Google News",
+    "google_trends": "Google Trends",
+    "hacker_news": "Hacker News",
+    "reddit": "Reddit",
+    "mastodon": "Mastodon trends",
+    "bluesky": "Bluesky trending",
+}
+LIST_MAX_ITEMS = 30
+LIST_ITEM_MAX_CHARS = 80
 
 DEFAULT_PLATFORM_CAPS = {
     "x": 3,
@@ -75,6 +98,8 @@ class SettingSpec:
     maximum: float | None = None
     choices: tuple[str, ...] = ()
     unit: str = ""
+    # ``options`` kind: a label per choice, shown on the Settings page.
+    choice_labels: tuple[tuple[str, str], ...] = ()
 
 
 REGISTRY: tuple[SettingSpec, ...] = (
@@ -317,6 +342,71 @@ REGISTRY: tuple[SettingSpec, ...] = (
         unit="seconds",
     ),
     SettingSpec(
+        "research_sources",
+        "Research",
+        "Hot-topic sources",
+        "Sources a research run reads. Each is a free public feed; nothing signs "
+        "in and nothing is posted. A failing source marks the run partial.",
+        "options",
+        frozenset(RESEARCH_SOURCES),
+        choices=tuple(RESEARCH_SOURCES),
+        choice_labels=tuple(RESEARCH_SOURCES.items()),
+    ),
+    SettingSpec(
+        "research_terms",
+        "Research",
+        "Watch terms",
+        "Comma-separated words or phrases searched on Google News, together with "
+        "the display names of the brands in the ledger. Empty: brands only.",
+        "list",
+        (),
+    ),
+    SettingSpec(
+        "research_subreddits",
+        "Research",
+        "Subreddits",
+        "Comma-separated subreddit names (without r/) whose top posts of the day "
+        "are read. Empty: Reddit is skipped.",
+        "list",
+        (),
+    ),
+    SettingSpec(
+        "research_region",
+        "Research",
+        "Region",
+        "Two-letter country code for Google News and Google Trends, such as US, "
+        "GB or TR.",
+        "text",
+        "US",
+    ),
+    SettingSpec(
+        "research_language",
+        "Research",
+        "Language",
+        "Language code for Google News results, such as en or tr.",
+        "text",
+        "en",
+    ),
+    SettingSpec(
+        "research_mastodon_instance",
+        "Research",
+        "Mastodon instance",
+        "Host whose public trends are read, such as mastodon.social. No sign-in.",
+        "text",
+        "mastodon.social",
+    ),
+    SettingSpec(
+        "research_items_per_source",
+        "Research",
+        "Items per source",
+        "Most items kept from each source in one run, best ranked first.",
+        "int",
+        30,
+        minimum=5,
+        maximum=100,
+        unit="items",
+    ),
+    SettingSpec(
         "backups_keep",
         "Maintenance",
         "Backups to keep",
@@ -488,12 +578,52 @@ def coerce(spec: SettingSpec, raw: Any) -> Any:
         return _platform_set(raw)
     if spec.kind == "platform_ints":
         return _platform_ints(spec, raw)
+    if spec.kind == "options":
+        return _option_set(spec, raw)
+    if spec.kind == "list":
+        return _word_list(raw)
     raise ValueError(f"unsupported kind {spec.kind}")
+
+
+def _option_set(spec: SettingSpec, raw: Any) -> frozenset[str]:
+    items = raw.split(",") if isinstance(raw, str) else raw
+    if not isinstance(items, list | tuple | set | frozenset):
+        raise ValueError("must be a list of names")
+    names = frozenset(str(item).strip().lower() for item in items if str(item).strip())
+    unknown = sorted(names - set(spec.choices))
+    if unknown:
+        raise ValueError(
+            f"unknown: {', '.join(unknown)}; expected any of {', '.join(spec.choices)}"
+        )
+    return names
+
+
+def _word_list(raw: Any) -> tuple[str, ...]:
+    """Comma-separated text or a list, trimmed and de-duplicated; may be empty."""
+    items = raw.split(",") if isinstance(raw, str) else raw
+    if not isinstance(items, list | tuple):
+        raise ValueError("must be comma-separated text or a list")
+    words: list[str] = []
+    for item in items:
+        word = " ".join(str(item).split())
+        if not word:
+            continue
+        if len(word) > LIST_ITEM_MAX_CHARS:
+            raise ValueError(f"'{word[:20]}…' is over {LIST_ITEM_MAX_CHARS} characters")
+        if word.casefold() not in {w.casefold() for w in words}:
+            words.append(word)
+    if len(words) > LIST_MAX_ITEMS:
+        raise ValueError(f"at most {LIST_MAX_ITEMS} entries")
+    return tuple(words)
 
 
 def to_json(spec: SettingSpec, value: Any) -> Any:
     """A JSON-safe form of a resolved value (sets become sorted lists)."""
-    return sorted(value) if spec.kind == "platforms" else value
+    if spec.kind in ("platforms", "options"):
+        return sorted(value)
+    if spec.kind == "list":
+        return list(value)
+    return value
 
 
 def _from_env(spec: SettingSpec, text: str) -> Any:
@@ -666,7 +796,14 @@ def describe() -> dict[str, Any]:
     rows = []
     for spec in REGISTRY:
         value, source = resolve(spec.key)
-        options = list(PLATFORMS) if spec.kind in ("platforms", "platform_ints") else []
+        if spec.kind in ("platforms", "platform_ints"):
+            options = list(PLATFORMS)
+            labels = {name: PLATFORM_META[name].label for name in options}
+        elif spec.kind == "options":
+            options = list(spec.choices)
+            labels = dict(spec.choice_labels)
+        else:
+            options, labels = [], {}
         rows.append(
             {
                 "key": spec.key,
@@ -680,7 +817,7 @@ def describe() -> dict[str, Any]:
                 "maximum": spec.maximum,
                 "choices": list(spec.choices),
                 "options": options,
-                "option_labels": {name: PLATFORM_META[name].label for name in options},
+                "option_labels": labels,
                 "default": to_json(spec, spec.default),
                 "value": to_json(spec, value),
                 "source": source,

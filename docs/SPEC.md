@@ -46,6 +46,7 @@ Nothing types or clicks a submit control outside `src/autonomedia/publish/`.
 | Inspect the publish queue | `GET /api/schedule?probe=`, `GET /api/schedule/next`, `autonomedia-ideas schedule` |
 | Pause and halt | `POST /api/contents/{id}/pause` and `/resume`, `POST /api/ideas/{id}/pause` and `/resume`, `POST /api/schedule/halt` and `/clear-halt` (optional `{"platform": …}`; without it the global halt), CLI `pause`/`resume`/`halt`/`clear-halt` |
 | Set the scheduler mode from the rail | `POST /api/schedule/mode` with `{"mode": "off"|"dry"|"live"}` — writes the `scheduler_mode` setting; a running loop reads it on its next tick |
+| Research hot topics (Phase 7) | **Research now** on the Topics page or `POST /api/research/runs` (queues one run; `200` returns the run already active), `GET /api/research/runs`, `GET /api/research/runs/{id}` (topics with cited items, matched brands and ideas), `GET /api/research/sources`; CLI `autonomedia-ideas research [run|list|show ID] [--json]`. Sources and watch terms are Research settings. **Use topic** opens a prefilled one-shot idea; `POST /api/ideas` takes `source_topic_id` |
 | Tune operator settings | `GET /api/settings`, `PUT /api/settings` (`{"values": {...}}`, all or nothing, `422` names each refused key), `DELETE /api/settings/{key}` (back to `.env` or default); Settings page in the rail; CLI `autonomedia-ideas settings [list|get|set|reset]`. One registry (`src/autonomedia/core/config/registry.py`) declares every key; resolution is safe mode > saved > `.env` > default |
 | Publish one approved draft | **Publish now** on an approved draft in Contents (asks first), or `POST /api/contents/{content_id}/publish` -> `202`; `GET` on the same path returns the latest publish attempt (`attempting` / `published` with its link / `failed` / `needs_*`), which the page follows; explicit retry via `/retry` with `confirm=true` |
 | Run the scheduler | `autonomedia-ideas run --mode off` (or `dry`, `live`); `SCHEDULER_MODE` defaults to `off` |
@@ -278,6 +279,18 @@ These are requirements, not descriptions; each has a test in
   the post); a mention no brand matches loses its `@`. The imported Mentions field is folded through
   the ledger per platform before the model sees it. The review check `mentions` fails, and the
   publish preflight refuses, a draft that still has a stray mention (`tests/unit/test_mentions.py`).
+- **INV-38 — Research is grounded, click-only and read-only (Phase 7).** A run starts only from
+  the operator (`POST /api/research/runs`, the CLI) and runs as the `research` job; the worker never
+  plans one. Sources (`research/sources.py`, keys in `registry.RESEARCH_SOURCES`) are free public
+  feeds read with GET and no sign-in; a failing source is a `research.source_failed` event and the
+  run ends `partial`. Storage keeps titles, snippets, links and the source's signal, never article
+  bodies. Duplicates (canonical URL, then a near-identical headline) point at the item they repeat.
+  Every topic cites stored item ids; a topic citing an id the model was not given, or none, is
+  dropped (`research/cluster.ground`). Brands and ideas are matched to topics in code, never by
+  the model. Without the model, items are grouped in code by shared headline words. Nothing here
+  drafts, approves or posts; **Use topic** only prefills a one-shot idea, which keeps
+  `ideas.source_topic_id` (`tests/unit/test_research_pipeline.py`,
+  `tests/unit/test_research_sources.py`, `tests/e2e/use_cases/test_topics.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

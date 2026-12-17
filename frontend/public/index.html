@@ -39,6 +39,9 @@
                     <span class="nav-label">Ideas</span>
                     <span class="nav-metric" id="nav-ideas-status"><span class="sr-only">Review </span><span class="status-value" id="status-review" data-tone="muted">—</span></span>
                 </button>
+                <button type="button" class="nav-item" data-view="topics" aria-label="Topics">
+                    <span class="nav-label">Topics</span>
+                </button>
                 <button type="button" class="nav-item" data-view="contents" aria-label="Contents" aria-describedby="nav-contents-status">
                     <span class="nav-label">Contents</span>
                     <span class="nav-metric" id="nav-contents-status"><span class="sr-only">Approved </span><span class="status-value" id="status-approved" data-tone="muted">—</span></span>
@@ -149,6 +152,11 @@
                         </div>
                         <div role="region" aria-label="Create idea form">
                             <h3 id="create-card-title">Create idea</h3>
+                            <p id="idea-from-topic" class="idea-from-topic" hidden>
+                                From topic: <strong id="idea-from-topic-title"></strong>
+                                <button type="button" id="idea-from-topic-clear" class="link-button">Unlink</button>
+                            </p>
+                            <input type="hidden" id="source-topic-input" value="">
                             <div class="form-group">
                                 <label for="topic-input">Topic</label>
                                 <input type="text" id="topic-input" placeholder="e.g. Launch announcement">
@@ -409,6 +417,27 @@
                     <p class="muted keys-hint">Keys: <kbd>j</kbd>/<kbd>k</kbd> next/previous draft · <kbd>a</kbd> approve · <kbd>r</kbd> reject (kept; approving undoes it)</p>
                 </div>
                 <div id="review-list" class="review-list"></div>
+            </section>
+
+            <section id="view-topics" class="view" role="region" aria-label="Topics view" hidden>
+                <div class="card">
+                    <div class="view-head">
+                        <h2 class="page-title">Topics</h2>
+                        <button id="research-run-btn" class="primary" type="button">Research now</button>
+                    </div>
+                    <p id="topics-summary" class="view-summary" role="status" aria-live="polite">Loading…</p>
+                    <p id="topics-sources" class="muted"></p>
+                </div>
+                <div class="topics-grid">
+                    <section class="card topics-runs" aria-label="Research runs">
+                        <h3>Runs</h3>
+                        <ol id="research-runs" class="research-runs"></ol>
+                    </section>
+                    <section class="topics-main" aria-label="Topics of the selected run">
+                        <p id="topics-run-meta" class="muted"></p>
+                        <div id="topics-list" class="topics-list"></div>
+                    </section>
+                </div>
             </section>
 
             <section id="view-timeline" class="view" role="region" aria-label="Timeline view" hidden>

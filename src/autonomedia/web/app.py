@@ -29,6 +29,7 @@ from .routers import (
     preview,
     publish,
     rail,
+    research,
     reserve,
     review,
     schedule,
@@ -133,6 +134,7 @@ app.include_router(reserve.router, prefix="/api")
 app.include_router(review.router, prefix="/api")
 app.include_router(timeline.router, prefix="/api")
 app.include_router(alerts.router, prefix="/api")
+app.include_router(research.router, prefix="/api")
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR / "static"), name="static")
 
 

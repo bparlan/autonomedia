@@ -224,6 +224,34 @@ class Settings:
         return float(registry.get("compose_hold_seconds"))
 
     @property
+    def research_sources(self) -> frozenset[str]:
+        return frozenset(registry.get("research_sources"))
+
+    @property
+    def research_terms(self) -> tuple[str, ...]:
+        return tuple(registry.get("research_terms"))
+
+    @property
+    def research_subreddits(self) -> tuple[str, ...]:
+        return tuple(registry.get("research_subreddits"))
+
+    @property
+    def research_region(self) -> str:
+        return str(registry.get("research_region")).upper()
+
+    @property
+    def research_language(self) -> str:
+        return str(registry.get("research_language")).lower()
+
+    @property
+    def research_mastodon_instance(self) -> str:
+        return str(registry.get("research_mastodon_instance"))
+
+    @property
+    def research_items_per_source(self) -> int:
+        return int(registry.get("research_items_per_source"))
+
+    @property
     def llm_enabled(self) -> bool:
         """Kill switch for the model rewrite; ``off`` renders the idea verbatim."""
         return bool(registry.get("llm_enabled"))
