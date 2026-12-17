@@ -364,6 +364,35 @@ uv run autonomedia-ideas forecast            # next 7 days
 uv run autonomedia-ideas forecast --days 14
 ```
 
+## Alerts (P5.5)
+
+The left panel's **Alerts** list shows what is wrong *right now*. Each
+line disappears by itself once you fix the cause; clicking a line opens the
+page that fixes it. Errors come first.
+
+| Rule | Level | Fires when | Fix it on |
+|---|---|---|---|
+| `halted` | error | publishing, or one platform, is halted | Scheduler (clear halt) |
+| `session_expired` | error | a publishing platform is signed out or never connected | Platforms (reconnect) |
+| `scheduler_stale` | error | the scheduler loop has not beaten for over two ticks + 3 min | restart the app |
+| `backup_failed` | error | the newest backup attempt failed and none succeeded since | Settings; check disk space |
+| `safe_mode` | warning | `AUTONOMEDIA_SAFE_MODE` is set, so nothing publishes | unset it and restart |
+| `recurring_overdue` | warning | recurring ideas are past their maximum gap (one line per platform) | Stats |
+| `recurring_due_unready` | warning | a recurring idea is due within 3 days with no approved fresh variant | Review (approve one) |
+| `runway_low` | warning | under 7 days of fresh approved posts at the daily cap | Contents / Review |
+
+Only platforms that publish and are not paused are watched. Before go-live,
+expect `recurring_overdue` (*N never posted*) and `runway_low` on every
+platform: they are true until the first posts go out. The list below it,
+**Problems in 24 h**, is the warning and error events of the last day; those
+are history and do not clear.
+
+```bash
+uv run autonomedia-ideas alerts            # exits 1 when any alert is an error
+uv run autonomedia-ideas alerts --json
+uv run autonomedia-ideas alerts --rules    # the registry
+```
+
 ## Reviewing drafts (P4.3)
 
 The **Review** page lists every draft waiting for you, grouped by idea

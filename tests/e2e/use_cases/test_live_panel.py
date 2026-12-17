@@ -70,6 +70,9 @@ def test_live_panel_refreshes_after_a_halt(page: Page, dashboard_base_url: str) 
         expect(
             panel.get_by_role("list", name="Alerts").get_by_role("listitem").first
         ).to_contain_text(re.compile("halt", re.I))
+        # P5.5: an alert opens the page that fixes it.
+        panel.get_by_role("button", name=re.compile("Publishing halted")).click()
+        expect(page.get_by_role("region", name="Scheduler view")).to_be_visible()
     finally:
         page.request.post(f"{dashboard_base_url}/api/schedule/clear-halt")
 

@@ -295,6 +295,35 @@ def cmd_forecast(args: argparse.Namespace) -> None:
         print("  nothing would post")
 
 
+ALERT_ITEMS_SHOWN = 5
+
+
+def cmd_alerts(args: argparse.Namespace) -> None:
+    """Print the alert rules that hold now; exit 1 when any is an error."""
+    from autonomedia import alerts
+
+    init_db()
+    if args.rules:
+        for rule in alerts.rules():
+            print(f"  {rule['key']:<24}{rule['level']:<9}{rule['summary']}")
+        return
+    found = alerts.active()
+    if args.json:
+        print(json.dumps(found, indent=2))
+    elif not found:
+        print("no alerts")
+    for alert in [] if args.json else found:
+        print(f"  [{alert['level']}] {alert['title']}")
+        print(f"      {alert['rule']}: {alert['detail']}")
+        for item in alert["items"][:ALERT_ITEMS_SHOWN]:
+            print(f"      {item['idea_id']}  {item['topic']}")
+        if len(alert["items"]) > ALERT_ITEMS_SHOWN:
+            hidden = len(alert["items"]) - ALERT_ITEMS_SHOWN
+            print(f"      +{hidden} more (--json for all)")
+    if any(alert["level"] == "error" for alert in found):
+        sys.exit(1)
+
+
 def cmd_halt(args: argparse.Namespace) -> None:
     """Halt everything, or one platform with ``--platform``, with a reason."""
     halt_scheduler(args.reason, args.platform)
@@ -686,6 +715,13 @@ def build_parser() -> argparse.ArgumentParser:
     forecast_parser.add_argument("--days", type=int, default=7)
     forecast_parser.add_argument("--json", action="store_true", help="Print JSON")
     forecast_parser.set_defaults(func=cmd_forecast)
+
+    alerts_parser = subparsers.add_parser(
+        "alerts", help="Alert rules that hold now (exit 1 on an error)"
+    )
+    alerts_parser.add_argument("--json", action="store_true", help="Print JSON")
+    alerts_parser.add_argument("--rules", action="store_true", help="List the rules")
+    alerts_parser.set_defaults(func=cmd_alerts)
 
     link_parser = subparsers.add_parser(
         "record-link",

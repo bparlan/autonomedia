@@ -138,27 +138,26 @@ def _outcomes(
     return outcomes, proofs
 
 
-def _recurring(
+def recurring_pairs(
     published: list[dict[str, Any]], now: datetime
-) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+) -> list[dict[str, Any]]:
+    """Every recurring idea × targeted platform: when it last went out, when due.
+
+    ``due_at`` is when the gap closes (``None`` if it never went out, which is
+    already overdue); ``within`` says it posted inside its gap.
+    """
     last: dict[tuple[str, str], datetime] = {}
     for publish in published:
         at = _parse(publish["last_posted_at"])
         key = (publish["idea_id"], publish["platform"])
         if at is not None and (key not in last or at > last[key]):
             last[key] = at
-    overdue: list[dict[str, Any]] = []
-    per_platform: dict[str, dict[str, Any]] = {}
+    pairs: list[dict[str, Any]] = []
     for idea in _recurring_ideas():
         window = timedelta(days=idea["gap_days"])
         for platform in idea["targets"]:
             seen = last.get((idea["id"], platform))
-            bucket = per_platform.setdefault(platform, {"targets": 0, "within": 0})
-            bucket["targets"] += 1
-            if seen is not None and now - seen <= window:
-                bucket["within"] += 1
-                continue
-            overdue.append(
+            pairs.append(
                 {
                     "idea_id": idea["id"],
                     "topic": idea["topic"],
@@ -166,9 +165,45 @@ def _recurring(
                     "platform": platform,
                     "gap_days": idea["gap_days"],
                     "last_posted_at": seen.isoformat() if seen else None,
+                    "due_at": (seen + window).isoformat() if seen else None,
                     "days_since": (now - seen).days if seen else None,
+                    "within": seen is not None and now - seen <= window,
                 }
             )
+    return pairs
+
+
+def recurring_due(now: datetime | None = None) -> list[dict[str, Any]]:
+    """:func:`recurring_pairs` over everything published so far."""
+    current = now or datetime.now(UTC)
+    return recurring_pairs(_published_rows(), current)
+
+
+def _recurring(
+    published: list[dict[str, Any]], now: datetime
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    overdue: list[dict[str, Any]] = []
+    per_platform: dict[str, dict[str, Any]] = {}
+    for pair in recurring_pairs(published, now):
+        bucket = per_platform.setdefault(pair["platform"], {"targets": 0, "within": 0})
+        bucket["targets"] += 1
+        if pair["within"]:
+            bucket["within"] += 1
+            continue
+        overdue.append(
+            {
+                key: pair[key]
+                for key in (
+                    "idea_id",
+                    "topic",
+                    "type",
+                    "platform",
+                    "gap_days",
+                    "last_posted_at",
+                    "days_since",
+                )
+            }
+        )
     for bucket in per_platform.values():
         bucket["compliance_pct"] = round(100 * bucket["within"] / bucket["targets"])
     overdue.sort(

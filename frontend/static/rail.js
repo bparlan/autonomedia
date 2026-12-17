@@ -5,6 +5,7 @@
 // decides every signal; this module only renders what it is given.
 
 const POLL_MS = 20000;
+const ALERTS_SHOWN = 6;
 const SCHEDULER_LABELS = {
     running: ['running', 'ok'],
     stale: ['stale', 'error'],
@@ -186,12 +187,34 @@ function eventRow(event, now) {
     return row;
 }
 
+// One active alert rule (alerts.py): a button that opens the page that fixes it.
+function alertRow(alert) {
+    const row = el('li', `live-event live-event--${alert.level}`);
+    const button = el('button', 'live-alert', alert.title);
+    button.type = 'button';
+    button.dataset.rule = alert.rule;
+    const shown = alert.items.slice(0, 5).map((item) => `${item.idea_id} ${item.topic}`);
+    if (alert.items.length > 5) shown.push(`+${alert.items.length - 5} more`);
+    button.title = [alert.detail, ...shown].join('\n');
+    button.addEventListener('click', () => {
+        document.querySelector(`.nav-item[data-view="${alert.view}"]`)?.click();
+    });
+    row.append(button);
+    return row;
+}
+
 function renderEvents(data, now) {
     const alerts = data.alerts || [];
     byId('live-alerts-block').hidden = alerts.length === 0;
-    byId('live-alerts').replaceChildren(...alerts.slice(0, 3).map((e) => eventRow(e, now)));
-    if (alerts.length > 3) {
-        byId('live-alerts').append(el('li', 'live-note', `+${alerts.length - 3} more in 24 h`));
+    byId('live-alerts').replaceChildren(...alerts.slice(0, ALERTS_SHOWN).map(alertRow));
+    if (alerts.length > ALERTS_SHOWN) {
+        byId('live-alerts').append(el('li', 'live-note', `+${alerts.length - ALERTS_SHOWN} more`));
+    }
+    const incidents = data.incidents || [];
+    byId('live-incidents-block').hidden = incidents.length === 0;
+    byId('live-incidents').replaceChildren(...incidents.slice(0, 3).map((e) => eventRow(e, now)));
+    if (incidents.length > 3) {
+        byId('live-incidents').append(el('li', 'live-note', `+${incidents.length - 3} more in 24 h`));
     }
     const activity = data.activity || [];
     byId('live-activity').replaceChildren(

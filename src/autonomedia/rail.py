@@ -8,6 +8,9 @@ session state comes from ``core/sessions.py``, the one session truth.
 not, when it closes, when the next opens.
 ``recurring_overdue`` and ``runway_days`` come from
 ``stats.rail_counts`` so the panel and the Stats page never disagree.
+
+``alerts`` are the rules in ``alerts.py`` that hold right now (P5.5);
+``incidents`` are the warning and error events of the last 24 h.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from autonomedia import __version__, reserve, stats
+from autonomedia import __version__, alerts, reserve, stats
 from autonomedia.core import events, first_post, sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS, PLATFORM_META, registry
 from autonomedia.core.config import settings as runtime_settings
@@ -28,8 +31,8 @@ from autonomedia.scheduler import schedule_view
 # A live tick probes every platform and may hold a composer open before it
 # beats again; this much beyond two ticks is still "running".
 PUBLISH_GRACE_SECONDS = 180
-ALERT_WINDOW = timedelta(hours=24)
-ALERT_LIMIT = 10
+INCIDENT_WINDOW = timedelta(hours=24)
+INCIDENT_LIMIT = 10
 ACTIVITY_LIMIT = 5
 
 
@@ -173,16 +176,20 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
         else None
     )
 
-    alerts = [
+    payload = stats.collect(days=1, now=current)
+    active = alerts.evaluate(
+        alerts.gather(current, view=view, stats_payload=payload, states=states)
+    )
+    incidents = [
         _event_view(event)
         for event in events.recent(
-            ALERT_LIMIT,
+            INCIDENT_LIMIT,
             kinds=[
                 name
                 for name, kind in events.KINDS.items()
                 if kind.level in (events.WARNING, events.ERROR)
             ],
-            since=current - ALERT_WINDOW,
+            since=current - INCIDENT_WINDOW,
         )
     ]
     mode_value, mode_source = registry.resolve("scheduler_mode")
@@ -216,8 +223,9 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
                 1 for row in view["rows"] if row["content_state"] != PAUSED
             ),
             "reserve_missing": sum(row["need"] for row in reserve.needs()),
-            **stats.rail_counts(stats.collect(days=1, now=current)),
+            **stats.rail_counts(payload),
         },
-        "alerts": alerts,
+        "alerts": active,
+        "incidents": incidents,
         "activity": [_event_view(event) for event in events.recent(ACTIVITY_LIMIT)],
     }

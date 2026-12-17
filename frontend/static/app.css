@@ -276,6 +276,19 @@
         }
         .live-event--warning .live-event-text { color: var(--warning); }
         .live-event--error .live-event-text { color: var(--error-text); }
+        .live-alerts .live-event { grid-template-columns: minmax(0, 1fr); }
+        .live-alert {
+            all: unset;
+            cursor: pointer;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: var(--muted);
+        }
+        .live-alert:hover { text-decoration: underline; }
+        .live-alert:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 1px; }
+        .live-event--warning .live-alert { color: var(--warning); }
+        .live-event--error .live-alert { color: var(--error-text); }
         .rail-footer {
             margin-top: auto;
             padding-top: 1rem;

@@ -128,7 +128,8 @@ def test_rail_payload_shape():
     assert payload["counts"]["recurring_overdue"] == 0  # no recurring ideas yet
     assert payload["counts"]["reserve_missing"] == 0
     assert payload["window"]["always"] is True  # tests post at any time (P5.1)
-    assert payload["alerts"] == []
+    assert isinstance(payload["alerts"], list)  # rule hits: test_alerts.py
+    assert payload["incidents"] == []
     assert isinstance(payload["activity"], list)
 
 
@@ -235,15 +236,23 @@ def test_today_counts_posts_in_the_last_day_against_the_cap():
     assert mastodon["cap"] == settings.sched_platform_caps["mastodon"]
 
 
-def test_alerts_are_recent_warnings_and_errors_newest_first():
-    events.record("settings.reset", setting="timezone")  # info: not an alert
+def test_incidents_are_recent_warnings_and_errors_newest_first():
+    events.record("settings.reset", setting="timezone")  # info: not an incident
     events.record("publish.failed", platform="x", error="timeout")
     events.record("probe.failed", error="browser gone")
 
-    alerts = rail.rail_payload()["alerts"]
+    incidents = rail.rail_payload()["incidents"]
 
-    assert [alert["kind"] for alert in alerts] == ["probe.failed", "publish.failed"]
-    assert alerts[0]["summary"] == events.KINDS["probe.failed"].summary
+    assert [event["kind"] for event in incidents] == ["probe.failed", "publish.failed"]
+    assert incidents[0]["summary"] == events.KINDS["probe.failed"].summary
+
+
+def test_alerts_are_the_rules_that_hold_now(monkeypatch):
+    monkeypatch.setenv("AUTONOMEDIA_SAFE_MODE", "1")
+
+    rules = {alert["rule"] for alert in rail.rail_payload()["alerts"]}
+
+    assert "safe_mode" in rules
 
 
 def test_activity_is_the_last_five_events():

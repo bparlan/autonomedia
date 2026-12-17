@@ -240,6 +240,17 @@ These are requirements, not descriptions; each has a test in
   as now, no new approvals). `GET /api/timeline` pairs it with the last days of the event log;
   the forecast is cached for two minutes (`?fresh=true` recomputes). CLI `forecast [--days N]
   [--json]`; the Timeline page shows past ← now → forecast (`tests/unit/test_forecast.py`).
+- **INV-34 — Alerts are rules over current state (P5.5).** `alerts.RULES` is a closed registry
+  (key, level, one-line summary, the page that fixes it, a pure `check(facts)`); `gather()` reads
+  the schedule view, stats, session states, heartbeat and last backup events once, `evaluate()`
+  runs every rule, errors first, and a rule that raises becomes an `alerts.rule_failed` alert
+  instead of hiding the others. Nothing is stored: an alert clears when its condition does. Rules:
+  halted, session_expired, scheduler_stale, backup_failed, safe_mode, recurring_overdue,
+  recurring_due_unready (due within `RECURRING_LEAD_DAYS` with no approved fresh variant),
+  runway_low (< 7 d); only publishing, unpaused platforms are watched, and per-idea rules report
+  one alert per platform. The rail's `alerts` are these; its `incidents` are the last 24 h of
+  warning/error events. `GET /api/alerts`; CLI `alerts [--json|--rules]`, exit 1 on an error
+  (`tests/unit/test_alerts.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the
