@@ -303,7 +303,11 @@ def cmd_schedule(args: argparse.Namespace) -> None:
         zone = window["timezone"]
         print(f"posting window: closed; opens {window['opens_at']} ({zone})")
     for row in view["rows"]:
-        state = "eligible" if row["eligible"] else row["blocked_reason"]
+        state = f"#{row['rank']}" if row["rank"] else row["blocked_reason"]
+        owed = row["overdue_days"]
+        if owed is not None:
+            owes = owed == "never shown"
+            state += " (owes first post)" if owes else f" (overdue {owed} d)"
         print(
             f"{row['platform']:<14} {row['content_id'][:12]:<12} "
             f"due {row['next_due']}  {state}"

@@ -323,6 +323,20 @@ slept is not made up: when the scheduler wakes it logs `scheduler.woke`
 the session again before the next post. The rail's *Window* line shows
 "open until …" or "opens …". **Publish now** is your call and ignores windows.
 
+## Who posts next (P5.2)
+
+Of the drafts that may post now, the scheduler picks in this order:
+
+1. **Overdue recurring ideas**: a recurring idea that has not appeared on a
+   platform within its longest gap (30 days by default), or never has. The
+   Scheduler page tags them *owes first post* or *overdue N d*.
+2. **Turn-taking**: the platform that posted longest ago goes first; inside
+   it, ideas follow a shuffle that is new each day but fixed for the day.
+
+The queue lists the eligible drafts first, in that order (*next*, *#2*, …).
+Caps, gaps and windows always win: ranking never lets a draft past them.
+Each decision in the event log carries its rank and seed.
+
 ## Reviewing drafts (P4.3)
 
 The **Review** page lists every draft waiting for you, grouped by idea

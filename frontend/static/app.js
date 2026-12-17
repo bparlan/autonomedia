@@ -2116,6 +2116,18 @@ function schedulerGateCell(entry) {
     const cell = document.createElement('td');
     const gate = schedulerGateState(entry);
     cell.appendChild(statusChip(gate.status, gate.label));
+    // P5.2: the order eligible rows go in, and why one jumps the queue.
+    if (entry.rank) {
+        const rank = statusChip('eligible', entry.rank === 1 ? 'next' : `#${entry.rank}`);
+        rank.title = `turn order ${entry.rank}; seed ${entry.turn_seed}`;
+        cell.appendChild(rank);
+    }
+    if (entry.overdue_days != null) {
+        const owed = entry.overdue_days === 'never shown'
+            ? 'owes first post'
+            : `overdue ${Math.ceil(entry.overdue_days)} d`;
+        cell.appendChild(statusChip('needs_review', owed));
+    }
     // The gate says whether it may post now; the content state says what it
     // has been through (plan D1). Shown when it adds something.
     if (['published', 'used', 'needs_review', 'failed'].includes(entry.content_state)) {

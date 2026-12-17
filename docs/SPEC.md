@@ -214,6 +214,13 @@ These are requirements, not descriptions; each has a test in
   windows missed, publishes nothing that pass, and stamps `woke_at` so the next publish re-checks
   its session. Missed windows are never made up. `GET /api/schedule` and `/api/rail` carry
   `window` (`tests/unit/test_windows.py`).
+- **INV-31 — Who posts next (P5.2, D4).** Among the rows caps, gaps and windows allow,
+  `scheduler.rank_eligible()` puts overdue recurring pairs first (past their longest gap; never
+  shown before all; most overdue first), then turn-taking: the platform that posted longest ago,
+  and inside it the day's seeded shuffle (`turn_seed` = local date and platform, a SHA-256 order
+  of content ids). Queue rows carry `rank`, `overdue_days` (`"never shown"` for a pair that owes
+  its first post) and `turn_seed`; each `scheduler.decision` event logs all three, so any choice
+  can be reproduced (`tests/unit/test_priority.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

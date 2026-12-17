@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from autonomedia.content.drafts import ensure_draft
 from autonomedia.core import events, first_post, sessions, windows
@@ -35,6 +36,7 @@ from autonomedia.core.database import (
     schedule_snapshot,
     set_runtime_flag,
 )
+from autonomedia.core.idea_kind import effective_max_gap_days
 from autonomedia.core.instance import AlreadyRunning, instance_lock
 from autonomedia.core.logging import configure_logging, runtime_logging
 from autonomedia.core.platform.base import ProfileMissing
@@ -439,6 +441,10 @@ def schedule_view(
                 "published_count": int(content["published_count"] or 0),
                 "last_published_at": content["last_published_at"],
                 "last_published_url": content["last_published_url"],
+                "idea_kind": content.get("idea_kind"),
+                "overdue_days": _json_days(overdue_days(content, current)),
+                "rank": None,
+                "turn_seed": None,
                 "eligible": not reasons,
                 "content_state": content_state(content, eligible=not reasons),
                 "state": state,
@@ -454,8 +460,13 @@ def schedule_view(
             }
         )
 
+    # The ranked eligible rows lead, in the order they will go (P5.2); the
+    # rest follow by when they become due.
+    rank_eligible(rows, platform_last, current)
     rows.sort(
         key=lambda row: (
+            row["rank"] is None,
+            row["rank"] or 0,
             _parse_timestamp(row["next_due"]) or current,
             _parse_timestamp(row["approved_at"]) or current,
             row["content_id"],
@@ -482,6 +493,84 @@ def schedule_view(
     }
 
 
+def _json_days(days: float | None) -> float | str | None:
+    """Overdue days as JSON: ``inf`` (never shown) becomes ``"never shown"``."""
+    if days is None:
+        return None
+    return "never shown" if days == float("inf") else round(days, 2)
+
+
+def turn_seed(day: str, platform: str) -> str:
+    """D4: the day's seed for one platform's turn order (logged with a decision)."""
+    return f"{day}:{platform}"
+
+
+def _turn_key(seed: str, content_id: str) -> str:
+    """A content's place in the seeded shuffle: stable all day, new each day."""
+    return hashlib.sha256(f"{seed}:{content_id}".encode()).hexdigest()
+
+
+def overdue_days(content: dict[str, Any], now: datetime) -> float | None:
+    """Days a recurring pair is past its longest gap; ``None`` when not overdue.
+
+    A recurring idea never shown on the platform is overdue (``inf``): it owes
+    its first appearance. One-shot ideas are never overdue.
+    """
+    gap = effective_max_gap_days(
+        {"kind": content.get("idea_kind"), "max_gap_days": content.get("max_gap_days")}
+    )
+    if gap is None:
+        return None
+    last = _parse_timestamp(content.get("pair_last_published_at"))
+    if last is None:
+        return float("inf")
+    since = (now - last).total_seconds() / 86400
+    return since - gap if since >= gap else None
+
+
+def rank_eligible(
+    rows: list[dict[str, Any]],
+    platform_last: dict[str, datetime],
+    now: datetime,
+) -> None:
+    """Rank the eligible rows in place (plan P5.2): who posts next.
+
+    1. Overdue recurring pairs, most overdue first (never shown first).
+    2. Then turn-taking: the platform that posted longest ago (or never) goes
+       first, and within it ideas follow the day's seeded shuffle
+       (``turn_seed``: local date and platform), so the order varies daily
+       but is reproducible.
+    Caps, gaps and windows already decided eligibility; ranking never
+    overrides them.
+    """
+    day = now.astimezone(_local_zone()).date().isoformat()
+    epoch = datetime.min.replace(tzinfo=UTC)
+    eligible = [row for row in rows if row["eligible"]]
+    for row in eligible:
+        row["turn_seed"] = turn_seed(day, row["platform"])
+    def owed(row: dict[str, Any]) -> float:
+        days = row["overdue_days"]
+        return float("inf") if days == "never shown" else float(days or 0.0)
+
+    eligible.sort(
+        key=lambda row: (
+            row["overdue_days"] is None,
+            -owed(row),
+            platform_last.get(row["platform"], epoch),
+            _turn_key(row["turn_seed"], row["content_id"]),
+        )
+    )
+    for position, row in enumerate(eligible, start=1):
+        row["rank"] = position
+
+
+def _local_zone() -> ZoneInfo:
+    try:
+        return ZoneInfo(settings.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
 def _window_view(window: dict[str, Any]) -> dict[str, Any]:
     """The window state with ISO instants, as the API and rail show it."""
     return {
@@ -495,7 +584,7 @@ def _window_view(window: dict[str, Any]) -> dict[str, Any]:
 
 
 def select_next(view: dict[str, Any]) -> dict[str, Any] | None:
-    """Pick the most overdue eligible row; ``None`` when nothing is due."""
+    """Pick the first-ranked eligible row (P5.2); ``None`` when nothing is due."""
     return next((row for row in view["rows"] if row["eligible"]), None)
 
 
@@ -534,6 +623,9 @@ async def run_tick(
             mode=active_mode,
             action=action,
             next_due=selected.get("next_due"),
+            rank=selected.get("rank"),
+            overdue_days=selected.get("overdue_days"),
+            turn_seed=selected.get("turn_seed"),
         )
 
     if active_mode == "dry":
