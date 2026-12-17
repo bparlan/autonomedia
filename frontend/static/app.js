@@ -337,6 +337,11 @@ async function createIdea() {
     const lifetimeRaw = document.getElementById('lifetime-input').value.trim();
     if (cooldownRaw !== '') payload.cooldown_hours = Number(cooldownRaw);
     if (lifetimeRaw !== '') payload.lifetime_days = Number(lifetimeRaw);
+    payload.kind = document.getElementById('kind-input').value;
+    const maxGapRaw = document.getElementById('max-gap-input').value.trim();
+    if (payload.kind === 'recurring' && maxGapRaw !== '') {
+        payload.max_gap_days = Number(maxGapRaw);
+    }
 
     createBtn.disabled = true;
     status.textContent = `Creating "${topic}"…`;
@@ -2908,6 +2913,14 @@ document.getElementById('draft-dialog')?.addEventListener('close', () => {
     }
     draftDialogReturnFocus = null;
 });
+// The longest gap only means something for a recurring idea.
+function syncKindInputs() {
+    const gap = document.getElementById('max-gap-input');
+    if (!gap) return;
+    gap.disabled = document.getElementById('kind-input').value !== 'recurring';
+}
+document.getElementById('kind-input')?.addEventListener('change', syncKindInputs);
+
 function openIdeaDialog() {
     const dialog = document.getElementById('idea-dialog');
     if (!dialog) return;
