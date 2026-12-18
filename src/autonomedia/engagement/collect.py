@@ -3,7 +3,9 @@
 A platform takes part when its API credentials are set in ``.env``, whether
 or not it also publishes through the API: reading is harmless. One ``sync``
 per platform reads the numbers of posts published within the engagement
-window and the newest replies, mentions and quotes. A step that fails is
+window and the newest replies, mentions and quotes. The first read of a
+platform stores the inbox it finds as already read (that backlog was seen on
+the platform); later reads add unread items. A step that fails is
 recorded and the other step still runs; a refusal here never changes the
 platform's session or halts publishing.
 
@@ -77,6 +79,8 @@ async def sync(
         result["errors"].append(gap)
         store.record_sync(platform, result)
         return result
+    # The first read of a platform brings its backlog: stored as read.
+    first_read = store.last_sync(platform) is None
     posts = store.recent_posts(platform, settings.engagement_window_days)
     by_id: dict[str, int] = {}
     for post in posts:
@@ -94,7 +98,10 @@ async def sync(
             result["errors"].append(f"numbers: {_explain(exc)}")
         try:
             items = await client_api.inbox(client, list(by_id))
-            result["inbox_new"] = store.save_inbox(platform, items, by_id)
+            result["inbox_new"] = store.save_inbox(
+                platform, items, by_id, as_read=first_read
+            )
+            result["backlog"] = first_read
         except (apis.ApiError, httpx.HTTPError, KeyError, ValueError) as exc:
             result["errors"].append(f"inbox: {_explain(exc)}")
     store.record_sync(platform, result)

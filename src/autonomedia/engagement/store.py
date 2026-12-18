@@ -87,17 +87,27 @@ def save_metrics(history_id: int, platform: str, metrics: Metrics) -> None:
 
 
 def save_inbox(
-    platform: str, items: list[InboxItem], history_by_id: dict[str, int]
+    platform: str,
+    items: list[InboxItem],
+    history_by_id: dict[str, int],
+    *,
+    as_read: bool = False,
 ) -> int:
-    """Store new items (known ones are left alone); return how many were new."""
+    """Store new items (known ones are left alone); return how many were new.
+
+    ``as_read`` stores them already read: a platform's first read brings its
+    backlog, which the operator has seen on the platform itself.
+    """
     lock, conn = _db()
     added = 0
+    read_at = _now() if as_read else None
     with lock:
         for item in items:
             cursor = conn.execute(
                 "INSERT OR IGNORE INTO inbox_items (platform, external_id, kind, "
                 "author, author_name, text, url, parent_id, history_id, "
-                "published_at, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "published_at, fetched_at, read_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     platform,
                     item.external_id,
@@ -110,6 +120,7 @@ def save_inbox(
                     history_by_id.get(item.parent_id or ""),
                     item.published_at,
                     _now(),
+                    read_at,
                 ),
             )
             added += cursor.rowcount

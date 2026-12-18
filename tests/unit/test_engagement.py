@@ -77,6 +77,12 @@ def _transport(routes: dict[str, Any]):
     return httpx.MockTransport(route), seen
 
 
+def _read_before(platform: str) -> None:
+    """Pretend the platform was read once already, so new items count unread."""
+    stale = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    store.record_sync(platform, {"at": stale, "errors": []})
+
+
 def _metrics(history_id: int) -> dict[str, Any] | None:
     row = (
         get_pool()
@@ -151,16 +157,28 @@ def test_mastodon_numbers_and_inbox_are_stored_against_the_post(monkeypatch):
     assert note_request.url.params.get_list("types[]") == ["mention", "quote"]
 
 
-def test_a_second_read_adds_nothing_new_and_keeps_read_marks(monkeypatch):
+def test_the_first_read_stores_the_backlog_as_read(monkeypatch):
     monkeypatch.setenv("MASTODON_ACCESS_TOKEN", "tok")
     _published("mastodon", "https://social.example/@me/111", "111")
+    transport, _ = _transport(_mastodon_routes())
+
+    first = asyncio.run(collect.sync("mastodon", transport_override=transport))
+
+    assert first["inbox_new"] == 2 and first["backlog"] is True
+    assert store.unread_count() == 0  # seen on the platform already
+
+
+def test_a_later_read_adds_only_new_items_unread(monkeypatch):
+    monkeypatch.setenv("MASTODON_ACCESS_TOKEN", "tok")
+    _published("mastodon", "https://social.example/@me/111", "111")
+    _read_before("mastodon")
     transport, _ = _transport(_mastodon_routes())
     asyncio.run(collect.sync("mastodon", transport_override=transport))
     assert store.mark_read() == 2
 
     again = asyncio.run(collect.sync("mastodon", transport_override=transport))
 
-    assert again["inbox_new"] == 0
+    assert again["inbox_new"] == 0 and again["backlog"] is False
     assert store.unread_count() == 0
 
 
@@ -460,6 +478,7 @@ def test_publish_records_the_platform_post_id():
 def test_api_endpoints(monkeypatch):
     monkeypatch.setenv("MASTODON_ACCESS_TOKEN", "tok")
     history = _published("mastodon", "https://social.example/@me/111", "111")
+    _read_before("mastodon")
     transport, _ = _transport(_mastodon_routes())
     asyncio.run(collect.sync("mastodon", transport_override=transport))
     client = TestClient(app)
