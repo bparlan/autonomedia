@@ -1,6 +1,15 @@
 ## [Unreleased]
 
 ### Added
+- Lens (API-only), through the Lens GraphQL API. `lens-login` signs Lens's sign-in message once
+  with the wallet that owns the account (recovery phrase or private key, hidden prompt, never
+  stored) and keeps the session in `runtime/api_tokens/lens.json` (0600); the access token is
+  renewed with the refresh token, which is replaced on every renewal. A post's text is stored on
+  Grove as text-only metadata (Lens metadata 3.0.0), then posted with the account's signless mode;
+  a post that would need a wallet signature is refused before anything is sent. Published once
+  the transaction is indexed; links open on hey.xyz. Numbers (upvotes, reposts, comments, quotes)
+  and the inbox (comments, mentions, quotes) come from the same API. `LENS_APP_ADDRESS` names
+  your own Lens app (default: Lens's public app).
 - Nostr (API-only: no browser, no company). Notes are NIP-01 events signed with
   `NOSTR_SECRET_KEY` (nsec or hex) and sent to `NOSTR_RELAYS`; published when a relay confirms.
   Hashtags become `t` tags; links open on njump.me. Numbers (reactions, reposts, replies, quotes)

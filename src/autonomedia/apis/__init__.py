@@ -3,7 +3,7 @@
 A platform listed in the ``api_platforms`` setting talks to its official API
 instead of driving a browser (:func:`transport`). Each client module
 (``mastodon``, ``bluesky``, ``threads``, ``farcaster`` through Neynar,
-``nostr`` through relays, and
+``nostr`` through relays, ``lens``, and
 ``buffer`` for X, LinkedIn and
 Facebook Pages through Buffer) offers the same three calls on an
 ``httpx.AsyncClient``:
@@ -114,7 +114,15 @@ class Client(Protocol):
 
 
 def clients() -> dict[str, Client]:
-    from autonomedia.apis import bluesky, buffer, farcaster, mastodon, nostr, threads
+    from autonomedia.apis import (
+        bluesky,
+        buffer,
+        farcaster,
+        lens,
+        mastodon,
+        nostr,
+        threads,
+    )
 
     return {
         "mastodon": mastodon.CLIENT,
@@ -122,6 +130,7 @@ def clients() -> dict[str, Client]:
         "threads": threads.CLIENT,
         "farcaster": farcaster.CLIENT,
         "nostr": nostr.CLIENT,
+        "lens": lens.CLIENT,
         **buffer.CLIENTS,
     }
 
@@ -134,7 +143,7 @@ def via(platform: str) -> str:
 
 
 # Platforms with no browser path at all: always on their API.
-API_ONLY = frozenset({"farcaster", "nostr"})
+API_ONLY = frozenset({"farcaster", "nostr", "lens"})
 
 
 def transport(platform: str) -> str:

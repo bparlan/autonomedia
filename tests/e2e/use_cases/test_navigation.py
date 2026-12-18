@@ -141,7 +141,7 @@ def test_platforms_section_lists_supported_platforms(
     expect(platforms_view).to_contain_text("session.json")
 
     cards = platforms_view.locator(".platform-card")
-    expect(cards).to_have_count(8)
+    expect(cards).to_have_count(9)
 
     first = cards.nth(0).bounding_box()
     second = cards.nth(1).bounding_box()

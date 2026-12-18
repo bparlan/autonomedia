@@ -111,6 +111,15 @@ PLATFORM_META: dict[str, PlatformSpec] = {
         blurb="Signed notes sent to public relays; no company in between.",
         handle_placeholder="npub1...",
     ),
+    "lens": PlatformSpec(
+        name="lens",
+        label="Lens",
+        login_url="https://hey.xyz",
+        available=True,
+        connectable=True,
+        blurb="Onchain social, posted through the Lens API with signless mode.",
+        handle_placeholder="@you",
+    ),
 }
 
 PLATFORMS: tuple[str, ...] = tuple(

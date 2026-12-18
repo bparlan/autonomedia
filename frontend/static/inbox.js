@@ -13,6 +13,7 @@ const PLATFORM_LABELS = {
     facebook_pages: 'Facebook Page',
     farcaster: 'Farcaster',
     nostr: 'Nostr',
+    lens: 'Lens',
 };
 const KIND_LABELS = { reply: 'replied', mention: 'mentioned you', quote: 'quoted you' };
 const METRICS = ['likes', 'reposts', 'replies', 'quotes', 'views'];

@@ -14,6 +14,7 @@ const PLATFORM_NAMES = {
     bluesky: 'Bluesky',
     farcaster: 'Farcaster',
     nostr: 'Nostr',
+    lens: 'Lens',
 };
 
 function el(tag, text, className) {

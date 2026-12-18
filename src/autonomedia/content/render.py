@@ -23,6 +23,7 @@ from autonomedia.core.platform.base import PlatformHandler
 from autonomedia.platforms.bluesky.task_handler import BlueskyHandler
 from autonomedia.platforms.facebook_pages.task_handler import FacebookPagesHandler
 from autonomedia.platforms.farcaster.task_handler import FarcasterHandler
+from autonomedia.platforms.lens.task_handler import LensHandler
 from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
 from autonomedia.platforms.mastodon.task_handler import MastodonHandler
 from autonomedia.platforms.nostr.task_handler import NostrHandler
@@ -39,6 +40,7 @@ _HANDLERS: dict[str, type[PlatformHandler]] = {
     "bluesky": BlueskyHandler,
     "facebook_pages": FacebookPagesHandler,
     "farcaster": FarcasterHandler,
+    "lens": LensHandler,
     "linkedin": LinkedInHandler,
     "mastodon": MastodonHandler,
     "nostr": NostrHandler,
@@ -50,6 +52,7 @@ _LIMIT_KEYS = {
     "bluesky": "post",
     "facebook_pages": "post",
     "farcaster": "cast",
+    "lens": "post",
     "linkedin": "summary",
     "mastodon": "note",
     "nostr": "note",
@@ -61,6 +64,7 @@ _TAG_FIELDS = {
     "bluesky": "tags",
     "facebook_pages": "tags",
     "farcaster": "tags",
+    "lens": "tags",
     "linkedin": "tags",
     "mastodon": "tags",
     "nostr": "tags",

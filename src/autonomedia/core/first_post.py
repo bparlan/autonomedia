@@ -30,6 +30,7 @@ ORDER = (
     "threads",
     "farcaster",
     "nostr",
+    "lens",
     "linkedin",
     "facebook_pages",
     "x",

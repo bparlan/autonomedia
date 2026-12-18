@@ -425,7 +425,7 @@ uv run autonomedia-ideas redraft-strays             # redraft each exact variant
 A redraft that comes back as `template` is your idea text rendered verbatim
 (the model gateway did not answer); redraft it again later for a rewrite.
 
-## Posting through the official API (Mastodon, Bluesky, Threads, Farcaster, Nostr, Buffer)
+## Posting through the official API (Mastodon, Bluesky, Threads, Farcaster, Nostr, Lens, Buffer)
 
 Mastodon, Bluesky and Threads can post through their own official APIs
 instead of a browser: within the platforms' rules, faster, and with nothing to
@@ -480,18 +480,39 @@ ordinary Buffer use, and X's paid API costs you nothing.
    A note is published when at least one relay confirms it; the link opens on
    njump.me. **Check** reads your profile name from the relays. If you would
    rather not use your main key, make a separate Nostr account for Darkwire.
-6. **Buffer (X, LinkedIn, Facebook Page):** connect each network in
+6. **Lens (always the Lens API; there is no browser path):** first turn on
+   *signless* for your account in your Lens app (on Hey: settings, signless
+   transactions). Signless lets the Lens API sign and send your posts with
+   gas sponsored, so Darkwire never needs your wallet after sign-in. Then
+   sign in once:
+
+   ```bash
+   uv run autonomedia-ideas lens-login
+   ```
+
+   It asks for the recovery phrase (or private key) of the wallet that owns
+   your Lens account in a hidden prompt, finds your Lens account, and signs
+   Lens's sign-in message with it. The phrase is used once in memory and never
+   stored, logged or sent. What is kept is the session, in
+   `runtime/api_tokens/lens.json` (readable by you only). It renews itself
+   while Darkwire runs. If Darkwire was off for over a week, run `lens-login`
+   again. `--account @name` picks one of several accounts; `--status` shows
+   the session and whether it can post. A post that would need a wallet
+   signature (signless off, or not sponsored) is refused before anything is
+   sent. Links open on hey.xyz. Optionally set `LENS_APP_ADDRESS=` to your own
+   Lens app (default: Lens's public app).
+7. **Buffer (X, LinkedIn, Facebook Page):** connect each network in
    Buffer (publish.buffer.com; the free plan allows 3 channels, so don't spend
    one on Mastodon or Bluesky, which post directly). Then Settings → API →
    create a key and put it in `.env` as `BUFFER_API_KEY=`. If Buffer holds two
    channels of one network, name the one to use:
    `BUFFER_CHANNELS=x=<channel id>`; the Check button lists the ids.
-7. Restart the app (it reads `.env` at start).
-8. Settings → Publishing → **Post through the official API**: tick the
+8. Restart the app (it reads `.env` at start).
+9. Settings → Publishing → **Post through the official API**: tick the
    platform ("X via Buffer" and so on) and save.
-9. Platforms → **Check** on its card: it calls the API and should come back
-   green with your handle. The card now says "posts through the official API"
-   (or "posts through Buffer").
+10. Platforms → **Check** on its card: it calls the API and should come back
+    green with your handle. The card now says "posts through the official API"
+    (or "posts through Buffer").
 
 Through Buffer, a post is sent at once (*share now*): Darkwire's scheduler
 still decides when, and Buffer's queue (10 scheduled posts per channel on the
@@ -536,6 +557,7 @@ publishing.
 | Threads | views, likes, replies, reposts, quotes | direct replies to recent posts | `threads_manage_insights`, `threads_read_replies` |
 | Farcaster | likes, recasts, replies | mentions, replies, quotes | `NEYNAR_API_KEY`, the approved signer |
 | Nostr | reactions, reposts, replies, quotes (as the relays hold them) | notes that tag you | `NOSTR_SECRET_KEY` |
+| Lens | upvotes, reposts, comments, quotes | comments, mentions, quotes | `lens-login` |
 | X, LinkedIn, Facebook Page | as Buffer reports them | comments and mentions | `BUFFER_API_KEY` |
 
 Buffer's engagement inbox is marked experimental in its API and may not cover

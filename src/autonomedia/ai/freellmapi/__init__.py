@@ -41,6 +41,7 @@ _PLATFORM_STYLE = {
     "facebook_pages": "Clear, friendly page voice written for a broad audience.",
     "farcaster": "Builder-friendly and direct. One idea, short; 320 bytes at most.",
     "nostr": "Plain, independent voice for an open network. No corporate tone.",
+    "lens": "Crypto-native but human. Clear and specific; no hype or shilling.",
 }
 
 

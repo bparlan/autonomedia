@@ -50,6 +50,7 @@ from autonomedia.core.status import (
 from autonomedia.platforms.bluesky.task_handler import BlueskyHandler
 from autonomedia.platforms.facebook_pages.task_handler import FacebookPagesHandler
 from autonomedia.platforms.farcaster.task_handler import FarcasterHandler
+from autonomedia.platforms.lens.task_handler import LensHandler
 from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
 from autonomedia.platforms.mastodon.task_handler import MastodonHandler
 from autonomedia.platforms.nostr.task_handler import NostrHandler
@@ -65,6 +66,7 @@ HandlerType = (
     | type[LinkedInHandler]
     | type[MastodonHandler]
     | type[NostrHandler]
+    | type[LensHandler]
     | type[ThreadsHandler]
     | type[XHandler]
 )
@@ -77,6 +79,7 @@ HANDLERS: dict[str, HandlerType] = {
     "facebook_pages": FacebookPagesHandler,
     "farcaster": FarcasterHandler,
     "nostr": NostrHandler,
+    "lens": LensHandler,
 }
 
 Publisher = Callable[[str, str], Awaitable[dict[str, Any]]]

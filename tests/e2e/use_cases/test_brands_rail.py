@@ -27,6 +27,7 @@ CONNECTABLE_PLATFORMS = (
     "facebook_pages",
     "farcaster",
     "nostr",
+    "lens",
 )
 
 

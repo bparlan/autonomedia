@@ -20,6 +20,7 @@ def _get_handlers():
         FacebookPagesHandler,
     )
     from autonomedia.platforms.farcaster.task_handler import FarcasterHandler
+    from autonomedia.platforms.lens.task_handler import LensHandler
     from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
     from autonomedia.platforms.mastodon.task_handler import MastodonHandler
     from autonomedia.platforms.nostr.task_handler import NostrHandler
@@ -33,6 +34,7 @@ def _get_handlers():
         "linkedin": LinkedInHandler,
         "mastodon": MastodonHandler,
         "nostr": NostrHandler,
+        "lens": LensHandler,
         "threads": ThreadsHandler,
         "x": XHandler,
     }

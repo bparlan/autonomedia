@@ -23,12 +23,12 @@ from autonomedia.core.status import NEEDS_REVIEW, PENDING_REWRITE
 __all__ = ["DEFAULT_PLATFORMS", "SENSITIVE", "import_csv"]
 
 # The platform matrix for imported ideas: the six the export was made for.
-# Platforms added later (Farcaster, Nostr) are targeted per idea, never by an
+# Platforms added later (Farcaster, Nostr, Lens) are targeted per idea, never by an
 # import.
 DEFAULT_PLATFORMS: dict[str, tuple[str, ...]] = {
     "RefLink": ("mastodon", "x", "bluesky", "threads"),
     "SelfPromotion": tuple(
-        p for p in CONNECTABLE_PLATFORMS if p not in ("farcaster", "nostr")
+        p for p in CONNECTABLE_PLATFORMS if p not in ("farcaster", "nostr", "lens")
     ),
 }
 

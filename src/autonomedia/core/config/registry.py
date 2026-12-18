@@ -95,6 +95,7 @@ DEFAULT_PLATFORM_CAPS = {
     "facebook_pages": 2,
     "farcaster": 3,
     "nostr": 4,
+    "lens": 3,
 }
 
 
@@ -164,7 +165,8 @@ REGISTRY: tuple[SettingSpec, ...] = (
         "MASTODON_ACCESS_TOKEN for Mastodon; BLUESKY_HANDLE and "
         "BLUESKY_APP_PASSWORD for Bluesky; THREADS_ACCESS_TOKEN for Threads; "
         "NEYNAR_API_KEY and NEYNAR_SIGNER_UUID for Farcaster and NOSTR_SECRET_KEY "
-        "for Nostr (both always on their API); "
+        "for Nostr, and `autonomedia-ideas lens-login` for Lens (these three "
+        "always on their API); "
         "BUFFER_API_KEY for the platforms "
         "posted via Buffer (connect each one in Buffer first).",
         "options",

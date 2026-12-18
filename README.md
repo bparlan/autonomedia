@@ -66,6 +66,7 @@ and the composer check (it types a draft, you press Post) never submits.
 | Threads | Threads API | `THREADS_ACCESS_TOKEN` (optional `THREADS_APP_SECRET`) |
 | Farcaster | Neynar API (API-only) | `NEYNAR_API_KEY`, `NEYNAR_SIGNER_UUID` |
 | Nostr | signed notes to relays (API-only) | `NOSTR_SECRET_KEY` (optional `NOSTR_RELAYS`) |
+| Lens | Lens API, signless (API-only) | none: run `lens-login` once (optional `LENS_APP_ADDRESS`) |
 | X | Buffer's API | `BUFFER_API_KEY` |
 | LinkedIn | Buffer's API | `BUFFER_API_KEY` |
 | Facebook Page | Buffer's API | `BUFFER_API_KEY` |

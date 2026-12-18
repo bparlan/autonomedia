@@ -68,10 +68,10 @@ def clean_settings_env(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_platform_registry_is_the_supported_eight():
-    # The six browser platforms (parametrised below) plus API-only Farcaster
-    # and Nostr.
-    assert PLATFORMS == (*_PLATFORMS, "farcaster", "nostr")
+def test_platform_registry_is_the_supported_nine():
+    # The six browser platforms (parametrised below) plus API-only Farcaster,
+    # Nostr and Lens.
+    assert PLATFORMS == (*_PLATFORMS, "farcaster", "nostr", "lens")
 
 
 def test_every_declared_platform_has_a_session_connector():
@@ -84,6 +84,7 @@ def test_every_declared_platform_has_a_session_connector():
         "facebook_pages",
         "farcaster",
         "nostr",
+        "lens",
     )
 
 

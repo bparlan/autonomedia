@@ -70,6 +70,7 @@ PUBLISHABLE_PLATFORMS = frozenset(
         "facebook_pages",
         "farcaster",
         "nostr",
+        "lens",
     }
 )
 PUBLISH_BUTTON = re.compile(r"^(Publish|Post|Toot)$", re.IGNORECASE)

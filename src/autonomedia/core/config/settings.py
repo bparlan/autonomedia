@@ -275,6 +275,10 @@ class Settings:
         return os.getenv("NOSTR_RELAYS", "").strip()
 
     @property
+    def lens_app_address(self) -> str:
+        return os.getenv("LENS_APP_ADDRESS", "").strip()
+
+    @property
     def buffer_api_key(self) -> str:
         return os.getenv("BUFFER_API_KEY", "").strip()
 

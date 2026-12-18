@@ -292,8 +292,8 @@ These are requirements, not descriptions; each has a test in
   `ideas.source_topic_id` (`tests/unit/test_research_pipeline.py`,
   `tests/unit/test_research_sources.py`, `tests/e2e/use_cases/test_topics.py`).
 - **INV-39 — Official APIs where the platform offers one.** A platform in the `api_platforms`
-  setting (Mastodon, Bluesky, Threads; X, LinkedIn, Facebook Pages via Buffer), and Farcaster
-  and Nostr always (API-only: Neynar, and signed events to relays; no browser path), posts, checks its
+  setting (Mastodon, Bluesky, Threads; X, LinkedIn, Facebook Pages via Buffer), and Farcaster,
+  Nostr and Lens always (API-only: Neynar, signed events to relays, and the Lens API; no browser path), posts, checks its
   sign-in and reads back through its official API
   (`autonomedia/apis`), never a browser; its credentials are secrets in `.env` only. Its session
   is `uninitialized` until the credentials are set, `stale` until one API check, then green or
@@ -316,7 +316,13 @@ These are requirements, not descriptions; each has a test in
   `NOSTR_SECRET_KEY` and sent to every relay in `NOSTR_RELAYS`: published when at least one relay
   answers `OK true`; every relay refusing is `failed`; none reachable is `failed` (nothing was
   sent); sent but unconfirmed is `needs_review`. Events read back from relays are kept only when
-  their signature verifies (`tests/unit/test_apis_nostr.py`).
+  their signature verifies (`tests/unit/test_apis_nostr.py`). A Lens post is text-only metadata
+  stored on Grove, then the `post` mutation on the session `autonomedia-ideas lens-login` made
+  (the wallet signs once and nothing of it is stored; the refresh token renews the session). It
+  needs the account's signless mode: a post Lens hands back for a wallet signature is
+  `needs_auth` and sent nothing; a refusal or a failed transaction is `failed`; sent but not
+  indexed within the wait is `needs_review`. The check is green only when the session is signless
+  and sponsored (`tests/unit/test_apis_lens.py`).
 - **INV-40 — Engagement is read, never acted on.** For every platform whose API credentials
   are set, the `engagement` job reads the numbers (likes, reposts, replies, quotes, views) of
   posts published within `engagement_window_days`, matched by `post_history.external_id` (or,

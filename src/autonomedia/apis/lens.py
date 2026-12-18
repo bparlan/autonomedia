@@ -1,0 +1,664 @@
+"""Lens through its official GraphQL API: post, check the session, read back.
+
+Setup is one command, ``autonomedia-ideas lens-login``: it asks for the
+recovery phrase (or private key) of the wallet that owns your Lens account,
+typed into a hidden prompt and never stored, signs Lens's sign-in challenge
+with it, and keeps the session tokens in ``runtime/api_tokens/lens.json``
+(0600, never in git). The access token lasts 10 minutes and is renewed here
+with the refresh token, which lasts 7 days and is replaced on every renewal:
+while Darkwire runs (engagement reads every couple of hours), it never
+expires. After a week with Darkwire off, run ``lens-login`` again.
+
+Posting needs Lens's *signless* mode on the account (the Lens API as an
+account manager, with gas sponsored): then a post is signed and sent by the
+API, and no wallet is needed here. Turn it on in your Lens app; a post that
+would need a wallet signature is refused before anything is sent.
+
+A post's text is uploaded first to Grove (Lens's storage) as text-only
+metadata, then the ``post`` mutation publishes it. ``LENS_APP_ADDRESS``
+optionally names your own Lens app; the default is Lens's public app.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import os
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from autonomedia.apis import (
+    ApiError,
+    AuthError,
+    InboxItem,
+    Metrics,
+    Posted,
+    check,
+    metrics_row,
+)
+from autonomedia.core.config import settings
+
+API = "https://api.lens.xyz/graphql"
+GROVE = "https://api.grove.storage"
+CHAIN_ID = 232  # Lens Chain mainnet
+# Lens's public app for mainnet, from its authentication docs.
+PUBLIC_APP = "0x8A5Cc31180c37078e1EbA2A23c861Acf351a97cE"
+WEB = "https://hey.xyz"
+METADATA_SCHEMA = "https://json-schemas.lens.dev/posts/text-only/3.0.0.json"
+# Lens keeps no hard length limit; drafts are held to Hey's 5000 characters.
+LIMIT = 5000
+MAX_TAGS = 20
+# Renew the access token this long before it runs out.
+EARLY = timedelta(seconds=60)
+# Lens Chain confirms in a few seconds; indexing follows shortly after.
+WAIT_INTERVAL = 2.0
+WAIT_TRIES = 20
+LOGIN_HINT = "run `autonomedia-ideas lens-login`"
+# Lens's sign-in asks where a request comes from; Darkwire runs on this machine.
+ORIGIN = "http://localhost"
+
+POST_FIELDS = """
+  id
+  slug
+  timestamp
+  author { address username { localName } }
+  commentOn { id }
+  quoteOf { id }
+  metadata {
+    __typename
+    ... on TextOnlyMetadata { content }
+    ... on ArticleMetadata { content }
+    ... on ImageMetadata { content }
+    ... on LinkMetadata { content }
+    ... on VideoMetadata { content }
+    ... on EmbedMetadata { content }
+  }
+"""
+
+Q_REFRESH = """
+mutation Refresh($request: RefreshRequest!) {
+  refresh(request: $request) {
+    __typename
+    ... on AuthenticationTokens { accessToken refreshToken idToken }
+    ... on ForbiddenError { reason }
+  }
+}
+"""
+Q_CHALLENGE = """
+mutation Challenge($request: ChallengeRequest!) {
+  challenge(request: $request) { id text }
+}
+"""
+Q_AUTHENTICATE = """
+mutation Authenticate($request: SignedAuthChallenge!) {
+  authenticate(request: $request) {
+    __typename
+    ... on AuthenticationTokens { accessToken refreshToken idToken }
+    ... on WrongSignerError { reason }
+    ... on ExpiredChallengeError { reason }
+    ... on ForbiddenError { reason }
+  }
+}
+"""
+Q_ACCOUNTS = """
+query Accounts($request: AccountsAvailableRequest!) {
+  accountsAvailable(request: $request) {
+    items {
+      __typename
+      ... on AccountOwned { account { address owner username { localName } } }
+      ... on AccountManaged { account { address owner username { localName } } }
+    }
+  }
+}
+"""
+Q_ME = """
+query Me {
+  me {
+    isSignless
+    isSponsored
+    loggedInAs {
+      __typename
+      ... on AccountOwned { account { address username { localName } } }
+      ... on AccountManaged { account { address username { localName } } }
+    }
+  }
+}
+"""
+Q_POST = """
+mutation Post($request: CreatePostRequest!) {
+  post(request: $request) {
+    __typename
+    ... on PostResponse { hash }
+    ... on PostOperationValidationFailed { reason }
+    ... on SponsoredTransactionRequest { reason sponsoredReason }
+    ... on SelfFundedTransactionRequest { reason selfFundedReason }
+    ... on TransactionWillFail { reason }
+  }
+}
+"""
+Q_STATUS = """
+query Status($request: TransactionStatusRequest!) {
+  transactionStatus(request: $request) {
+    __typename
+    ... on FailedTransactionStatus { reason }
+    ... on NotIndexedYetStatus { reason txHasMined }
+  }
+}
+"""
+Q_READ = f"""
+query Read($request: PostRequest!) {{
+  post(request: $request) {{
+    __typename
+    ... on Post {{ {POST_FIELDS} }}
+  }}
+}}
+"""
+Q_STATS = """
+query Stats($request: PostsRequest!) {
+  posts(request: $request) {
+    items {
+      __typename
+      ... on Post {
+        id
+        stats {
+          comments
+          reposts
+          quotes
+          upvotes: reactions(request: { type: UPVOTE })
+        }
+      }
+    }
+    pageInfo { next }
+  }
+}
+"""
+Q_NOTIFICATIONS = f"""
+query Notifications($request: NotificationRequest!) {{
+  notifications(request: $request) {{
+    items {{
+      __typename
+      ... on CommentNotification {{ id comment {{ {POST_FIELDS} }} }}
+      ... on MentionNotification {{ id post {{ {POST_FIELDS} }} }}
+      ... on QuoteNotification {{ id quote {{ {POST_FIELDS} }} }}
+    }}
+  }}
+}}
+"""
+
+
+# --- the session tokens ---------------------------------------------------------
+def store_path() -> Path:
+    return settings.db_path.parent / "api_tokens" / "lens.json"
+
+
+def read_store() -> dict[str, Any]:
+    try:
+        data = json.loads(store_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_store(data: dict[str, Any]) -> None:
+    path = store_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def app_address() -> str:
+    return settings.lens_app_address or PUBLIC_APP
+
+
+def token_expiry(token: str) -> datetime:
+    """When a JWT runs out, from its ``exp`` claim; ``now`` if unreadable."""
+    try:
+        part = token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        return datetime.fromtimestamp(int(claims["exp"]), UTC)
+    except (IndexError, KeyError, TypeError, ValueError):
+        return datetime.now(UTC)
+
+
+def save_tokens(tokens: dict[str, Any], **identity: Any) -> dict[str, Any]:
+    """Store a fresh token pair (plus the account it belongs to)."""
+    store = {**read_store(), **identity}
+    store.update(
+        access_token=str(tokens["accessToken"]),
+        refresh_token=str(tokens["refreshToken"]),
+        access_until=token_expiry(str(tokens["accessToken"])).isoformat(),
+        renewed=datetime.now(UTC).isoformat(),
+    )
+    write_store(store)
+    return store
+
+
+# --- GraphQL ---------------------------------------------------------------------
+async def gql(
+    client: httpx.AsyncClient,
+    query: str,
+    variables: dict[str, Any] | None,
+    what: str,
+    token: str | None = None,
+) -> dict[str, Any]:
+    """The ``data`` of a GraphQL answer, or the matching error.
+
+    A GraphQL error means the operation was refused before it ran (4xx), unless
+    the server says it failed inside (then unclear, ``status=None``).
+    """
+    headers = {"Origin": ORIGIN}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    response = await client.post(
+        API, json={"query": query, "variables": variables or {}}, headers=headers
+    )
+    body = check(response, what)
+    errors = body.get("errors") or []
+    if errors:
+        first = errors[0] if isinstance(errors[0], dict) else {}
+        code = str((first.get("extensions") or {}).get("code") or "")
+        message = f"{what}: {str(first.get('message') or 'error')[:200]}"
+        if code in ("UNAUTHENTICATED", "FORBIDDEN"):
+            raise AuthError(f"{message}; {LOGIN_HINT}", 401)
+        if code == "INTERNAL_SERVER_ERROR":
+            raise ApiError(message, None)
+        raise ApiError(message, 400)
+    data = body.get("data")
+    if not isinstance(data, dict):
+        raise ApiError(f"{what}: the answer has no data", None)
+    return data
+
+
+async def refresh(client: httpx.AsyncClient, store: dict[str, Any]) -> dict[str, Any]:
+    data = await gql(
+        client,
+        Q_REFRESH,
+        {"request": {"refreshToken": store["refresh_token"]}},
+        "Lens session renewal",
+    )
+    result = data.get("refresh") or {}
+    if result.get("__typename") != "AuthenticationTokens":
+        raise AuthError(
+            f"Lens session expired ({result.get('reason') or 'refused'}); {LOGIN_HINT}"
+        )
+    return save_tokens(result)
+
+
+async def access_token(client: httpx.AsyncClient) -> str:
+    """A valid access token, renewed through the refresh token when needed."""
+    store = read_store()
+    if not store.get("refresh_token"):
+        raise AuthError(f"Lens is not signed in: {LOGIN_HINT}")
+    until = datetime.fromisoformat(str(store.get("access_until") or "1970-01-01"))
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=UTC)
+    if datetime.now(UTC) + EARLY >= until:
+        store = await refresh(client, store)
+    return str(store["access_token"])
+
+
+# --- posts -----------------------------------------------------------------------
+def handle(username: Any) -> str:
+    local = str((username or {}).get("localName") or "")
+    return f"@{local}" if local else ""
+
+
+def post_url(slug: str) -> str:
+    return f"{WEB}/posts/{slug}"
+
+
+def metadata(text: str, key: str) -> dict[str, Any]:
+    """Text-only post metadata (Lens metadata standard 3.0.0).
+
+    The id comes from the attempt key, so a retried upload is the same post.
+    """
+    tags = []
+    for word in text.split():
+        if word.startswith("#") and len(word) > 1:
+            tag = word[1:].strip(".,;:!?").lower()
+            if tag and tag not in tags:
+                tags.append(tag)
+    lens: dict[str, Any] = {
+        "id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"darkwire:lens:{key}")),
+        "locale": "en",
+        "mainContentFocus": "TEXT_ONLY",
+        "content": text,
+    }
+    if tags:
+        lens["tags"] = tags[:MAX_TAGS]
+    return {"$schema": METADATA_SCHEMA, "lens": lens}
+
+
+async def upload(client: httpx.AsyncClient, document: dict[str, Any]) -> str:
+    """Store the metadata on Grove (immutable); return its ``lens://`` URI."""
+    response = await client.post(
+        f"{GROVE}/",
+        params={"chain_id": str(CHAIN_ID)},
+        content=json.dumps(document).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    body = check(response, "Lens storage upload")
+    uri = str(body.get("uri") or "")
+    if not uri.startswith("lens://"):
+        raise ApiError("Lens storage upload: the answer has no lens:// URI", 422)
+    return uri
+
+
+async def read_post(
+    client: httpx.AsyncClient, request: dict[str, Any], token: str | None = None
+) -> dict[str, Any] | None:
+    data = await gql(client, Q_READ, {"request": request}, "Lens read-back", token)
+    post = data.get("post")
+    if not isinstance(post, dict) or post.get("__typename") != "Post":
+        return None
+    return post
+
+
+def content(post: dict[str, Any]) -> str:
+    return str((post.get("metadata") or {}).get("content") or "")
+
+
+async def wait_for(client: httpx.AsyncClient, tx_hash: str, token: str) -> None:
+    """Until the transaction is indexed; ``ApiError`` if it failed or stalls."""
+    for _ in range(WAIT_TRIES):
+        data = await gql(
+            client,
+            Q_STATUS,
+            {"request": {"txHash": tx_hash}},
+            "Lens transaction status",
+            token,
+        )
+        state = data.get("transactionStatus") or {}
+        kind = state.get("__typename")
+        if kind == "FinishedTransactionStatus":
+            return
+        if kind == "FailedTransactionStatus":
+            raise ApiError(
+                f"Lens post failed on chain: {state.get('reason') or 'no reason'}",
+                422,
+            )
+        await asyncio.sleep(WAIT_INTERVAL)
+    raise ApiError(f"Lens post sent (transaction {tx_hash}) but not indexed yet", None)
+
+
+class LensClient:
+    def missing(self) -> str | None:
+        if not read_store().get("refresh_token"):
+            return f"Lens is not signed in: {LOGIN_HINT}"
+        return None
+
+    async def verify(self, client: httpx.AsyncClient) -> str:
+        token = await access_token(client)
+        data = await gql(client, Q_ME, None, "Lens session", token)
+        me = data.get("me") or {}
+        account = (me.get("loggedInAs") or {}).get("account") or {}
+        name = handle(account.get("username")) or str(account.get("address") or "")
+        if not me.get("isSignless"):
+            raise AuthError(
+                f"Lens {name}: signless is off, so every post would need a wallet "
+                "signature; turn on signless in your Lens app"
+            )
+        if not me.get("isSponsored"):
+            raise AuthError(
+                f"Lens {name}: posts are not sponsored for this app, so each one "
+                "would need gas from your wallet"
+            )
+        write_store({**read_store(), "username": name})
+        return name
+
+    async def publish(self, client: httpx.AsyncClient, text: str, key: str) -> Posted:
+        if len(text) > LIMIT:
+            raise ApiError(
+                f"Lens post: {len(text)} characters, the limit is {LIMIT}", 422
+            )
+        token = await access_token(client)
+        uri = await upload(client, metadata(text, key))
+        data = await gql(
+            client, Q_POST, {"request": {"contentUri": uri}}, "Lens post", token
+        )
+        result = data.get("post") or {}
+        kind = result.get("__typename")
+        reason = str(result.get("reason") or "")
+        if kind in ("SponsoredTransactionRequest", "SelfFundedTransactionRequest"):
+            # Lens hands the transaction back for a wallet to sign: nothing sent.
+            raise AuthError(
+                "Lens post needs a wallet signature "
+                f"({result.get('sponsoredReason') or result.get('selfFundedReason')}: "
+                f"{reason}); turn on signless in your Lens app. Nothing was sent."
+            )
+        if kind != "PostResponse" or not result.get("hash"):
+            raise ApiError(f"Lens post refused: {reason or kind}", 422)
+        tx_hash = str(result["hash"])
+        await wait_for(client, tx_hash, token)
+        post = None
+        for _ in range(WAIT_TRIES):
+            try:
+                post = await read_post(client, {"txHash": tx_hash}, token)
+            except ApiError:
+                post = None  # Lens errors on a hash it has not indexed yet
+            if post:
+                break
+            await asyncio.sleep(WAIT_INTERVAL)
+        if not post:
+            raise ApiError(
+                f"Lens post indexed (transaction {tx_hash}) but not readable yet",
+                None,
+            )
+        post_id = str(post["id"])
+        return Posted(
+            post_id=post_id,
+            url=post_url(str(post.get("slug") or post_id)),
+            text=content(post) or text,
+            raw={"hash": tx_hash, "id": post_id, "slug": post.get("slug"), "uri": uri},
+            external_id=post_id,
+        )
+
+    async def fetch(self, client: httpx.AsyncClient, post_id: str) -> str:
+        post = await read_post(client, {"post": post_id})
+        if not post:
+            raise ApiError(f"Lens read-back: post {post_id} not found", 404)
+        return content(post)
+
+    async def metrics(
+        self, client: httpx.AsyncClient, external_ids: list[str]
+    ) -> dict[str, Metrics]:
+        found: dict[str, Metrics] = {}
+        for start in range(0, len(external_ids), 50):
+            chunk = external_ids[start : start + 50]
+            data = await gql(
+                client,
+                Q_STATS,
+                {"request": {"filter": {"posts": chunk}, "pageSize": "FIFTY"}},
+                "Lens numbers",
+            )
+            for post in (data.get("posts") or {}).get("items") or []:
+                if post.get("__typename") != "Post":
+                    continue
+                stats = post.get("stats") or {}
+                found[str(post["id"])] = metrics_row(
+                    likes=stats.get("upvotes"),
+                    reposts=stats.get("reposts"),
+                    replies=stats.get("comments"),
+                    quotes=stats.get("quotes"),
+                )
+        return found
+
+    async def inbox(
+        self, client: httpx.AsyncClient, own_ids: list[str]
+    ) -> list[InboxItem]:
+        """Comments, mentions and quotes from the account's notifications."""
+        token = await access_token(client)
+        data = await gql(
+            client,
+            Q_NOTIFICATIONS,
+            {
+                "request": {
+                    "filter": {
+                        "notificationTypes": ["COMMENTED", "MENTIONED", "QUOTED"],
+                        "includeLowScore": False,
+                        "timeBasedAggregation": False,
+                    },
+                    "orderBy": "DEFAULT",
+                }
+            },
+            "Lens notifications",
+            token,
+        )
+        items: list[InboxItem] = []
+        kinds = {
+            "CommentNotification": ("reply", "comment"),
+            "MentionNotification": ("mention", "post"),
+            "QuoteNotification": ("quote", "quote"),
+        }
+        for note in (data.get("notifications") or {}).get("items") or []:
+            kind, field = kinds.get(str(note.get("__typename")), (None, ""))
+            post = note.get(field) if kind else None
+            if not kind or not isinstance(post, dict) or not post.get("id"):
+                continue
+            author = post.get("author") or {}
+            parent = None
+            if kind == "reply":
+                parent = (post.get("commentOn") or {}).get("id")
+            elif kind == "quote":
+                parent = (post.get("quoteOf") or {}).get("id")
+            items.append(
+                InboxItem(
+                    external_id=str(post["id"]),
+                    kind=kind,
+                    author=handle(author.get("username"))
+                    or str(author.get("address") or "unknown"),
+                    text=content(post),
+                    url=post_url(str(post.get("slug") or post["id"])),
+                    published_at=post.get("timestamp"),
+                    parent_id=str(parent) if parent else None,
+                )
+            )
+        return items
+
+
+# --- one-time sign-in (``autonomedia-ideas lens-login``) ------------------------
+def wallet_key(secret: str, path: str) -> Any:
+    """The wallet behind a recovery phrase or a hex private key.
+
+    ``ValueError`` if it is neither; the error never repeats the secret.
+    """
+    from eth_account import Account
+
+    value = secret.strip()
+    if not value:
+        raise ValueError("nothing was entered")
+    hex_part = value.removeprefix("0x")
+    if " " not in value and len(hex_part) == 64:
+        try:
+            return Account.from_key(bytes.fromhex(hex_part))
+        except ValueError:
+            raise ValueError("that is not a valid private key") from None
+    words = value.split()
+    if len(words) not in (12, 15, 18, 21, 24):
+        raise ValueError(
+            f"a recovery phrase has 12 or 24 words; this one has {len(words)}"
+        )
+    Account.enable_unaudited_hdwallet_features()
+    try:
+        return Account.from_mnemonic(" ".join(words), account_path=path)
+    except Exception:  # noqa: BLE001 - eth-account's errors echo the words
+        raise ValueError(
+            "that is not a valid recovery phrase (check the spelling and order)"
+        ) from None
+
+
+def sign_challenge(wallet: Any, text: str) -> str:
+    """EIP-191 ``personal_sign`` of Lens's challenge text."""
+    from eth_account import Account
+    from eth_account.messages import encode_defunct
+
+    signed = Account.sign_message(encode_defunct(text=text), private_key=wallet.key)
+    return "0x" + str(signed.signature.hex()).removeprefix("0x")
+
+
+async def accounts(client: httpx.AsyncClient, owner: str) -> list[dict[str, Any]]:
+    """The Lens accounts a wallet owns or manages."""
+    data = await gql(
+        client,
+        Q_ACCOUNTS,
+        {
+            "request": {
+                "managedBy": owner,
+                "includeOwned": True,
+                "hiddenFilter": "NONE_HIDDEN",
+                "pageSize": "TEN",
+            }
+        },
+        "Lens accounts",
+    )
+    found = []
+    for item in (data.get("accountsAvailable") or {}).get("items") or []:
+        account = item.get("account") or {}
+        if account.get("address"):
+            found.append(
+                {
+                    "address": str(account["address"]),
+                    "owner": str(account.get("owner") or ""),
+                    "handle": handle(account.get("username")),
+                    "owned": item.get("__typename") == "AccountOwned",
+                }
+            )
+    return found
+
+
+async def login(
+    client: httpx.AsyncClient, wallet: Any, account: dict[str, Any]
+) -> dict[str, Any]:
+    """Sign in to ``account`` with ``wallet``; store and return the session."""
+    app = app_address()
+    role = (
+        {
+            "accountOwner": {
+                "app": app,
+                "account": account["address"],
+                "owner": wallet.address,
+            }
+        }
+        if account["owned"]
+        else {
+            "accountManager": {
+                "app": app,
+                "account": account["address"],
+                "manager": wallet.address,
+            }
+        }
+    )
+    challenge = (
+        await gql(client, Q_CHALLENGE, {"request": role}, "Lens sign-in challenge")
+    ).get("challenge") or {}
+    if not challenge.get("id") or not challenge.get("text"):
+        raise ApiError("Lens sign-in challenge: no challenge in the answer", None)
+    signature = sign_challenge(wallet, str(challenge["text"]))
+    result = (
+        await gql(
+            client,
+            Q_AUTHENTICATE,
+            {"request": {"id": challenge["id"], "signature": signature}},
+            "Lens sign-in",
+        )
+    ).get("authenticate") or {}
+    if result.get("__typename") != "AuthenticationTokens":
+        raise AuthError(
+            f"Lens sign-in refused: {result.get('reason') or result.get('__typename')}"
+        )
+    return save_tokens(
+        result,
+        account=account["address"],
+        username=account["handle"],
+        app=app,
+    )
+
+
+CLIENT = LensClient()
