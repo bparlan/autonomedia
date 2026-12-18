@@ -102,6 +102,15 @@ PLATFORM_META: dict[str, PlatformSpec] = {
         blurb="Open social protocol, posted through Neynar's API. Up to 320 bytes.",
         handle_placeholder="@you",
     ),
+    "nostr": PlatformSpec(
+        name="nostr",
+        label="Nostr",
+        login_url="https://njump.me",
+        available=True,
+        connectable=True,
+        blurb="Signed notes sent to public relays; no company in between.",
+        handle_placeholder="npub1...",
+    ),
 }
 
 PLATFORMS: tuple[str, ...] = tuple(

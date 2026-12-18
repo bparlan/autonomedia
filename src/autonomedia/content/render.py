@@ -25,6 +25,7 @@ from autonomedia.platforms.facebook_pages.task_handler import FacebookPagesHandl
 from autonomedia.platforms.farcaster.task_handler import FarcasterHandler
 from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
 from autonomedia.platforms.mastodon.task_handler import MastodonHandler
+from autonomedia.platforms.nostr.task_handler import NostrHandler
 from autonomedia.platforms.threads.task_handler import ThreadsHandler
 from autonomedia.platforms.x.task_handler import XHandler
 
@@ -40,6 +41,7 @@ _HANDLERS: dict[str, type[PlatformHandler]] = {
     "farcaster": FarcasterHandler,
     "linkedin": LinkedInHandler,
     "mastodon": MastodonHandler,
+    "nostr": NostrHandler,
     "threads": ThreadsHandler,
     "x": XHandler,
 }
@@ -50,6 +52,7 @@ _LIMIT_KEYS = {
     "farcaster": "cast",
     "linkedin": "summary",
     "mastodon": "note",
+    "nostr": "note",
     "threads": "post",
     "x": "tweet",
 }
@@ -60,6 +63,7 @@ _TAG_FIELDS = {
     "farcaster": "tags",
     "linkedin": "tags",
     "mastodon": "tags",
+    "nostr": "tags",
     "threads": "tags",
     "x": "hashtags",
 }

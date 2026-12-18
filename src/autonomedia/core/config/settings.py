@@ -267,6 +267,14 @@ class Settings:
         return os.getenv("NEYNAR_SIGNER_UUID", "").strip()
 
     @property
+    def nostr_secret_key(self) -> str:
+        return os.getenv("NOSTR_SECRET_KEY", "").strip()
+
+    @property
+    def nostr_relays(self) -> str:
+        return os.getenv("NOSTR_RELAYS", "").strip()
+
+    @property
     def buffer_api_key(self) -> str:
         return os.getenv("BUFFER_API_KEY", "").strip()
 

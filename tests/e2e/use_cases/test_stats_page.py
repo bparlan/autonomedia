@@ -20,7 +20,7 @@ def test_stats_page_renders_every_section(page: Page, dashboard_base_url: str) -
     expect(view.get_by_role("status")).to_have_text(re.compile(r"^Last 30 days \("))
 
     platforms = view.get_by_role("table", name="Platform statistics")
-    expect(platforms.locator("tbody tr")).to_have_count(7)
+    expect(platforms.locator("tbody tr")).to_have_count(8)
     expect(
         platforms.get_by_role("rowheader", name=re.compile("^Mastodon"))
     ).to_be_visible()

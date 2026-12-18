@@ -94,6 +94,7 @@ DEFAULT_PLATFORM_CAPS = {
     "threads": 3,
     "facebook_pages": 2,
     "farcaster": 3,
+    "nostr": 4,
 }
 
 
@@ -162,7 +163,8 @@ REGISTRY: tuple[SettingSpec, ...] = (
         "their official API instead of the browser. The credentials stay in .env: "
         "MASTODON_ACCESS_TOKEN for Mastodon; BLUESKY_HANDLE and "
         "BLUESKY_APP_PASSWORD for Bluesky; THREADS_ACCESS_TOKEN for Threads; "
-        "NEYNAR_API_KEY and NEYNAR_SIGNER_UUID for Farcaster (always on the API); "
+        "NEYNAR_API_KEY and NEYNAR_SIGNER_UUID for Farcaster and NOSTR_SECRET_KEY "
+        "for Nostr (both always on their API); "
         "BUFFER_API_KEY for the platforms "
         "posted via Buffer (connect each one in Buffer first).",
         "options",

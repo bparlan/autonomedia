@@ -22,6 +22,7 @@ def _get_handlers():
     from autonomedia.platforms.farcaster.task_handler import FarcasterHandler
     from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
     from autonomedia.platforms.mastodon.task_handler import MastodonHandler
+    from autonomedia.platforms.nostr.task_handler import NostrHandler
     from autonomedia.platforms.threads.task_handler import ThreadsHandler
     from autonomedia.platforms.x.task_handler import XHandler
 
@@ -31,6 +32,7 @@ def _get_handlers():
         "farcaster": FarcasterHandler,
         "linkedin": LinkedInHandler,
         "mastodon": MastodonHandler,
+        "nostr": NostrHandler,
         "threads": ThreadsHandler,
         "x": XHandler,
     }

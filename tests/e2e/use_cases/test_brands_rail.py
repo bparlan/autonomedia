@@ -26,6 +26,7 @@ CONNECTABLE_PLATFORMS = (
     "bluesky",
     "facebook_pages",
     "farcaster",
+    "nostr",
 )
 
 

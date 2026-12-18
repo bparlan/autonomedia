@@ -137,7 +137,7 @@ async def connect(
     if platform in API_ONLY:
         raise ValueError(
             f"{platform} has no browser sign-in: it posts through its API "
-            "(see `autonomedia-ideas farcaster-signer`)"
+            "(its credentials go in .env; see docs/PLAYBOOK.md)"
         )
     profile_dir = settings.profile_dir(platform)
     profile_dir.mkdir(parents=True, exist_ok=True)

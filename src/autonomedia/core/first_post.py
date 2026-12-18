@@ -29,6 +29,7 @@ ORDER = (
     "bluesky",
     "threads",
     "farcaster",
+    "nostr",
     "linkedin",
     "facebook_pages",
     "x",

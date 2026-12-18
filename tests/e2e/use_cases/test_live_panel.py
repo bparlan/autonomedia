@@ -21,6 +21,7 @@ PLATFORMS = (
     "Bluesky",
     "Facebook Pages",
     "Farcaster",
+    "Nostr",
 )
 
 

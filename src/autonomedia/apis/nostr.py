@@ -1,0 +1,441 @@
+"""Nostr: sign a note with your own key and send it to relays (NIP-01).
+
+There is no company and no API key: a post is an event signed with the
+account's secret key (``NOSTR_SECRET_KEY`` in ``.env``, ``nsec1...`` or hex)
+and sent to the relays in ``NOSTR_RELAYS``. The key is the identity itself:
+it is read from the environment only, never stored, logged or shown.
+
+A note counts as published when at least one relay answers ``OK true``. Every
+relay refusing it is ``failed`` (nothing was stored); no relay reachable is
+``failed`` too (nothing was sent); sent but unconfirmed is ``needs_review``.
+Numbers (reactions, reposts, replies, quotes) and the inbox (notes tagging
+the account) are read from the same relays.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import re
+import time
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+import httpx
+
+from autonomedia.apis import (
+    ApiError,
+    AuthError,
+    InboxItem,
+    Metrics,
+    Posted,
+    metrics_row,
+)
+from autonomedia.core.config import settings
+
+DEFAULT_RELAYS = ("wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net")
+WEB = "https://njump.me"
+RELAY_TIMEOUT = 10.0
+_HASHTAG = re.compile(r"(?<![\w&])#(\w{1,64})")
+
+# --- bech32 (BIP-173), for nsec / npub / note ------------------------------------
+_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+
+def _polymod(values: list[int]) -> int:
+    generator = [0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3]
+    check = 1
+    for value in values:
+        top = check >> 25
+        check = (check & 0x1FFFFFF) << 5 ^ value
+        for i in range(5):
+            check ^= generator[i] if (top >> i) & 1 else 0
+    return check
+
+
+def _expand(hrp: str) -> list[int]:
+    return [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp]
+
+
+def _convert(data: bytes | list[int], src: int, dst: int, pad: bool) -> list[int]:
+    acc = bits = 0
+    out: list[int] = []
+    for value in data:
+        acc = (acc << src) | value
+        bits += src
+        while bits >= dst:
+            bits -= dst
+            out.append((acc >> bits) & ((1 << dst) - 1))
+    if pad and bits:
+        out.append((acc << (dst - bits)) & ((1 << dst) - 1))
+    elif not pad and (bits >= src or (acc << (dst - bits)) & ((1 << dst) - 1)):
+        raise ValueError("bad bech32 padding")
+    return out
+
+
+def bech32_encode(hrp: str, data: bytes) -> str:
+    words = _convert(data, 8, 5, True)
+    check = _polymod(_expand(hrp) + words + [0] * 6) ^ 1
+    checksum = [(check >> 5 * (5 - i)) & 31 for i in range(6)]
+    return hrp + "1" + "".join(_CHARSET[w] for w in words + checksum)
+
+
+def bech32_decode(text: str) -> tuple[str, bytes]:
+    text = text.strip().lower()
+    hrp, _, rest = text.rpartition("1")
+    if not hrp or len(rest) < 6 or any(c not in _CHARSET for c in rest):
+        raise ValueError("not a bech32 string")
+    words = [_CHARSET.index(c) for c in rest]
+    if _polymod(_expand(hrp) + words) != 1:
+        raise ValueError("bech32 checksum mismatch")
+    return hrp, bytes(_convert(words[:-6], 5, 8, False))
+
+
+def npub(pubkey_hex: str) -> str:
+    return bech32_encode("npub", bytes.fromhex(pubkey_hex))
+
+
+def note_id(event_hex: str) -> str:
+    return bech32_encode("note", bytes.fromhex(event_hex))
+
+
+def short_npub(pubkey_hex: str) -> str:
+    full = npub(pubkey_hex)
+    return f"{full[:12]}…{full[-4:]}"
+
+
+# --- keys and events -------------------------------------------------------------
+def secret_key() -> bytes:
+    """The 32-byte secret key from ``NOSTR_SECRET_KEY``; :class:`AuthError` if bad."""
+    raw = settings.nostr_secret_key
+    try:
+        if raw.lower().startswith("nsec1"):
+            hrp, data = bech32_decode(raw)
+            if hrp != "nsec":
+                raise ValueError("not an nsec key")
+        else:
+            data = bytes.fromhex(raw)
+    except ValueError:
+        raise AuthError("NOSTR_SECRET_KEY is not a valid nsec or hex key") from None
+    if len(data) != 32:
+        raise AuthError("NOSTR_SECRET_KEY is not 32 bytes")
+    return data
+
+
+def public_key(secret: bytes) -> str:
+    from coincurve import PrivateKey
+
+    return PrivateKey(secret).public_key_xonly.format().hex()
+
+
+def event_id(event: dict[str, Any]) -> str:
+    serial = json.dumps(
+        [
+            0,
+            event["pubkey"],
+            event["created_at"],
+            event["kind"],
+            event["tags"],
+            event["content"],
+        ],
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(serial.encode("utf-8")).hexdigest()
+
+
+def sign_event(
+    secret: bytes,
+    content: str,
+    *,
+    kind: int = 1,
+    tags: list[list[str]] | None = None,
+    created_at: int | None = None,
+) -> dict[str, Any]:
+    """A signed NIP-01 event (BIP-340 Schnorr over the event id)."""
+    from coincurve import PrivateKey
+
+    event: dict[str, Any] = {
+        "pubkey": public_key(secret),
+        "created_at": int(created_at if created_at is not None else time.time()),
+        "kind": kind,
+        "tags": tags if tags is not None else hashtag_tags(content),
+        "content": content,
+    }
+    event["id"] = event_id(event)
+    event["sig"] = PrivateKey(secret).sign_schnorr(bytes.fromhex(event["id"])).hex()
+    return event
+
+
+def verify_event(event: dict[str, Any]) -> bool:
+    from coincurve import PublicKeyXOnly
+
+    if event_id(event) != event.get("id"):
+        return False
+    try:
+        key = PublicKeyXOnly(bytes.fromhex(event["pubkey"]))
+        return bool(key.verify(bytes.fromhex(event["sig"]), bytes.fromhex(event["id"])))
+    except (ValueError, KeyError):
+        return False
+
+
+def hashtag_tags(content: str) -> list[list[str]]:
+    seen: list[str] = []
+    for tag in _HASHTAG.findall(content):
+        if tag.lower() not in seen:
+            seen.append(tag.lower())
+    return [["t", tag] for tag in seen]
+
+
+# --- relays ----------------------------------------------------------------------
+def relays() -> list[str]:
+    listed = [r.strip() for r in settings.nostr_relays.split(",") if r.strip()]
+    return [r for r in (listed or list(DEFAULT_RELAYS)) if r.startswith("wss://")]
+
+
+@asynccontextmanager
+async def open_relay(url: str) -> AsyncIterator[Any]:
+    """A websocket to one relay; tests replace this with a fake."""
+    import websockets
+
+    async with websockets.connect(
+        url, open_timeout=RELAY_TIMEOUT, close_timeout=2, max_size=2**22
+    ) as socket:
+        yield socket
+
+
+async def _send_event(url: str, event: dict[str, Any]) -> tuple[str, str]:
+    """``(outcome, message)``: accepted, refused, silent or unreachable."""
+    try:
+        async with open_relay(url) as socket:
+            await socket.send(json.dumps(["EVENT", event]))
+            try:
+                async with asyncio.timeout(RELAY_TIMEOUT):
+                    while True:
+                        reply = json.loads(await socket.recv())
+                        if reply[:2] == ["OK", event["id"]]:
+                            ok, message = (
+                                bool(reply[2]),
+                                str(reply[3] if len(reply) > 3 else ""),
+                            )
+                            return ("accepted" if ok else "refused"), message
+            except TimeoutError:
+                return "silent", "no OK within the timeout"
+    except (OSError, TimeoutError, ValueError) as exc:
+        return "unreachable", f"{type(exc).__name__}: {exc}"
+    except Exception as exc:  # noqa: BLE001 - websockets' own errors vary
+        return "unreachable", f"{type(exc).__name__}: {exc}"
+
+
+async def _query_relay(
+    url: str, filters: list[dict[str, Any]]
+) -> list[dict[str, Any]] | None:
+    """Events matching ``filters`` until EOSE; ``None`` if the relay failed."""
+    sub = uuid.uuid4().hex[:12]
+    found: list[dict[str, Any]] = []
+    try:
+        async with open_relay(url) as socket:
+            await socket.send(json.dumps(["REQ", sub, *filters]))
+            async with asyncio.timeout(RELAY_TIMEOUT):
+                while True:
+                    message = json.loads(await socket.recv())
+                    if message[:2] == ["EVENT", sub] and isinstance(message[2], dict):
+                        found.append(message[2])
+                    elif message[:2] in (["EOSE", sub], ["CLOSED", sub]):
+                        break
+            await socket.send(json.dumps(["CLOSE", sub]))
+    except Exception:  # noqa: BLE001 - one bad relay must not stop the others
+        return None
+    return found
+
+
+async def query(filters: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """Unique, valid events from every relay, and how many relays answered."""
+    answers = await asyncio.gather(*(_query_relay(url, filters) for url in relays()))
+    events: dict[str, dict[str, Any]] = {}
+    answered = 0
+    for answer in answers:
+        if answer is None:
+            continue
+        answered += 1
+        for event in answer:
+            if isinstance(event.get("id"), str) and verify_event(event):
+                events.setdefault(event["id"], event)
+    return list(events.values()), answered
+
+
+def _e_refs(event: dict[str, Any]) -> list[str]:
+    return [t[1] for t in event.get("tags") or [] if len(t) > 1 and t[0] == "e"]
+
+
+def _q_refs(event: dict[str, Any]) -> list[str]:
+    return [t[1] for t in event.get("tags") or [] if len(t) > 1 and t[0] == "q"]
+
+
+def _reply_parent(event: dict[str, Any]) -> str | None:
+    """NIP-10: the ``reply`` marker, else ``root``, else the last ``e`` tag."""
+    tags = [t for t in event.get("tags") or [] if len(t) > 1 and t[0] == "e"]
+    for marker in ("reply", "root"):
+        for tag in tags:
+            if len(tag) > 3 and tag[3] == marker:
+                return str(tag[1])
+    return str(tags[-1][1]) if tags else None
+
+
+class NostrClient:
+    def missing(self) -> str | None:
+        if not settings.nostr_secret_key:
+            return "NOSTR_SECRET_KEY is not set in .env"
+        return None
+
+    async def verify(self, client: httpx.AsyncClient) -> str:
+        pubkey = public_key(secret_key())
+        found, answered = await query([{"authors": [pubkey], "kinds": [0], "limit": 1}])
+        if not answered:
+            raise ApiError("Nostr check: no relay answered", None)
+        for event in sorted(found, key=lambda e: e.get("created_at", 0), reverse=True):
+            try:
+                meta = json.loads(event.get("content") or "{}")
+            except ValueError:
+                continue
+            name = str(meta.get("name") or meta.get("display_name") or "").strip()
+            if name:
+                return f"@{name} ({short_npub(pubkey)})"
+        return short_npub(pubkey)
+
+    async def publish(self, client: httpx.AsyncClient, text: str, key: str) -> Posted:
+        event = sign_event(secret_key(), text)
+        urls = relays()
+        outcomes = await asyncio.gather(*(_send_event(url, event) for url in urls))
+        by_url = dict(zip(urls, outcomes, strict=True))
+        accepted = [u for u, (o, _) in by_url.items() if o == "accepted"]
+        if not accepted:
+            refused = {u: m for u, (o, m) in by_url.items() if o == "refused"}
+            silent = [u for u, (o, _) in by_url.items() if o == "silent"]
+            if silent:
+                raise ApiError(
+                    f"Nostr: sent to {', '.join(silent)} but no relay confirmed it; "
+                    f"look for note {note_id(event['id'])}",
+                    None,
+                )
+            if refused:
+                detail = "; ".join(f"{u}: {m}" for u, m in refused.items())
+                raise ApiError(f"Nostr: every relay refused the note ({detail})", 422)
+            raise httpx.ConnectError("no Nostr relay was reachable")
+        return Posted(
+            post_id=event["id"],
+            url=f"{WEB}/{note_id(event['id'])}",
+            text=event["content"],
+            raw={
+                "id": event["id"],
+                "pubkey": event["pubkey"],
+                "created_at": event["created_at"],
+                "relays": {u: o for u, (o, _) in by_url.items()},
+                "attempt_key": key,
+            },
+            external_id=event["id"],
+        )
+
+    async def fetch(self, client: httpx.AsyncClient, post_id: str) -> str:
+        found, _ = await query([{"ids": [post_id], "limit": 1}])
+        if not found:
+            raise ApiError("Nostr read-back: no relay returned the note", 404)
+        return str(found[0].get("content") or "")
+
+    async def metrics(
+        self, client: httpx.AsyncClient, external_ids: list[str]
+    ) -> dict[str, Metrics]:
+        if not external_ids:
+            return {}
+        mine = public_key(secret_key())
+        found, answered = await query(
+            [{"kinds": [1, 6, 7, 16], "#e": external_ids, "limit": 500}]
+        )
+        if not answered:
+            raise ApiError("Nostr numbers: no relay answered", None)
+        counts = {
+            i: {"likes": 0, "reposts": 0, "replies": 0, "quotes": 0}
+            for i in external_ids
+        }
+        for event in found:
+            if event.get("pubkey") == mine:
+                continue
+            kind = event.get("kind")
+            refs = [r for r in _e_refs(event) if r in counts]
+            quotes = [r for r in _q_refs(event) if r in counts]
+            if kind == 7 and refs and event.get("content") != "-":
+                counts[refs[-1]]["likes"] += 1
+            elif kind in (6, 16) and refs:
+                counts[refs[-1]]["reposts"] += 1
+            elif kind == 1 and quotes:
+                counts[quotes[0]]["quotes"] += 1
+            elif kind == 1 and refs:
+                parent = _reply_parent(event)
+                counts[parent if parent in counts else refs[-1]]["replies"] += 1
+        return {i: metrics_row(**c) for i, c in counts.items()}
+
+    async def inbox(
+        self, client: httpx.AsyncClient, own_ids: list[str]
+    ) -> list[InboxItem]:
+        """Notes that tag the account: replies, quotes and mentions."""
+        mine = public_key(secret_key())
+        found, answered = await query([{"kinds": [1], "#p": [mine], "limit": 50}])
+        if not answered:
+            raise ApiError("Nostr inbox: no relay answered", None)
+        notes = [e for e in found if e.get("pubkey") != mine]
+        names = await _names({e["pubkey"] for e in notes})
+        items: list[InboxItem] = []
+        for event in notes:
+            quoted = _q_refs(event)
+            parent = _reply_parent(event)
+            if quoted:
+                kind, parent_id = "quote", quoted[0]
+            elif parent:
+                kind, parent_id = "reply", parent
+            else:
+                kind, parent_id = "mention", None
+            author = str(event["pubkey"])
+            items.append(
+                InboxItem(
+                    external_id=str(event["id"]),
+                    kind=kind,
+                    author=names.get(author) or short_npub(author),
+                    author_name="",
+                    text=str(event.get("content") or ""),
+                    url=f"{WEB}/{note_id(event['id'])}",
+                    published_at=_iso(event.get("created_at")),
+                    parent_id=parent_id,
+                )
+            )
+        return items
+
+
+async def _names(pubkeys: set[str]) -> dict[str, str]:
+    if not pubkeys:
+        return {}
+    found, _ = await query([{"authors": sorted(pubkeys), "kinds": [0]}])
+    names: dict[str, str] = {}
+    for event in sorted(found, key=lambda e: e.get("created_at", 0)):
+        try:
+            meta = json.loads(event.get("content") or "{}")
+        except ValueError:
+            continue
+        name = str(meta.get("name") or meta.get("display_name") or "").strip()
+        if name:
+            names[str(event["pubkey"])] = f"@{name}"
+    return names
+
+
+def _iso(stamp: Any) -> str | None:
+    from datetime import UTC, datetime
+
+    try:
+        return datetime.fromtimestamp(int(stamp), UTC).isoformat()
+    except (TypeError, ValueError, OSError):
+        return None
+
+
+CLIENT = NostrClient()

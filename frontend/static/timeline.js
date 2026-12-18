@@ -13,6 +13,7 @@ const PLATFORM_NAMES = {
     threads: 'Threads',
     bluesky: 'Bluesky',
     farcaster: 'Farcaster',
+    nostr: 'Nostr',
 };
 
 function el(tag, text, className) {

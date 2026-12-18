@@ -1,6 +1,11 @@
 ## [Unreleased]
 
 ### Added
+- Nostr (API-only: no browser, no company). Notes are NIP-01 events signed with
+  `NOSTR_SECRET_KEY` (nsec or hex) and sent to `NOSTR_RELAYS`; published when a relay confirms.
+  Hashtags become `t` tags; links open on njump.me. Numbers (reactions, reposts, replies, quotes)
+  and the inbox (notes tagging you) are read from the same relays, keeping only events whose
+  signature verifies. New dependencies `coincurve` (libsecp256k1) and `websockets`.
 - Darkwire also reads the home `~/.env`, for the variable names `.env.example` documents only,
   after the project's `.env`; an app started by the login agent now finds the same keys as one
   started from a terminal.

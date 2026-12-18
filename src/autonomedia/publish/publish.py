@@ -61,7 +61,16 @@ logger = logging.getLogger("publish")
 # ``PUBLISH_PLATFORMS`` allowlist still decides which may run; it defaults to
 # ``mastodon`` until the operator verifies a real post on another platform.
 PUBLISHABLE_PLATFORMS = frozenset(
-    {"mastodon", "linkedin", "x", "bluesky", "threads", "facebook_pages", "farcaster"}
+    {
+        "mastodon",
+        "linkedin",
+        "x",
+        "bluesky",
+        "threads",
+        "facebook_pages",
+        "farcaster",
+        "nostr",
+    }
 )
 PUBLISH_BUTTON = re.compile(r"^(Publish|Post|Toot)$", re.IGNORECASE)
 # Submit controls that are not a button named as above (read from the live

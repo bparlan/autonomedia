@@ -45,6 +45,8 @@ API_SECRETS = (
     "BUFFER_CHANNELS",
     "NEYNAR_API_KEY",
     "NEYNAR_SIGNER_UUID",
+    "NOSTR_SECRET_KEY",
+    "NOSTR_RELAYS",
 )
 
 
@@ -80,6 +82,13 @@ def _no_real_platform(_clean_operator_environment, monkeypatch):
         return real_client(transport)
 
     monkeypatch.setattr(apis, "http_client", mocked_only)
+    # Nostr talks to relays over websockets: refused unless a test fakes them.
+    from autonomedia.apis import nostr
+
+    def no_relay(url):
+        raise RuntimeError(f"tests must not reach a real Nostr relay ({url})")
+
+    monkeypatch.setattr(nostr, "open_relay", no_relay)
 
 
 @pytest.fixture(autouse=True)

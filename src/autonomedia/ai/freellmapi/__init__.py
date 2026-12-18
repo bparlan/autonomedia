@@ -40,6 +40,7 @@ _PLATFORM_STYLE = {
     "linkedin": "Professional and insight-led. Short paragraphs, no hype.",
     "facebook_pages": "Clear, friendly page voice written for a broad audience.",
     "farcaster": "Builder-friendly and direct. One idea, short; 320 bytes at most.",
+    "nostr": "Plain, independent voice for an open network. No corporate tone.",
 }
 
 

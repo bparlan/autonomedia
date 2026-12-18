@@ -23,10 +23,13 @@ from autonomedia.core.status import NEEDS_REVIEW, PENDING_REWRITE
 __all__ = ["DEFAULT_PLATFORMS", "SENSITIVE", "import_csv"]
 
 # The platform matrix for imported ideas: the six the export was made for.
-# Platforms added later (Farcaster) are targeted per idea, never by an import.
+# Platforms added later (Farcaster, Nostr) are targeted per idea, never by an
+# import.
 DEFAULT_PLATFORMS: dict[str, tuple[str, ...]] = {
     "RefLink": ("mastodon", "x", "bluesky", "threads"),
-    "SelfPromotion": tuple(p for p in CONNECTABLE_PLATFORMS if p != "farcaster"),
+    "SelfPromotion": tuple(
+        p for p in CONNECTABLE_PLATFORMS if p not in ("farcaster", "nostr")
+    ),
 }
 
 SENSITIVE = ("war", "mass killings", "dystopia", "betting")
@@ -93,9 +96,7 @@ def import_csv(
                 # The exporter left later rows without an id. Hash the exported
                 # text so the same row always lands on the same local idea and
                 # a second import still changes nothing.
-                digest = hashlib.sha1(
-                    f"{idea_type}\0{body}".encode()
-                ).hexdigest()[:16]
+                digest = hashlib.sha1(f"{idea_type}\0{body}".encode()).hexdigest()[:16]
                 row_id = f"csv-{digest}"
             text = _URL_RE.sub("", body).strip()
             link_url, hashtags, mentions = _extract(body)

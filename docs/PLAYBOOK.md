@@ -425,7 +425,7 @@ uv run autonomedia-ideas redraft-strays             # redraft each exact variant
 A redraft that comes back as `template` is your idea text rendered verbatim
 (the model gateway did not answer); redraft it again later for a rewrite.
 
-## Posting through the official API (Mastodon, Bluesky, Threads, Farcaster, Buffer)
+## Posting through the official API (Mastodon, Bluesky, Threads, Farcaster, Nostr, Buffer)
 
 Mastodon, Bluesky and Threads can post through their own official APIs
 instead of a browser: within the platforms' rules, faster, and with nothing to
@@ -470,16 +470,26 @@ ordinary Buffer use, and X's paid API costs you nothing.
    would rather not type your main account's phrase, sign with a separate app
    account's fid and phrase: you still approve the key from your main account.
    `--status` shows the current signer. Casts hold 320 bytes, not characters.
-5. **Buffer (X, LinkedIn, Facebook Page):** connect each network in
+5. **Nostr (always signed and sent to relays; there is no browser path and
+   no company):** put your account's secret key in `.env` as
+   `NOSTR_SECRET_KEY=` (`nsec1…` from your Nostr client's key export, or hex).
+   That key *is* your Nostr identity: whoever holds it can post as you, and it
+   cannot be rotated, so keep it only in `.env`. Darkwire never stores, logs or
+   shows it. Optionally list relays in `NOSTR_RELAYS=` (comma-separated
+   `wss://` URLs; the default is relay.damus.io, nos.lol and relay.primal.net).
+   A note is published when at least one relay confirms it; the link opens on
+   njump.me. **Check** reads your profile name from the relays. If you would
+   rather not use your main key, make a separate Nostr account for Darkwire.
+6. **Buffer (X, LinkedIn, Facebook Page):** connect each network in
    Buffer (publish.buffer.com; the free plan allows 3 channels, so don't spend
    one on Mastodon or Bluesky, which post directly). Then Settings → API →
    create a key and put it in `.env` as `BUFFER_API_KEY=`. If Buffer holds two
    channels of one network, name the one to use:
    `BUFFER_CHANNELS=x=<channel id>`; the Check button lists the ids.
-6. Restart the app (it reads `.env` at start).
-7. Settings → Publishing → **Post through the official API**: tick the
+7. Restart the app (it reads `.env` at start).
+8. Settings → Publishing → **Post through the official API**: tick the
    platform ("X via Buffer" and so on) and save.
-8. Platforms → **Check** on its card: it calls the API and should come back
+9. Platforms → **Check** on its card: it calls the API and should come back
    green with your handle. The card now says "posts through the official API"
    (or "posts through Buffer").
 
@@ -525,6 +535,7 @@ publishing.
 | Bluesky | likes, reposts, replies, quotes | replies, mentions, quotes | the app password |
 | Threads | views, likes, replies, reposts, quotes | direct replies to recent posts | `threads_manage_insights`, `threads_read_replies` |
 | Farcaster | likes, recasts, replies | mentions, replies, quotes | `NEYNAR_API_KEY`, the approved signer |
+| Nostr | reactions, reposts, replies, quotes (as the relays hold them) | notes that tag you | `NOSTR_SECRET_KEY` |
 | X, LinkedIn, Facebook Page | as Buffer reports them | comments and mentions | `BUFFER_API_KEY` |
 
 Buffer's engagement inbox is marked experimental in its API and may not cover
