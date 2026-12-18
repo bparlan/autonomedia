@@ -376,3 +376,26 @@ def test_register_signer_asks_neynar_to_sponsor():
         "signature": "0xsig",
         "sponsor": {"sponsored_by_neynar": True},
     }
+
+
+def test_composer_check_is_refused_and_drafts_say_api():
+    from fastapi.testclient import TestClient
+
+    from autonomedia.content.render import decorate_draft
+    from autonomedia.core.database import store_idea
+    from autonomedia.core.first_post import checklist
+    from autonomedia.web.app import app
+
+    idea_id = store_idea("topic", "A short cast.", ["farcaster"])
+    refused = TestClient(app).post(
+        f"/api/ideas/{idea_id}/compose", json={"platform": "farcaster"}
+    )
+    assert refused.status_code == 409
+    assert "official API" in refused.json()["detail"]
+    row = decorate_draft({"platform": "farcaster", "body": "hi"})
+    assert row["transport"] == apis.API
+    assert decorate_draft({"platform": "x", "body": "hi"})["transport"] == apis.BROWSER
+    composer = next(
+        s for s in checklist("farcaster")["steps"] if s["key"] == "composer"
+    )
+    assert composer["done"] and composer["detail"].startswith("not needed")

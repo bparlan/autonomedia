@@ -199,7 +199,15 @@ def decorate_draft(row: dict[str, Any]) -> dict[str, Any]:
         "chars": len(body),
         "limit": limit,
         "warnings": unresolved_warnings(body),
+        # ``api``: posts through an official API, so there is no composer.
+        "transport": _transport(row["platform"]),
     }
+
+
+def _transport(platform: str) -> str:
+    from autonomedia import apis
+
+    return apis.transport(platform)
 
 
 def idea_envelope(idea: dict[str, Any]) -> dict[str, Any]:

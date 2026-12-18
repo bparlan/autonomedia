@@ -122,6 +122,16 @@ async def compose_idea(idea_id: str, payload: ComposeRequest) -> dict[str, Any]:
             status_code=status.HTTP_404_NOT_FOUND, detail=f"unknown idea: {idea_id}"
         )
 
+    from autonomedia import apis
+
+    if apis.uses_api(platform):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"{platform} posts through its official API: there is no composer "
+                "to check. Publish the approved draft instead."
+            ),
+        )
     state = await asyncio.to_thread(sessions.session_state, platform)
     if not sessions.usable(state):
         raise HTTPException(

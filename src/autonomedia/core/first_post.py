@@ -135,6 +135,8 @@ def checklist(platform: str) -> dict[str, Any]:
         if composed
         else "the published post used it"
         if proof
+        else "not needed: it posts through the official API"
+        if apis.uses_api(platform)
         else "none yet",
         "approved": f"{approved} approved" if approved else "none approved",
         "published": f"at {proof['last_posted_at']}"

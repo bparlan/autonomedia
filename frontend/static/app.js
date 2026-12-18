@@ -1673,15 +1673,23 @@ function contentActionRow(draft, versionsHost) {
     editBtn.setAttribute('aria-label', `Edit draft for ${draft.idea_id} on ${draft.platform}`);
     editBtn.addEventListener('click', () => openDraftDialog(draft, loadContents));
     actions.appendChild(editBtn);
-    const checkBtn = document.createElement('button');
-    checkBtn.type = 'button';
-    checkBtn.textContent = 'Composer check';
-    checkBtn.setAttribute(
-        'aria-label',
-        `Type the ${draft.platform} draft for ${draft.idea_id} into its composer without submitting`,
-    );
-    checkBtn.addEventListener('click', () => runComposerCheck(draft.idea_id, draft.platform, checkBtn));
-    actions.appendChild(checkBtn);
+    if (draft.transport === 'api') {
+        // Official API: nothing to type into; Publish now is the real check.
+        const viaApi = document.createElement('span');
+        viaApi.className = 'muted';
+        viaApi.textContent = 'posts through the API';
+        actions.appendChild(viaApi);
+    } else {
+        const checkBtn = document.createElement('button');
+        checkBtn.type = 'button';
+        checkBtn.textContent = 'Composer check';
+        checkBtn.setAttribute(
+            'aria-label',
+            `Type the ${draft.platform} draft for ${draft.idea_id} into its composer without submitting`,
+        );
+        checkBtn.addEventListener('click', () => runComposerCheck(draft.idea_id, draft.platform, checkBtn));
+        actions.appendChild(checkBtn);
+    }
     const rerenderBtn = document.createElement('button');
     rerenderBtn.type = 'button';
     rerenderBtn.textContent = 'Re-render';
