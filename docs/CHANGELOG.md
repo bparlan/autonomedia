@@ -1,6 +1,10 @@
 ## [Unreleased]
 
 ### Added
+- Official-API posting for Mastodon and Bluesky (Settings → Publishing → *Post through the
+  official API*). Posts, sign-in checks and read-back use the platform's API instead of a
+  browser; credentials live in `.env` (`MASTODON_ACCESS_TOKEN`; `BLUESKY_HANDLE`,
+  `BLUESKY_APP_PASSWORD`). Bluesky posts carry link, hashtag and mention facets.
 - Hot topics (plan Phase 7): a **Topics** page and `research` job. **Research now** reads the
   enabled free public feeds (Google News for watch terms and ledger brands, Google Trends, Hacker
   News, Reddit, Mastodon trends, Bluesky trending), drops duplicates, and groups the items into
@@ -15,6 +19,7 @@
   an inline editor.
 
 ### Changed
+- The exported posts CSV (`docs/*.csv`) is no longer tracked; operator data stays local.
 - A known brand with no handle for a platform now renders its stored baseline
   hashtag (for example `#Kalshi`) instead of `⟨unresolved:<key>⟩`. An unknown
   brand key still renders the unresolved marker, reports a warning and blocks

@@ -157,10 +157,29 @@ function platformCard(row, typedHandles, firstPost) {
     }
     const path = document.createElement('span');
     path.className = 'muted';
-    path.textContent = row.profile_path;
-    path.title = row.profile_path;
+    if (row.transport === 'api') {
+        // Official API (Settings > Publishing): no browser profile is used.
+        path.textContent = 'posts through the official API';
+        card.classList.add('platform-card--api');
+    } else {
+        path.textContent = row.profile_path;
+        path.title = row.profile_path;
+    }
     status.append(account, verified, path);
     card.appendChild(status);
+    if (row.transport === 'api') {
+        const actions = document.createElement('div');
+        actions.className = 'platform-actions';
+        actions.append(actionButton(row, 'refresh', 'Check'));
+        card.appendChild(actions);
+        if (firstPost) {
+            card.appendChild(firstPostBlock(firstPost, row.label || row.platform, async () => {
+                await loadConnections();
+                refreshRail();
+            }));
+        }
+        return card;
+    }
 
     const group = document.createElement('div');
     group.className = 'form-group';

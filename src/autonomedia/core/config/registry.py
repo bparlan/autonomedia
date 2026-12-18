@@ -72,6 +72,8 @@ RESEARCH_SOURCES = {
     "mastodon": "Mastodon trends",
     "bluesky": "Bluesky trending",
 }
+# Platforms with an official-API transport (``autonomedia/apis``).
+API_PLATFORMS = {"mastodon": "Mastodon", "bluesky": "Bluesky"}
 LIST_MAX_ITEMS = 30
 LIST_ITEM_MAX_CHARS = 80
 
@@ -141,6 +143,19 @@ REGISTRY: tuple[SettingSpec, ...] = (
         "platforms",
         frozenset({"mastodon"}),
         env="PUBLISH_PLATFORMS",
+    ),
+    SettingSpec(
+        "api_platforms",
+        "Publishing",
+        "Post through the official API",
+        "These platforms post, check their sign-in and read engagement through "
+        "their official API instead of the browser. The credentials stay in .env: "
+        "MASTODON_ACCESS_TOKEN for Mastodon; BLUESKY_HANDLE and "
+        "BLUESKY_APP_PASSWORD for Bluesky.",
+        "options",
+        frozenset(),
+        choices=tuple(API_PLATFORMS),
+        choice_labels=tuple(API_PLATFORMS.items()),
     ),
     SettingSpec(
         "publish_min_interval_seconds",

@@ -224,6 +224,28 @@ class Settings:
         return float(registry.get("compose_hold_seconds"))
 
     @property
+    def api_platforms(self) -> frozenset[str]:
+        return frozenset(registry.get("api_platforms"))
+
+    # Official-API credentials: secrets, so .env only, never settings.
+    @property
+    def mastodon_access_token(self) -> str:
+        return os.getenv("MASTODON_ACCESS_TOKEN", "").strip()
+
+    @property
+    def bluesky_handle(self) -> str:
+        return os.getenv("BLUESKY_HANDLE", "").strip().lstrip("@")
+
+    @property
+    def bluesky_app_password(self) -> str:
+        return os.getenv("BLUESKY_APP_PASSWORD", "").strip()
+
+    @property
+    def bluesky_pds_url(self) -> str:
+        url = os.getenv("BLUESKY_PDS_URL", "").strip() or "https://bsky.social"
+        return url.rstrip("/")
+
+    @property
     def research_sources(self) -> frozenset[str]:
         return frozenset(registry.get("research_sources"))
 

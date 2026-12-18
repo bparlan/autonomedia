@@ -291,6 +291,15 @@ These are requirements, not descriptions; each has a test in
   drafts, approves or posts; **Use topic** only prefills a one-shot idea, which keeps
   `ideas.source_topic_id` (`tests/unit/test_research_pipeline.py`,
   `tests/unit/test_research_sources.py`, `tests/e2e/use_cases/test_topics.py`).
+- **INV-39 — Official APIs where the platform offers one.** A platform in the `api_platforms`
+  setting (Mastodon, Bluesky) posts, checks its sign-in and reads back through its official API
+  (`autonomedia/apis`), never a browser; its credentials are secrets in `.env` only. Its session
+  is `uninitialized` until the credentials are set, `stale` until one API check, then green or
+  expired like a browser session. Outcomes keep the publish vocabulary: a refusal (4xx) is
+  `failed` and posted nothing; refused credentials are `needs_auth`; a server error or a lost
+  answer after sending is `needs_review` (it may have posted). Mastodon posts carry an
+  `Idempotency-Key` per attempt. Every API post is read back and its answer kept as JSON evidence
+  (`tests/unit/test_apis.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

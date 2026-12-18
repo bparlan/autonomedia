@@ -86,6 +86,10 @@ def session_state(
     if connection is None:
         connection = database.get_connection(platform)
     path = profile_path(platform, connection)
+    from autonomedia import apis  # local: apis imports config only
+
+    if apis.uses_api(platform):
+        return _api_state(platform, path, connection, current)
     session = read_session(path) or {}
     state: dict[str, Any] = {
         "platform": platform,
@@ -126,6 +130,46 @@ def session_state(
     return state
 
 
+def _api_state(
+    platform: str,
+    path: Path,
+    connection: dict[str, Any] | None,
+    current: datetime,
+) -> dict[str, Any]:
+    """An official-API platform: credentials in .env, verified by an API call."""
+    from autonomedia import apis
+
+    state: dict[str, Any] = {
+        "platform": platform,
+        "profile_path": str(path),
+        "handle": database.runtime_flag(f"api_handle:{platform}"),
+        "status": UNINITIALIZED,
+        "reason": "",
+        "verified_at": None,
+        "source": "api",
+        "age_hours": None,
+        "transport": apis.API,
+    }
+    gap = apis.missing(platform)
+    if gap:
+        state["reason"] = gap
+        return state
+    checked_at = _parse((connection or {}).get("last_check"))
+    verdict = (connection or {}).get("status")
+    if checked_at is None or verdict not in (GREEN, EXPIRED):
+        state.update(status=STALE, reason="API credentials not checked yet")
+        return state
+    age = max(timedelta(0), current - checked_at)
+    state.update(verified_at=checked_at.isoformat(), age_hours=_hours(age))
+    if verdict == EXPIRED:
+        state.update(status=EXPIRED, reason="the API refused the credentials")
+    elif age <= timedelta(hours=settings.session_max_age_hours):
+        state.update(status=GREEN, reason=f"API checked {_hours(age):g} h ago")
+    else:
+        state.update(status=STALE, reason=f"API not checked for {_hours(age):g} h")
+    return state
+
+
 def all_states(now: datetime | None = None) -> dict[str, dict[str, Any]]:
     """Every connectable platform's state from one ``connections`` read."""
     rows = {row["platform"]: row for row in database.list_connections()}
@@ -163,20 +207,23 @@ def record_probes(results: Iterable[dict[str, Any]]) -> None:
 
 
 async def _default_prober(platforms: list[str]) -> list[dict[str, Any]]:
-    """Probe each platform at its recorded profile path (read-only)."""
+    """Probe each platform (read-only): an API call, or its browser profile."""
     import asyncio
 
-    from autonomedia.browser.health import check_platform  # local: Chromium
+    from autonomedia import apis
 
     rows = {row["platform"]: row for row in database.list_connections()}
-    return list(
-        await asyncio.gather(
-            *(
-                check_platform(p, profile_dir=profile_path(p, rows.get(p)))
-                for p in platforms
-            )
+
+    async def one(platform: str) -> dict[str, Any]:
+        if apis.uses_api(platform):
+            return await apis.probe(platform)
+        from autonomedia.browser.health import check_platform  # local: Chromium
+
+        return await check_platform(
+            platform, profile_dir=profile_path(platform, rows.get(platform))
         )
-    )
+
+    return list(await asyncio.gather(*(one(p) for p in platforms)))
 
 
 def probe_due(state: dict[str, Any], now: datetime) -> bool:

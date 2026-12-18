@@ -53,6 +53,7 @@ def _row(platform: str, connection: dict[str, Any] | None = None) -> dict[str, A
         "age_hours": state["age_hours"],
         "handle": state["handle"],
         "verified_at": state["verified_at"],
+        "transport": state.get("transport", "browser"),
     }
 
 

@@ -9,7 +9,9 @@ The transaction is deliberately boring:
 2. ``claim_content_for_publish`` appends the ``attempting`` row atomically.
    The partial unique index allows exactly one in-flight attempt per content.
 3. Playwright types the stored body, clicks Publish exactly once, and looks for
-   a permalink; a missing permalink triggers the timeline fallback.
+   a permalink; a missing permalink triggers the timeline fallback. A platform
+   switched to its official API (``autonomedia.apis``) posts with one API call
+   instead and reads the post back.
 4. ``finish_publish_attempt`` records evidence and the outcome. Repeats append
    published rows; the idea and content stay approved.
 """
@@ -26,6 +28,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import Page
 
+from autonomedia import apis
 from autonomedia.browser.provider import BrowserProvider
 from autonomedia.browser.session import read_session
 from autonomedia.content.brands import UNRESOLVED_CLOSE, UNRESOLVED_MARKER
@@ -607,12 +610,18 @@ async def run_publish(
     )
     started = time.monotonic()
     try:
-        handler = get_handler(
-            platform, profile_dir, task_id=f"publish-{content_id[:8]}"
-        )
-        result = await _publish_one(
-            handler, profile_dir, content_id, content["body"], platform
-        )
+        if apis.uses_api(platform):
+            # Official API: the key makes a repeated request a no-op (Mastodon).
+            result = await apis.publish(
+                platform, content["body"], f"darkwire-{content_id}-{attempt_id}"
+            )
+        else:
+            handler = get_handler(
+                platform, profile_dir, task_id=f"publish-{content_id[:8]}"
+            )
+            result = await _publish_one(
+                handler, profile_dir, content_id, content["body"], platform
+            )
     except Exception as exc:  # noqa: BLE001 - recorded, not hidden
         logger.exception(f"Publish attempt {attempt_id} crashed")
         result = {

@@ -1,0 +1,258 @@
+"""Official-API transports: post, check the sign-in, read back through the API.
+
+A platform listed in the ``api_platforms`` setting talks to its official API
+instead of driving a browser (:func:`transport`). Each client module
+(``mastodon``, ``bluesky``) offers the same three calls on an
+``httpx.AsyncClient``:
+
+* ``verify(client)`` -> the account handle, or :class:`AuthError`;
+* ``publish(client, text, key)`` -> :class:`Posted`;
+* ``fetch(client, post_id)`` -> the text the platform stored.
+
+:func:`publish` turns a call into the outcome vocabulary the browser path
+uses, with one rule above all: a request that may have reached the platform
+and has no clear answer is ``needs_review``, never retried blindly.
+Credentials are secrets and live only in ``.env`` (``Settings`` properties).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+import httpx
+
+from autonomedia.core.config import PROJECT_ROOT, settings
+from autonomedia.core.status import FAILED, NEEDS_AUTH, NEEDS_REVIEW, PUBLISHED
+
+logger = logging.getLogger("autonomedia.apis")
+
+API = "api"
+BROWSER = "browser"
+TIMEOUT = httpx.Timeout(20.0, connect=10.0)
+EVIDENCE_DIR = PROJECT_ROOT / "storage" / "screenshots"
+USER_AGENT = "Darkwire (personal publishing tool)"
+
+
+class ApiError(RuntimeError):
+    """The platform answered with an error; ``status`` is the HTTP code."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class AuthError(ApiError):
+    """The credentials were refused (or are missing): reconnect, do not retry."""
+
+
+@dataclass
+class Posted:
+    post_id: str
+    url: str
+    text: str
+    raw: dict[str, Any] = field(default_factory=dict)
+
+
+class Client(Protocol):
+    def missing(self) -> str | None: ...
+
+    async def verify(self, client: httpx.AsyncClient) -> str: ...
+
+    async def publish(
+        self, client: httpx.AsyncClient, text: str, key: str
+    ) -> Posted: ...
+
+    async def fetch(self, client: httpx.AsyncClient, post_id: str) -> str: ...
+
+
+def clients() -> dict[str, Client]:
+    from autonomedia.apis import bluesky, mastodon
+
+    return {"mastodon": mastodon.CLIENT, "bluesky": bluesky.CLIENT}
+
+
+def transport(platform: str) -> str:
+    """``api`` when the operator switched this platform to its official API."""
+    return API if platform in settings.api_platforms else BROWSER
+
+
+def uses_api(platform: str) -> bool:
+    return transport(platform) == API
+
+
+def missing(platform: str) -> str | None:
+    """What is missing from ``.env`` for this platform, or ``None``."""
+    return clients()[platform].missing()
+
+
+def http_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=TIMEOUT,
+        headers={"User-Agent": USER_AGENT},
+        transport=transport,
+    )
+
+
+def check(response: httpx.Response, what: str) -> dict[str, Any]:
+    """The JSON body of a 2xx answer, or the matching error."""
+    if response.status_code in (401, 403):
+        raise AuthError(f"{what}: the platform refused the credentials", 401)
+    if response.status_code >= 400:
+        detail = ""
+        try:
+            body = response.json()
+            detail = str(body.get("error") or body.get("message") or "")[:200]
+        except ValueError:
+            detail = response.text[:200]
+        raise ApiError(
+            f"{what}: HTTP {response.status_code}{f' ({detail})' if detail else ''}",
+            response.status_code,
+        )
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise ApiError(f"{what}: the answer is not JSON", response.status_code) from exc
+    if not isinstance(payload, dict):
+        raise ApiError(f"{what}: unexpected answer", response.status_code)
+    return payload
+
+
+# --- sign-in checks, in the shape sessions.record_probes stores ----------------
+async def probe(
+    platform: str, *, transport_override: httpx.AsyncBaseTransport | None = None
+) -> dict[str, Any]:
+    """Verify one platform's credentials; ``live`` is ``None`` when unclear."""
+    from autonomedia.core import database
+
+    result: dict[str, Any] = {
+        "platform": platform,
+        "checked_at": datetime.now(UTC).isoformat(),
+        "profile_path": str(settings.profile_dir(platform)),
+        "live": None,
+        "reason": "",
+    }
+    gap = missing(platform)
+    if gap:
+        result.update(live=False, reason=gap)
+        return result
+    try:
+        async with http_client(transport_override) as client:
+            handle = await clients()[platform].verify(client)
+    except AuthError as exc:
+        result.update(live=False, reason=str(exc))
+    except (ApiError, httpx.HTTPError) as exc:
+        result.update(reason=f"API check unclear: {type(exc).__name__}: {exc}")
+    else:
+        database.set_runtime_flag(f"api_handle:{platform}", handle)
+        result.update(live=True, handle=handle, reason="API credentials accepted")
+    return result
+
+
+async def probe_all(platforms: list[str]) -> list[dict[str, Any]]:
+    import asyncio
+
+    return list(await asyncio.gather(*(probe(p) for p in platforms)))
+
+
+# --- publish ---------------------------------------------------------------------
+def _evidence(platform: str, payload: dict[str, Any]) -> str:
+    EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+    path = EVIDENCE_DIR / f"{uuid.uuid4().hex}_{platform}_publish_api.json"
+    path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+    return str(path)
+
+
+async def publish(
+    platform: str,
+    text: str,
+    key: str,
+    *,
+    transport_override: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, Any]:
+    """Post ``text`` once; return ``status`` plus url, observed text, evidence.
+
+    ``key`` identifies this attempt (Mastodon uses it as the idempotency key,
+    so a repeated request cannot post twice).
+    """
+    gap = missing(platform)
+    if gap:
+        return {"status": NEEDS_AUTH, "error": gap}
+    api = clients()[platform]
+    async with http_client(transport_override) as client:
+        try:
+            posted = await api.publish(client, text, key)
+        except AuthError as exc:
+            return {"status": NEEDS_AUTH, "error": str(exc)}
+        except ApiError as exc:
+            # A refusal (4xx) posted nothing; a server error may have.
+            unclear = exc.status is None or exc.status >= 500
+            return {
+                "status": NEEDS_REVIEW if unclear else FAILED,
+                "error": str(exc)
+                + (
+                    f"; open your {platform} profile to see whether it posted"
+                    if unclear
+                    else ""
+                ),
+            }
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            return {
+                "status": FAILED,
+                "error": f"could not reach {platform}: {exc}; nothing was sent",
+            }
+        except httpx.HTTPError as exc:
+            return {
+                "status": NEEDS_REVIEW,
+                "error": f"{type(exc).__name__} after sending: the post may exist; "
+                f"open your {platform} profile before retrying",
+            }
+        observed = posted.text
+        try:
+            observed = await api.fetch(client, posted.post_id) or observed
+            verified = True
+        except (ApiError, httpx.HTTPError) as exc:
+            logger.warning(
+                "published post not read back",
+                extra={"platform": platform, "error": str(exc)},
+            )
+            verified = False
+    evidence = _evidence(
+        platform,
+        {
+            "transport": API,
+            "platform": platform,
+            "post_id": posted.post_id,
+            "url": posted.url,
+            "read_back": verified,
+            "observed_text": observed,
+            "response": posted.raw,
+        },
+    )
+    return {
+        "status": PUBLISHED,
+        "url": posted.url,
+        "observed_text": observed,
+        "evidence_path": evidence,
+    }
+
+
+__all__ = [
+    "API",
+    "BROWSER",
+    "ApiError",
+    "AuthError",
+    "Posted",
+    "check",
+    "clients",
+    "missing",
+    "probe",
+    "probe_all",
+    "publish",
+    "transport",
+    "uses_api",
+]

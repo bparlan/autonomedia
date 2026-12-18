@@ -402,11 +402,13 @@ User data and browser session cookies stay on the machine. There is no hosted
 aggregator, no credential forwarding, and the whole pipeline is inspectable with
 `sqlite3`.
 
-### Browser-First (Playwright) over Fragile APIs
+### Official APIs Where Free, Browser Elsewhere
 
-Platform APIs are frequently paywalled, restricted, or deprecated. Autonomedia
-drives persistent Chromium profiles with accessibility-first selectors
-(`get_by_role`, `get_by_label`) so adapters survive UI redesigns.
+Where a platform offers a free official API (Mastodon and Bluesky today),
+Darkwire posts through it: within the platform's rules and immune to page
+redesigns. Elsewhere it drives persistent Chromium profiles with
+accessibility-first selectors (`get_by_role`, `get_by_label`); the composer
+check types a draft without posting, so a person can press Post.
 
 ### One Status Vocabulary
 

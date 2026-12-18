@@ -425,6 +425,31 @@ uv run autonomedia-ideas redraft-strays             # redraft each exact variant
 A redraft that comes back as `template` is your idea text rendered verbatim
 (the model gateway did not answer); redraft it again later for a rewrite.
 
+## Posting through the official API (Mastodon, Bluesky)
+
+Mastodon and Bluesky can post through their own official APIs instead of a
+browser: within the platforms' rules, faster, and with nothing to break when
+a page changes. LinkedIn, X and the others keep the browser for now.
+
+1. **Mastodon:** on your instance, Preferences → Development → New
+   application. Scopes: `read:accounts read:statuses read:notifications
+   write:statuses`. Copy *Your access token* into `.env` as
+   `MASTODON_ACCESS_TOKEN=`. The instance is `MASTODON_URL`.
+2. **Bluesky:** Settings → Privacy and security → App passwords → Add. Put
+   `BLUESKY_HANDLE=you.bsky.social` and `BLUESKY_APP_PASSWORD=` in `.env`.
+   Never use your account password.
+3. Restart the app (it reads `.env` at start).
+4. Settings → Publishing → **Post through the official API**: tick the
+   platform and save.
+5. Platforms → **Check** on its card: it calls the API and should come back
+   green with your handle. The card now says "posts through the official API".
+
+Publishing then works as before (approve → Publish now or the scheduler); the
+proof link comes from the API's answer and the post is read back. A refusal
+(too long, rate limited) posts nothing and can be retried; a lost answer after
+sending is *needs review*: open your profile to see whether it posted, as with
+the browser. To go back to the browser, untick the platform.
+
 ## Hot topics (Phase 7)
 
 Research runs only when you click **Research now** on the Topics page (or run

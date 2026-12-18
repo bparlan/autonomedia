@@ -18,6 +18,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
+from autonomedia import apis
 from autonomedia.core import database, events, sessions
 from autonomedia.core.config import CONNECTABLE_PLATFORMS
 from autonomedia.core.status import GREEN
@@ -84,7 +85,7 @@ def _proof(platform: str) -> dict[str, Any] | None:
 
 
 def _probed_live(platform: str, state: dict[str, Any]) -> bool:
-    if state["source"] == "probe" and state["status"] == GREEN:
+    if state["source"] in ("probe", "api") and state["status"] == GREEN:
         return True
     return any(
         event["data"].get("live") is True
@@ -113,7 +114,8 @@ def checklist(platform: str) -> dict[str, Any]:
         "checked": _probed_live(platform, state),
         # A publish types into the composer and reads it back before clicking,
         # so a published post proves the composer as well as a check does.
-        "composer": bool(composed) or proof is not None,
+        # An official-API platform has no composer to check.
+        "composer": bool(composed) or proof is not None or apis.uses_api(platform),
         "approved": approved > 0,
         "published": proof is not None,
         "confirmed": record is not None,
