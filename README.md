@@ -2,556 +2,255 @@
 
 **Stay on the wire, stay off the grind.**
 
-A quiet, local-first wire that surfaces what matters and keeps your channels
-alive on every platform.
+A quiet, local-first publishing tool: it turns your ideas into platform-ready
+drafts, lets you review and approve them, and keeps your channels alive on
+every platform, posting one approved draft at a time under pacing rules you
+set.
 
-_Independent Open-Source Project · 2026 – present_ · formerly Autonomedia; the
-Python package, commands (`autonomedia`, `autonomedia-ideas`) and
-`AUTONOMEDIA_*` settings keep their names for now.
+_Independent open-source project · 2026 – present._ Formerly Autonomedia: the
+Python package, the commands (`autonomedia`, `autonomedia-ideas`) and the
+`AUTONOMEDIA_*` settings keep that name for now.
 
-An agent-assisted runtime that prepares platform-specific drafts, keeps them in
-a local library, and publishes an approved draft only when the operator asks.
-The scheduler selects one approved content at a time under local pacing rules;
-publishing stays off unless `PUBLISH_ENABLED=true`.
-
----
-
-### Proven Capabilities
-
-- Imports an exported idea CSV (`autonomedia-ideas import`) and generates every
-  missing platform draft up front (`autonomedia-ideas generate`). Rows keep their
-  exported identity, platform sets are derived, and reruns change nothing.
-- Keeps one brand ledger: `{{brand:key}}` in an idea body resolves to the audited
-  handle for the target platform before rendering. A known brand without a
-  platform handle renders its stored baseline hashtag (derived from the display
-  name until edited); an unknown key renders `⟨unresolved:key⟩`, shows a warning,
-  and blocks publishing. A handle edit never rewrites history, and an explicit
-  re-render appends a new unapproved draft.
-- Stores one draft per (idea, platform, spec). The preview, the composer and the
-  publish path all read the same `contents` row; `AUTONOMEDIA_LLM=off` renders
-  the idea verbatim with the `template` provider.
-- Approves, pauses or resumes a draft on its own (`POST
-  /api/contents/{content_id}/approve|pause|resume`). Editing a draft appends a
-  new spec row and revokes every earlier approval for that idea/platform.
-- Schedules approved content, not ideas: per-content backoff, daily platform
-  caps, platform and global gaps, and a 72-hour link window. `schedule_view()`
-  explains every blocked row; one tick selects at most one due row.
-- Publishes only on an explicit operator action or a live scheduler tick with
-  `PUBLISH_ENABLED=true`. Exactly one control is clicked; the result is proven
-  by a permalink or timeline entry and stored with a screenshot. Anything
-  ambiguous parks the content, sets a halt flag, and is never retried
-  automatically.
-- Keeps the operator in the loop: the rail shows the queue, blocking reasons,
-  the halt banner, and per-platform connections. `Composer check` types a stored
-  draft into the live post box and shows the read-back beside the draft plus a
-  screenshot — a dry run that never clicks publish.
-- Runs entirely on a local SQLite file, with no queue service, broker, or SaaS
-  dependency.
-- Uses **AEF/SDD** (Agent Execution Framework / Spec-Driven Development) as the
-  engineering framework for the project's growing complexity.
-
-> **Why AEF/SDD?**
-> AEF/SDD became necessary because Autonomedia reached a level of architectural complexity—browser automation, persistent sessions, multi-platform adapters, scheduling windows, and AI-assisted content—that exceeded the capacity of ad-hoc workflows.
+> [!WARNING]
+> Darkwire is a personal tool under active development. Schemas, settings and
+> platform adapters still change. Run it supervised, and read
+> [Use with caution](#use-with-caution-browser-automation) before turning on
+> browser-based publishing.
 
 ---
 
-> [!WARNING] Under Active Development
-> Autonomedia is an experimental, local-first runtime. APIs, schemas, browser selectors, and platform adapters are evolving. Use it with supervision.
+## What it does
+
+- **Ideas to drafts.** Write an idea once; Darkwire drafts it for each target
+  platform within that platform's limits (a language model rewrites when one is
+  configured, a deterministic template otherwise). Ideas are one-shot or
+  recurring, and recurring ideas keep a reserve of fresh rewrites.
+- **Review before anything posts.** Every draft runs five mechanical checks
+  (the link is present, no unresolved brand, only ledger-approved mentions,
+  within the character limit, not a near-copy of an earlier version); you
+  approve, edit, reject or pause it.
+  Editing creates a new version and revokes the old approval, so only the text
+  on screen can be published.
+- **A brand ledger instead of guessed handles.** `{{brand:key}}` in an idea
+  resolves to the right account on each platform, or to a hashtag when that
+  platform has no recorded handle. Unknown brands block publishing.
+- **A scheduler that explains itself.** Approved drafts are picked one at a
+  time, most overdue first, under daily caps, per-platform and global gaps, a
+  link-reuse window and growing repeat intervals. The Scheduler and Timeline
+  views show what is next, what was posted and why anything is blocked.
+- **Publish with proof, or stop.** Every post is proven by the platform's own
+  link and kept with evidence. Anything unclear parks the draft and halts that
+  platform until you look; nothing is retried behind your back.
+- **Hot topics.** On request, Darkwire reads public feeds (news, trends,
+  Hacker News, Reddit, Mastodon and Bluesky trends) for your watch terms and
+  brands, and groups them into topics that cite their sources. **Use topic**
+  starts a new idea from one.
+- **Stats.** Posts per day, outcomes, queue runway and recurring coverage.
+
+Everything runs on your machine: one SQLite file, no hosted service, no
+message broker.
+
+## How it posts
+
+Darkwire prefers each platform's official route. The browser is a fallback,
+and the composer check (it types a draft, you press Post) never submits.
+
+| Platform | Route | Credentials (`.env`) |
+|---|---|---|
+| Mastodon | Mastodon API | `MASTODON_ACCESS_TOKEN` |
+| Bluesky | AT Protocol API (app password) | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` |
+| Threads | Threads API | `THREADS_ACCESS_TOKEN` (optional `THREADS_APP_SECRET`) |
+| X | Buffer's API | `BUFFER_API_KEY` |
+| LinkedIn | Buffer's API | `BUFFER_API_KEY` |
+| Facebook Page | Buffer's API | `BUFFER_API_KEY` |
+
+Buffer posts through each network's official API, so these accounts see
+ordinary Buffer use; Buffer's free plan covers three channels. Each platform
+is switched to its API under Settings → Publishing → *Post through the
+official API*; an unswitched platform uses its browser profile. Setup steps
+for every route are in [docs/PLAYBOOK.md](docs/PLAYBOOK.md).
+
+---
+
+## Quick start
+
+Requirements: macOS or Linux, Python 3.12+, [`uv`](https://docs.astral.sh/uv/)
+(the only supported package manager), and Chromium through Playwright for the
+browser routes.
+
+```bash
+git clone https://github.com/bparlan/darkwire.git
+cd darkwire
+uv sync
+uv run playwright install chromium
+cp .env.example .env      # then add the credentials for your platforms
+just init-db
+just start                # dashboard and scheduler at http://127.0.0.1:8000
+```
+
+Then, in the dashboard:
+
+1. **Settings → Publishing:** tick the platforms that post through their API.
+2. **Platforms:** press **Check** on each card; it should turn green with your
+   account. Browser-route platforms are connected here instead: a browser
+   window opens and you sign in yourself.
+3. **Brands:** add the accounts you mention, with a handle per platform.
+4. **Ideas:** write an idea, pick its platforms, generate drafts.
+5. **Review:** approve the drafts you want posted.
+6. **First post:** each platform walks through a supervised first post
+   (Platforms → first-post checklist) before the scheduler may post there.
+
+Publishing is off until you turn it on (`PUBLISH_ENABLED=true` and the
+platform listed in Settings → Publishing), and the scheduler starts in `off`
+mode; `dry` shows what it would post without posting.
+
+## Daily use
+
+| View | For |
+|---|---|
+| Ideas | the backlog: create, target platforms, generate drafts, archive |
+| Review | drafts waiting for a decision, with their checks |
+| Contents | every draft and version: edit, approve, pause, publish now |
+| Brands | the brand ledger and per-platform handles |
+| Platforms | connection state, checks, first-post checklist |
+| Scheduler | queue, next due draft, blocking reasons, halt and resume |
+| Timeline | what was posted and what the scheduler expects to post next |
+| Topics | hot-topic research runs and their topics |
+| Stats | output, outcomes, runway |
+| Settings | every operator setting, grouped, with its description |
+
+The same actions are available from the command line
+(`uv run autonomedia-ideas --help`), for example:
+
+```bash
+uv run autonomedia-ideas review                 # drafts awaiting review
+uv run autonomedia-ideas schedule --json        # queue and blocking reasons
+uv run autonomedia-ideas forecast               # what the next days look like
+uv run autonomedia-ideas publish <content-id>   # one explicit publish
+uv run autonomedia-ideas research run           # hot topics now
+uv run autonomedia-ideas backup                 # copy the database
+```
+
+`just` lists the recipes (`start`, `connect <platform>`, `health`, `backup`,
+`research`, `verify`, and the macOS login agent `install-agent`).
+
+## Configuration
+
+Operator settings (scheduler mode, caps, gaps, research sources, which
+platforms use their API, and so on) live on the **Settings** page and are
+stored in the database; `.env` can set their starting values. Secrets live
+only in `.env` and are never shown in the dashboard. `.env.example` lists
+every variable with a comment.
+
+| Setting | Default |
+|---|---|
+| Database | `runtime/autonomedia.db` (`AUTONOMEDIA_DB_PATH`) |
+| Browser profiles | `runtime/browser_profiles/<platform>` |
+| Publishing | off (`PUBLISH_ENABLED=true` to allow) |
+| Scheduler mode | `off` (`dry`, `live`) |
+| Drafting model | on; `AUTONOMEDIA_LLM=off` uses templates only |
+
+The database, browser profiles and API tokens live under `runtime/`; post
+evidence, logs and exports under `storage/`. Both are ignored by git, as are
+exported CSVs in `docs/`.
+
+---
+
+## Safety model
+
+- **Off by default.** Publishing and the scheduler both start off.
+- **Approved text only.** The posted text is the approved draft, verbatim.
+- **One at a time.** A publish claims one draft; a second request is refused
+  instead of posting twice.
+- **Record before sending.** The attempt is written before anything is sent.
+- **Prove it or park it.** A post counts as published only with the platform's
+  link. A refusal posts nothing and can be retried; an unclear result is
+  *needs review*, halts that platform and is never retried automatically.
+- **Composer check never submits.** It types into the live composer and
+  stops.
+
+## Use with caution: browser automation
+
+Darkwire is an independent, local-first tool for managing and publishing
+content. Its browser-based publishing may break a platform's Terms of Service,
+automation policy or developer rules. Platforms may detect automated activity,
+limit features, remove content, or suspend or permanently disable an account.
+
+By turning on browser-based publishing for a platform, you accept that:
+
+- you are responsible for knowing and following that platform's current rules;
+- you are responsible for the accounts, sessions and credentials you use with
+  Darkwire;
+- you take on the risks of automation the platform has not authorised;
+- nothing guarantees that browser-based posting will keep working, stay
+  permitted or go unnoticed;
+- official APIs should be preferred wherever they exist and fit.
+
+Some platforms forbid browser-based posting outright. X's automation rules, for
+example, ban scripting its website; for X, post through Buffer's API ("X via
+Buffer") or use the composer check (Darkwire types the draft, you press Post).
+
+Darkwire is provided as is. Its maintainers do not guarantee account safety
+and accept no responsibility for platform enforcement that results from its
+use.
+
+**On platform economics.** Social networks are commercial platforms whose
+business often depends on advertising, engagement and control over
+distribution. Independent publishing tools push against the line between
+platform-controlled distribution and a publisher's own autonomy. Darkwire aims
+to give publishers more control over their content and how it is distributed,
+while respecting each platform's rules.
 
 ---
 
 ## Architecture
 
-Autonomedia is a single-process Python runtime: a synchronous SQLite store, an
-asyncio scheduler loop, isolated Playwright-backed platform handlers, and a
-FastAPI server that serves one operator dashboard plus a small JSON API.
+One Python process: a FastAPI dashboard and JSON API, an asyncio scheduler
+loop and a job worker, a synchronous SQLite store, and one adapter per route
+(official API clients in `apis/`, Playwright handlers in `platforms/`).
 
 ```text
-+----------------------------+        +-----------------------------+
-|  Dashboard (FastAPI + JS)  | ---->  |  SQLite store (façade)      |
-|  rail: version, roster,    |        |  ideas, contents, brands,   |
-|  halt banner, queue        |        |  connections, post_history  |
-+----------------------------+        +--------------+--------------+
-                                                     |
-                                      +--------------v--------------+
-                                      |  Scheduler (asyncio loop)   |
-                                      |  approved + paced + green   |
-                                      |  one selected content/tick  |
-                                      +--------------+--------------+
-                                                     |
-                                      +--------------v--------------+
-                                      |  publish/ (operator or      |
-                                      |  live scheduler tick)       |
-                                      |  one click, then verify     |
-                                      +--------------+--------------+
-                                                     |
-                                      +--------------v--------------+
-                                      |  Platform handlers          |
-                                      |  Playwright, per-platform   |
-                                      |  persistent browser profile |
-                                      |  compose + publish variants |
-                                      +-----------------------------+
+Dashboard (FastAPI + plain JS)  ──>  SQLite store (ideas, contents, brands,
+                                     connections, post_history, research)
+                                          │
+                     Scheduler loop ──────┤  one approved draft per tick
+                     Job worker ──────────┤  drafting, research, publish
+                                          │
+                     publish/ ──> apis/ (Mastodon, Bluesky, Threads, Buffer)
+                              └─> platforms/ (Playwright, per-platform profile)
 ```
-
-### Idea and Content Lifecycle
-
-Drafts are the schedulable unit. An idea can hold six drafts, each with its own
-approval, pause and repeat history.
-
-1. **Idea captured** — `pending_rewrite` by default; `platforms` lists the
-   target set. Import creates ideas in the same shape.
-2. **Draft generated** — one `contents` row per idea/platform. Generation is
-   idempotent: an existing row is never replaced. Explicit `{{brand:key}}` tokens
-   resolve to the target platform's handle first, then the renderer enforces each
-   platform's limits and appends disclosure, link, hashtags and mentions. A
-   handle forgotten from the ledger renders the brand's stored baseline hashtag
-   instead of a guessed username.
-3. **Draft approved** — `POST /api/contents/{content_id}/approve`. Approval names
-   exactly one spec; approving a second spec for the same idea/platform does not
-   revoke the first. Editing appends a new spec and clears the earlier approvals
-   for that idea/platform; the operator always approves the text that will be
-   typed. In the Ideas table, the row's **Approve latest drafts** action approves
-   the newest draft on every targeted platform after a confirmation that names
-   skipped edited rows. A platform mark toggles that platform's target, removing
-   the pair's approval while keeping its stored drafts.
-4. **Scheduled** — the scheduler builds a view from approved contents. A row is
-   eligible only when its session is green, its repeat interval has elapsed, no
-   platform cap or gap is hit, the same link is outside the 72-hour window, and
-   no idea/content/platform pause applies. Selection is most-overdue first.
-5. **Attempting** — a live tick or an explicit publish claims the content row
-   atomically and writes an `attempting` history row before launching a browser.
-6. **Published** — the click was observed and a permalink or timeline entry
-   proved it. The attempt stores the URL, observed text and a screenshot.
-7. **Needs review / auth** — the click happened but the result could not be
-   proven, or the profile was signed out. That platform is halted (the others
-   keep publishing); nothing is retried automatically. Clear the cause, then
-   clear its halt in the banner or with `clear-halt --platform <name>`.
-
-Idea statuses remain in `src/autonomedia/core/status.py` for compatibility, but
-publish no longer writes `publishing`/`published` on the idea. The rail derives
-approval, next-due and last-URL state from `contents` and `post_history`.
-
-### Core Layers
-
-- **Store (`src/autonomedia/core/database.py`)** — synchronous SQLite façade:
-  `store_idea`, `get_idea(s)`, `save_content` / `latest_content`,
-  `approve_content` / `pause_content` / `resume_content`, `schedule_snapshot`,
-  `claim_content_for_publish`, `finish_publish_attempt`, brand and handle CRUD,
-  `upsert_connection` / `list_connections`, `get_post_history`.
-  `AUTONOMEDIA_DB_PATH` selects the file. Drafts live in `contents` (one row per
-  idea, platform and spec id); brand identity and per-platform handles live in
-  `brands` and `brand_handles`; connection state in `connections` plus each
-  profile's `session.json`.
-- **Draft generation (`src/autonomedia/content/`)** — `generate.py` fills missing
-  rows; `brands.py` resolves explicit brand tokens and reports unresolved ones;
-  `render.py` is the only formatter; `drafts.py` resolves stored rows and appends
-  re-rendered variants. `ai/freellmapi` writes model drafts once, and the
-  template provider is the deterministic fallback. The legacy mention registry
-  is promoted once by `scripts/db/import_mention_registry.py`; free-text handle
-  auto-detection is gone.
-- **Scheduler (`src/autonomedia/scheduler.py`)** — builds `schedule_view()`,
-  selects the most overdue eligible row, and runs one tick at a time.
-  `SCHEDULER_MODE=off|dry|live`; `dry` only logs the selection, `live` requires
-  `PUBLISH_ENABLED=true` and a publish-enabled platform. The rail's Scheduler
-  panel sets an operator override (`POST /api/schedule/mode`) that the running
-  loop reads on its next tick; Halt now uses `POST /api/schedule/halt`. Repeat
-  interval is
-  `cooldown_hours * stretch * 2^(cycles-1)`, capped at
-  `SCHED_MAX_INTERVAL_DAYS`. One tick never selects more than one row.
-- **Publish path (`src/autonomedia/publish/`)** — content-targeted:
-  `run_publish` calls `check_publish_ready`, reserves one row with
-  `claim_content_for_publish`, launches the handler, types the stored draft,
-  clicks exactly one control, reads a permalink or timeline entry, screenshots,
-  and closes with `finish_publish_attempt` as `published`, `needs_review` or
-  `needs_auth`. There is no retry loop.
-- **Compose check (`scheduler.compose_platform` / `POST
-  /api/ideas/{id}/compose/{platform}`)** — explicit typing only. It never
-  locates or clicks a submit control.
-- **Session plane (`src/autonomedia/browser/`)** — `connect` opens the platform
-  in the operator's own profile and waits for the human; `revoke` wipes the
-  profile. Six platforms are connectable and all six have handlers. `core/sessions.session_state()` is the one session truth:
-  `green` / `stale` / `expired` / `uninitialized` from the newest verification
-  (connect or probe), with no browser launch on a read. A real liveness check:
-  `just health` (or `GET /api/connections/health`) launches each connected
-  profile headless, four at a time, and reads one authenticated-only endpoint
-  with that profile's own cookies — `live`, `needs refresh` or `unknown`, with
-  no typing, no clicking and no state change.
-- **Platforms (`src/autonomedia/platforms/`)** — per-platform handlers behind
-  `src/autonomedia/core/platform/`: `compose(content, options)` opens the
-  platform composer, types the draft at human speed, and returns
-  `{"status": "composed"}`. `validate_auth()` is offline and reports only local
-  profile evidence.
-- **Manual CLI (`src/autonomedia/run_manual.py`)** — the `create` / `approve` /
-  `compose` subcommands used by the `just` recipes.
-- **Operator CLI (`src/autonomedia/cli/main.py`)** — `init-db`, `run`,
-  `schedule`, `pause` / `resume`, `halt` / `clear-halt`, `publish`, `connect`,
-  `revoke`, `health`, `import`, `generate` (packaged as `autonomedia-ideas`).
-  `scheduler` remains as an alias for `run`.
-- **Web (`src/autonomedia/web/`)** — FastAPI app serving the dashboard at `/`
-  and JSON under `/api`: `health`, `ideas`, `contents`, `brands`, `preview`,
-  `compose`, `connections`, `schedule`, `publish`.
-- **Logging (`src/autonomedia/core/logging.py`)** — stdlib logging configuration
-  used by the runtime.
-
----
-
-## Installation
-
-### Prerequisites
-
-- **OS**: macOS or Linux
-- **Python**: 3.12 or higher
-- **Package Manager**: `uv` (required exclusively; do not use bare `pip`,
-  `poetry`, or `python`)
-- **Browser**: Chromium (managed via Playwright)
-
-### Setup
-
-```bash
-uv sync
-uv run playwright install chromium
-cp .env.example .env   # optional; every setting has a local default
-```
-
-### Configuration
-
-| Setting | Default | Override |
-|---|---|---|
-| Database file | `runtime/autonomedia.db` | `AUTONOMEDIA_DB_PATH` |
-| Profile root | `runtime/browser_profiles` | `BROWSER_DATA_DIR` |
-| Platform profile | `<root>/<platform>` | `<PLATFORM>_BROWSER_DATA_DIR` |
-| Platform URL | platform default | `MASTODON_URL`, `LINKEDIN_URL`, `X_URL` |
-| Draft renderer | `on` (LLM) | `AUTONOMEDIA_LLM=off` for verbatim templates |
-| Brand freshness threshold | `90` days | `BRAND_STALE_DAYS` |
-| Publish kill switch | `false` (off) | `PUBLISH_ENABLED=true` |
-| Publish-enabled platforms | `mastodon` | `PUBLISH_PLATFORMS=mastodon,x` |
-| Minimum publish spacing | `30` seconds | `PUBLISH_MIN_INTERVAL_SECONDS` |
-| Scheduler mode | `off` | `SCHEDULER_MODE=dry` or `live` |
-| Scheduler tick | `60` seconds | `SCHED_TICK_SECONDS` |
-| Daily platform caps | x 3, linkedin 1, mastodon 4, bluesky 6, threads 3, facebook 2 | `SCHED_PLATFORM_CAPS='{"x": 2}'` |
-| Platform gap | `90` minutes | `SCHED_MIN_GAP_MINUTES` |
-| Global gap | `15` minutes | `SCHED_GLOBAL_GAP_MINUTES` |
-| Link reuse window | `72` hours | `SCHED_LINK_WINDOW_HOURS` |
-| Soft pool size | `10` | `SCHED_SOFT_POOL` |
-| Repeat cap | `112` days | `SCHED_MAX_INTERVAL_DAYS` |
-
-There are no tokens to configure. Login state lives in the persistent browser
-profile created by a connect — the dashboard's Platforms page or
-`just connect <platform>` — and wiped by Remove or `just revoke <platform>`;
-the runtime never reads, logs, or transmits cookies.
-
----
-
-## Usage
-
-All recipes live in `justfile`; every command runs through `uv`.
-
-```bash
-just init-db                    # create the SQLite schema
-just connect mastodon           # headed browser, operator logs in; writes session.json
-just health                     # read-only: are the connected sessions still accepted?
-uv run python -m scripts.db.import_mention_registry  # one-time legacy handle import
-uv run autonomedia-ideas import export.csv --batch example-2026-12-13
-uv run autonomedia-ideas generate                              # fill missing drafts
-uv run autonomedia-ideas schedule --json                       # queue + blocking reasons
-just compose-one-shot <idea-id> mastodon # type the draft into the composer, never click
-uv run autonomedia-ideas publish <content-id>                  # explicit, one click
-just start                      # dashboard + scheduler, http://127.0.0.1:8000
-just install-agent              # start at login (macOS LaunchAgent); uninstall-agent
-```
-
-`just start` (`autonomedia`) runs the dashboard and the scheduler loop in one process and
-takes a lock next to the database, so a second copy exits with the running one's address.
-The scheduler mode is a setting (Settings page), `off` by default. `just run-scheduler`
-(`autonomedia-scheduler`) runs the loop alone, headless, and is refused while `start` runs.
-Packaged entry points: `autonomedia`, `autonomedia-ideas`, `autonomedia-scheduler`;
-`autonomedia-serve` is an alias of `autonomedia`.
-
-### Dashboard and API
-
-- `GET /` — the operator dashboard: a fixed rail (version, halt banner,
-  connection roster, `db`/`runtime`/`tests`/`src` indicators) next to Ideas,
-  Contents, Brands, Platforms and Scheduler views.
-- `POST /api/ideas` — create an idea; returns `201` with the idea id.
-- `GET /api/ideas?q=&status=&platform=&batch_id=&limit=&offset=` — filtered
-  backlog with draft coverage (`draft_platforms`, `draft_count`,
-  `latest_draft_at`) and the latest attempt per platform.
-- `GET /api/ideas/summary` — the three header counts: ideas needing review,
-  stored drafts and approved drafts.
-- `POST /api/ideas/{id}/approve-drafts` — approve the latest draft on every
-  platform for one idea; rows edited after this are not approved.
-- `POST /api/ideas/{id}/pause|resume` — pause or resume every draft of an idea.
-- `POST /api/ideas/{id}/approve` — legacy per-platform verification; content
-  approval is separate.
-- `POST /api/ideas/{id}/preview` — generate and store the first draft per
-  targeted platform; nothing is composed or posted.
-- `POST /api/ideas/{id}/platforms/{platform}/draft` — add a platform target and
-  store its first draft; approval stays a separate decision.
-- `GET /api/ideas/{id}/posts` — recorded compose and publish attempts.
-- `GET /api/contents?latest_only=&q=&platform=&status=&limit=&offset=` — the
-  draft matrix (search, platform, draft/approved/paused status), including
-  unresolved-brand warnings and each platform's character budget.
-- `PUT /api/contents/{idea}/{platform}` — store an edit as a new spec row and
-  revoke earlier approvals for that pair.
-- `GET /api/contents/{idea}/{platform}/variants` — every stored spec for one
-  idea/platform, newest first.
-- `POST /api/contents/{idea}/{platform}/rerender` — re-resolve brand handles,
-  rewrite and render, then append a new unapproved spec row -> `201`.
-- `POST /api/contents/{content_id}/approve|pause|resume` — approve exactly this
-  draft, pause it, or clear the pause; `409` when pausing an unapproved row.
-- `POST /api/contents/{content_id}/publish` — validate the gates and enqueue one
-  publish attempt -> `202 {"status": "publishing"}`. `409` when publishing is
-  disabled or the content is not approved/ready; `429` inside the minimum
-  interval.
-- `POST /api/contents/{content_id}/retry` — explicit retry, body
-  `{"confirm": true}`; a stray click is inert.
-- `GET /api/brands?include_archived=` — active brands by default, each with its
-  baseline hashtag, per-platform handles, freshness and archive state.
-- `GET /api/brands/tokens` — the `{{brand:<key>}}` tokens the operator can paste
-  into an idea body.
-- `GET /api/brands/coverage` — active brands and the connectable platforms where
-  each has no handle.
-- `POST /api/brands` — add a brand (`{"key", "display_name", "hashtag?"}`);
-  `PATCH /api/brands/{key}` changes `display_name` and/or `hashtag`. A blank
-  hashtag derives from the display name.
-- `PUT /api/brands/{key}/handles/{platform}` — set the username and optional
-  `profile_url` for one platform; the URL is displayed, never sent to a model.
-- `POST /api/brands/{key}/recheck|archive|unarchive` — move the manual
-  freshness stamp, or retire/restore the brand without deleting its history.
-- `GET /api/schedule?probe=` — approved queue, next due instant, blocking
-  reasons, selected row, and halt flag. `probe=true` runs the live health check
-  first; the default is offline.
-- `GET /api/schedule/next` — the next eligible content without probing.
-- `POST /api/schedule/mode` — persist an operator `off`/`dry`/`live` override
-  that the running loop reads on its next tick.
-- `POST /api/schedule/halt` — stop scheduling until an explicit clear;
-  `{"platform": "x"}` stops only that platform.
-- `POST /api/schedule/clear-halt` — clear the global halt, or one platform's
-  with `{"platform": "x"}`, after inspecting the cause.
-- `GET /api/connections` — per-platform session status derived from `session.json`.
-- `GET /api/connections/health` — read-only liveness probe: launches each
-  connected profile headless and reads an authenticated-only endpoint with its
-  cookies; `live`, `needs refresh` or `unknown` per platform.
-- `GET /api/health` — `{version, increment, db, runtime, tests, src}`; a failing
-  section degrades to `unknown` and never returns 500.
-
-### Tests
-
-```bash
-uv run python -m pytest tests/unit tests/integration -q
-uv run python -m pytest tests/e2e/use_cases -q  # needs Chromium
-just check                                      # ruff + mypy
-```
-
----
-
-## Design Decisions
-
-### Compose Check Never Submits
-
-The scheduler's compose path and every platform handler's `compose()` only open
-the composer and type. `PlatformHandler` has no submit method; the compose
-endpoint and `Composer check` cannot click a publish control. Only
-`src/autonomedia/publish/` contains submit selectors.
-
-### Publish Is Explicit, Content-Scoped and Bounded
-
-Publishing exists as one separate module and one endpoint. The contract:
-
-- **Off by default.** `PUBLISH_ENABLED=false` refuses with `409` and launches no
-  browser.
-- **Explicit platform allowlist.** `PUBLISH_PLATFORMS` defaults to `mastodon`.
-  Other handlers can publish only after the operator adds them.
-- **Approved draft only.** One `contents` row must be approved and unpaused; the
-  typed body is that row, verbatim.
-- **Single flight.** The claim updates one content row and starts one attempt; a
-  second request gets `409` instead of a second post.
-- **Attempt before the click.** The `post_history` row is written before the
-  browser launches, and the partial unique index rejects a second `published`
-  row for the same idea/platform while one is in flight.
-- **Prove it or park it.** A permalink on the page, or a matching timeline
-  entry, closes the attempt as `published`; anything ambiguous becomes
-  `needs_review` with a screenshot, sets the halt flag, and is never retried
-  automatically.
-- **No retry budget.** Publish never increments `attempt_count` or
-  `MAX_ATTEMPTS`; the database lock covers the claim only.
-
-### Scheduler Selects, Operator Decides
-
-`SCHEDULER_MODE` defaults to `off`. In `dry` the tick logs what it would pick;
-in `live` it can publish only when `PUBLISH_ENABLED=true`. The scheduler chooses
-one approved content at a time using the same `schedule_view()` the rail shows,
-so the operator can answer "what is next, and why not now" without reading logs.
-
-### Brand Handles Are Data, Never Guesses
-
-An `@handle` comes from the `brands` ledger, never from scanning the idea text.
-`{{brand:key}}` is resolved for the target platform before `rewrite_for_platform`
-runs; the same idea therefore renders the right account on each network. A
-known brand without a platform handle falls back to its display-name hashtag; an
-unknown key becomes a visible `⟨unresolved:key⟩` marker with a warning, and
-publish refuses with a `409` naming the platform and token. Stored handles never
-alter existing drafts: changing one does nothing until the operator explicitly
-re-renders, which appends a new unapproved spec. `profile_url` is for
-the operator's eyes only, and freshness moves only when a human marks it
-re-checked — no request visits the profile.
-
-### Local-First Runtime
-
-User data and browser session cookies stay on the machine. There is no hosted
-aggregator, no credential forwarding, and the whole pipeline is inspectable with
-`sqlite3`.
-
-### Official APIs Where Free, Browser Elsewhere
-
-Where a platform offers a free official API (Mastodon and Bluesky today),
-Darkwire posts through it: within the platform's rules and immune to page
-redesigns. Elsewhere it drives persistent Chromium profiles with
-accessibility-first selectors (`get_by_role`, `get_by_label`); the composer
-check types a draft without posting, so a person can press Post.
-
-### One Status Vocabulary
-
-`src/autonomedia/core/status.py` is the single source of truth for idea
-statuses. Draft lifecycle lives on `contents` (`approved_at`, `paused_at`,
-`spec_id`) and is derived where needed.
-
-### One Version Number
-
-`autonomedia.__version__` is the only version in the tree. `pyproject.toml`
-resolves it dynamically, `/api/health` reports it, and `docs/CHANGELOG.md`
-starts with a heading that must match it.
-
-### Spec-Driven Development (SDD) via AEF
-
-Changes ship as increments with an explicit allowlist, a test gate, and a
-documented verification. `just check` is the local contract;
-`.github/workflows/ci.yml` runs the same lint, typecheck, unit, and integration
-jobs.
-
----
-
-## Contributing
-
-1. **Use `uv` exclusively** — `uv run <cmd>`, never bare `python`/`pytest`.
-2. **Verify before claiming done** — `uv run python -m py_compile <file>` after a
-   Python edit, then the narrowest test that covers the change.
-3. **No debug prints** — use the stdlib logging setup in
-   `src/autonomedia/core/logging.py`.
-4. **Preserve platform isolation** — no shared profiles, cookies, or selectors
-   between platforms.
-5. **Respect the increment allowlist** — run `just graph-scope-check` on the
-   declared directories.
-
----
-
-## Examples
-
-### 1. Import a Batch and Generate Drafts
-
-```bash
-uv run autonomedia-ideas import export.csv --batch example-2026-12-13
-uv run autonomedia-ideas generate
-```
-
-Import keeps exported ids where present, derives target platforms, extracts
-links/hashtags/mentions, and skips rows without a body. Generate creates one
-`contents` row per idea/platform and does nothing on a rerun.
-
-### 2. Review and Approve
-
-Open the Contents view, filter by platform or status, edit a draft if needed,
-then approve it. Editing appends spec `N+1` and revokes the earlier approval, so
-only the text on screen can be published.
-
-Equivalent API call:
-
-```bash
-curl -s -X POST http://localhost:8000/api/contents/<content-id>/approve
-```
-
-### 3. Compose Check
-
-```bash
-just compose-one-shot <idea-id> mastodon
-```
-
-A headed Chromium window opens with the operator's saved profile, the composer
-receives the draft word by word, and the process exits without clicking submit.
-A `composed` row is recorded in `post_history` with a screenshot.
-
-### 4. Publish One Approved Draft
-
-```bash
-# .env: PUBLISH_ENABLED=true
-uv run autonomedia-ideas publish <content-id>
-# or
-curl -s -X POST http://localhost:8000/api/contents/<content-id>/publish
-# -> 202 {"content_id":"...","status":"publishing","attempt":"scheduled"}
-```
-
-Or press `Publish now` on the approved row in Contents. The response is
-immediate; the run happens in the background. `GET /api/ideas/{id}/posts`
-shows the attempt:
-
-- `published` — permalink stored in `published_url`, observed text and
-  screenshot in `post_history`.
-- `needs_review` — the click was made but the result could not be proven.
-  Inspect the screenshot, fix the cause, clear the halt, then retry explicitly.
-- `needs_auth` — the profile is not green; run `just connect mastodon`.
-
-### 5. Run the Scheduler in Dry Mode
-
-```bash
-uv run autonomedia-ideas settings set scheduler_mode dry   # or: Settings page
-just start
-curl -s http://127.0.0.1:8000/api/schedule | jq '.selected, .halted'
-```
-
-A dry tick logs the selected content and changes nothing. Set
-`SCHEDULER_MODE=live` and `PUBLISH_ENABLED=true` only when the queue has been
-reviewed.
-
-### 6. Brand Handles and Re-render
-
-```bash
-# One brand, one handle per platform
-curl -s -X POST http://localhost:8000/api/brands \
-  -H 'content-type: application/json' \
-  -d '{"key": "openai", "display_name": "OpenAI"}'
-curl -s -X PUT http://localhost:8000/api/brands/openai/handles/mastodon \
-  -H 'content-type: application/json' \
-  -d '{"username": "@openai", "profile_url": "https://example.social/@openai"}'
-```
-
-Write `Launching with {{brand:openai}} today.` in an idea body. Generation
-resolves the token per target platform, so the same idea can mention different
-accounts on Mastodon and X. A known brand with no handle for a platform gets its
-display-name hashtag; unknown keys show `⟨unresolved:key⟩` and block publishing
-with a `409`. If a handle changes, update it in the Brands view and press
-**Re-render** on the affected draft (or call
-`POST /api/contents/<idea>/mastodon/rerender`); the new spec is unapproved and
-the old rows remain.
-
----
-
-## Where things are
 
 | Path | Holds |
 |---|---|
-| `src/autonomedia/` | store, scheduler, session plane, platform handlers, FastAPI app, CLIs |
-| `frontend/` | the rail UI (`public/index.html`, `static/app.js`); no build step |
-| `docs/SPEC.md` | the current functional contract |
-| `docs/WORKFLOW.md` | increments, gates, closure, archival policy |
-| `docs/PLAYBOOK.md` | operator procedures, verification, failure modes |
-| `docs/DATA.md` | schema, including the brand ledger |
-| `docs/archive/M24-closure.md` | latest closure record: brand ledger, with acceptance evidence |
+| `src/autonomedia/core/` | store, migrations, settings, sessions, status vocabulary |
+| `src/autonomedia/content/` | drafting, rendering, brand resolution, checks |
+| `src/autonomedia/apis/` | official-API clients |
+| `src/autonomedia/platforms/`, `browser/` | Playwright handlers and the session plane |
 | `src/autonomedia/publish/` | the one publish path |
-| `src/autonomedia/content/brands.py` | explicit brand-token resolution and unresolved warnings |
-| `plans/autonomedia-mvp-plan-v4.md` | M20–M23 plan of record |
-| `docs/specs/M24S1.md` | M24 brand-ledger implementation contract |
-| `_archive/` | frozen history (pre-M18 code, docs, tests); never imported |
+| `src/autonomedia/research/` | hot-topic sources, dedupe, clustering |
+| `src/autonomedia/web/`, `frontend/` | API routers and the dashboard (no build step) |
+| `docs/` | spec, playbook, data model, changelog, workflow |
+| `_archive/` | frozen history; never imported |
 
-Version `0.16.0`. Everything outside `_archive/` describes the shipped runtime;
-`_archive/` describes the retired publishing system and must not be read as
-current behaviour.
+## Development
+
+```bash
+just verify      # ruff, mypy, unit, simulation, integration and e2e tests
+```
+
+- Use `uv run <cmd>`; never bare `python`, `pip` or `pytest`.
+- Changes are spec-driven: [docs/SPEC.md](docs/SPEC.md) holds the invariants,
+  [docs/WORKFLOW.md](docs/WORKFLOW.md) the process, and
+  [docs/CHANGELOG.md](docs/CHANGELOG.md) what changed.
+- Tests never touch a real account or the operator's database; API clients are
+  tested against mocked transports.
+- Platform isolation: no shared profiles, cookies or selectors between
+  platforms; submit selectors live only in `publish/`.
+
+| Document | Covers |
+|---|---|
+| [docs/SPEC.md](docs/SPEC.md) | functional contract and invariants |
+| [docs/PLAYBOOK.md](docs/PLAYBOOK.md) | operator procedures, platform setup, failure modes |
+| [docs/DATA.md](docs/DATA.md) | database schema |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | direction |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | version history |
