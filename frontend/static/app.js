@@ -159,7 +159,7 @@ function platformCard(row, typedHandles, firstPost) {
     path.className = 'muted';
     if (row.transport === 'api') {
         // Official API (Settings > Publishing): no browser profile is used.
-        path.textContent = 'posts through the official API';
+        path.textContent = row.via ? `posts through ${row.via}` : 'posts through the official API';
         card.classList.add('platform-card--api');
     } else {
         path.textContent = row.profile_path;

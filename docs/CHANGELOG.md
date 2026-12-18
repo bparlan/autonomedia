@@ -1,6 +1,16 @@
 ## [Unreleased]
 
 ### Added
+- A browser-automation caution: a README section ("Use With Caution") and a note on the
+  Platforms page stating the account and terms-of-service risks, and that X bans scripting its
+  website.
+- Threads posts through its own official API (`THREADS_ACCESS_TOKEN`, optional
+  `THREADS_APP_SECRET` to exchange a one-hour token); the token is refreshed weekly and kept in
+  `runtime/api_tokens/threads.json`.
+- X, LinkedIn and Facebook Pages can post through Buffer's API (`BUFFER_API_KEY`;
+  Settings → Publishing → *Post through the official API* → "X via Buffer" and so on). Posts are
+  shared at once on the platform's Buffer channel and recorded with the network's post link; the
+  Platforms card says "posts through Buffer".
 - Official-API posting for Mastodon and Bluesky (Settings → Publishing → *Post through the
   official API*). Posts, sign-in checks and read-back use the platform's API instead of a
   browser; credentials live in `.env` (`MASTODON_ACCESS_TOKEN`; `BLUESKY_HANDLE`,
@@ -19,6 +29,9 @@
   an inline editor.
 
 ### Changed
+- README rewritten for Darkwire: what it does, how each platform posts, quick start, daily use,
+  safety model; no operator-specific data or stale milestone references. The repository is now
+  github.com/bparlan/darkwire.
 - The exported posts CSV (`docs/*.csv`) is no longer tracked; operator data stays local.
 - A known brand with no handle for a platform now renders its stored baseline
   hashtag (for example `#Kalshi`) instead of `⟨unresolved:<key>⟩`. An unknown

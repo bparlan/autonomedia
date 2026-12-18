@@ -149,6 +149,7 @@ def _api_state(
         "source": "api",
         "age_hours": None,
         "transport": apis.API,
+        "via": apis.via(platform),
     }
     gap = apis.missing(platform)
     if gap:

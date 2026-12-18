@@ -1,0 +1,284 @@
+"""Threads' official API: post text to your own account, free (250 posts a day).
+
+Setup (Meta's developer dashboard): create an app with the *Access the Threads
+API* use case and the permissions ``threads_basic`` and
+``threads_content_publish``; add yourself under App roles as a *Threads
+Tester* and accept the invite in Threads (Settings > Account > Website
+permissions). Generate a token for your account and put it in ``.env`` as
+``THREADS_ACCESS_TOKEN``. A short-lived token (one hour) is exchanged for a
+60-day one when ``THREADS_APP_SECRET`` is also set.
+
+A long-lived token is refreshed here, at most once a week, and kept in
+``runtime/api_tokens/threads.json`` (never in git); a new token in ``.env``
+replaces it. A post is a container created first, then published: until the
+publish call, nothing is visible, so any refusal before it posted nothing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from autonomedia.apis import ApiError, AuthError, Posted
+from autonomedia.core.config import settings
+
+logger = logging.getLogger("autonomedia.apis.threads")
+
+BASE = "https://graph.threads.net"
+VERSION = "v1.0"
+REFRESH_EVERY = timedelta(days=7)
+MIN_TOKEN_AGE = timedelta(hours=24)
+# A text container is usually ready at once; wait up to ~30 s as Meta advises.
+READY_INTERVAL = 3.0
+READY_TRIES = 10
+# Graph error codes: 190 bad/expired token, 10 and 200-299 missing permission.
+AUTH_CODES = {190, 10}
+RATE_CODES = {4, 17, 32, 613}
+POST_FIELDS = "id,permalink,text,timestamp,username"
+
+
+# --- the token -------------------------------------------------------------------
+def store_path() -> Path:
+    return settings.db_path.parent / "api_tokens" / "threads.json"
+
+
+def _seed_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()[:16]
+
+
+def _read_store() -> dict[str, Any]:
+    try:
+        data = json.loads(store_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_store(data: dict[str, Any]) -> None:
+    path = store_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _parse(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def current() -> dict[str, Any]:
+    """The token record in use; a new ``.env`` token starts a fresh one."""
+    seed = settings.threads_access_token
+    store = _read_store()
+    if store.get("seed") != _seed_hash(seed) or not store.get("access_token"):
+        store = {
+            "seed": _seed_hash(seed),
+            "access_token": seed,
+            "since": _now().isoformat(),
+            "exchanged": False,
+        }
+        _write_store(store)
+    return store
+
+
+def _token() -> str:
+    return str(current()["access_token"])
+
+
+async def keep_fresh(client: httpx.AsyncClient) -> None:
+    """Exchange a short-lived token once; refresh a long-lived one weekly.
+
+    Failures are logged, never raised: the token in hand may still work, and
+    the call that follows reports whether it does.
+    """
+    store = current()
+    secret = settings.threads_app_secret
+    if secret and not store.get("exchanged"):
+        response = await client.get(
+            f"{BASE}/access_token",
+            params={
+                "grant_type": "th_exchange_token",
+                "client_secret": secret,
+                "access_token": store["access_token"],
+            },
+        )
+        store["exchanged"] = True  # tried once; a long-lived token refuses it
+        if response.status_code == 200 and response.json().get("access_token"):
+            store.update(
+                access_token=response.json()["access_token"], since=_now().isoformat()
+            )
+            logger.info("threads token exchanged for a long-lived one")
+        _write_store(store)
+        return
+    since = _parse(store.get("since")) or _now()
+    if _now() - since < max(REFRESH_EVERY, MIN_TOKEN_AGE):
+        return
+    response = await client.get(
+        f"{BASE}/refresh_access_token",
+        params={
+            "grant_type": "th_refresh_token",
+            "access_token": store["access_token"],
+        },
+    )
+    fresh = response.json().get("access_token") if response.status_code == 200 else None
+    if fresh:
+        store.update(access_token=fresh, since=_now().isoformat())
+        _write_store(store)
+        logger.info("threads token refreshed")
+    else:
+        logger.warning(
+            "threads token refresh failed",
+            extra={"status": response.status_code, "body": response.text[:200]},
+        )
+
+
+# --- requests --------------------------------------------------------------------
+def graph_check(response: httpx.Response, what: str) -> dict[str, Any]:
+    """The JSON body of a success, or the matching error (Graph error shape)."""
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    error = body.get("error")
+    if response.status_code < 400 and not error:
+        return body
+    error = error if isinstance(error, dict) else {}
+    code = error.get("code")
+    message = str(error.get("error_user_msg") or error.get("message") or "")[:200]
+    detail = f"HTTP {response.status_code}" + (f" ({message})" if message else "")
+    if (
+        response.status_code in (401, 403)
+        or code in AUTH_CODES
+        or (isinstance(code, int) and 200 <= code <= 299)
+    ):
+        raise AuthError(f"{what}: Threads refused the token: {detail}", 401)
+    if code in RATE_CODES or response.status_code == 429:
+        raise ApiError(f"{what}: Threads rate limit: {detail}", 429)
+    status = response.status_code if response.status_code >= 400 else None
+    raise ApiError(f"{what}: {detail}", status)
+
+
+async def _get(
+    client: httpx.AsyncClient, path: str, params: dict[str, str], what: str
+) -> dict[str, Any]:
+    response = await client.get(
+        f"{BASE}/{VERSION}/{path}", params={**params, "access_token": _token()}
+    )
+    return graph_check(response, what)
+
+
+async def _post(
+    client: httpx.AsyncClient, path: str, data: dict[str, str], what: str
+) -> dict[str, Any]:
+    response = await client.post(
+        f"{BASE}/{VERSION}/{path}", data={**data, "access_token": _token()}
+    )
+    return graph_check(response, what)
+
+
+class ThreadsClient:
+    def missing(self) -> str | None:
+        if not settings.threads_access_token:
+            return "THREADS_ACCESS_TOKEN is not set in .env"
+        return None
+
+    async def _me(self, client: httpx.AsyncClient) -> dict[str, Any]:
+        await keep_fresh(client)
+        me = await _get(
+            client, "me", {"fields": "id,username"}, "Threads sign-in check"
+        )
+        if not me.get("id"):
+            raise AuthError("Threads sign-in check: no account in the answer")
+        return me
+
+    async def verify(self, client: httpx.AsyncClient) -> str:
+        return f"@{(await self._me(client)).get('username', '')}"
+
+    async def publish(self, client: httpx.AsyncClient, text: str, key: str) -> Posted:
+        me = await self._me(client)
+        user = str(me["id"])
+        container = await _post(
+            client,
+            f"{user}/threads",
+            {"media_type": "TEXT", "text": text},
+            "Threads post (create)",
+        )
+        creation_id = str(container.get("id") or "")
+        if not creation_id:
+            # No container: nothing can have been published.
+            raise ApiError("Threads post (create): the answer has no id", 422)
+        await self._wait_ready(client, creation_id)
+        # From here the post may go live: a lost answer is unclear, not failed.
+        published = await _post(
+            client,
+            f"{user}/threads_publish",
+            {"creation_id": creation_id},
+            "Threads post (publish)",
+        )
+        media_id = str(published.get("id") or "")
+        if not media_id:
+            raise ApiError("Threads post (publish): the answer has no post id", None)
+        try:
+            post = await _get(client, media_id, {"fields": POST_FIELDS}, "Threads read")
+        except (ApiError, httpx.HTTPError):
+            post = {}
+        url = str(post.get("permalink") or "")
+        if not url:
+            url = f"https://www.threads.com/@{me.get('username', '')}"
+        return Posted(
+            post_id=media_id,
+            url=url,
+            text=str(post.get("text") or text),
+            raw={
+                "creation_id": creation_id,
+                "media_id": media_id,
+                "permalink_reported": bool(post.get("permalink")),
+                "timestamp": post.get("timestamp"),
+                "attempt_key": key,
+            },
+        )
+
+    async def _wait_ready(self, client: httpx.AsyncClient, creation_id: str) -> None:
+        status = ""
+        for attempt in range(READY_TRIES):
+            info = await _get(
+                client,
+                creation_id,
+                {"fields": "status,error_message"},
+                "Threads post (status)",
+            )
+            status = str(info.get("status") or "")
+            if status in ("FINISHED", "PUBLISHED"):
+                return
+            if status in ("ERROR", "EXPIRED"):
+                reason = info.get("error_message") or status
+                raise ApiError(f"Threads refused the post: {reason}", 422)
+            if attempt < READY_TRIES - 1:
+                await asyncio.sleep(READY_INTERVAL)
+        # Never published: the container expires by itself within a day.
+        raise ApiError(f"Threads post not ready to publish (still {status!r})", 422)
+
+    async def fetch(self, client: httpx.AsyncClient, post_id: str) -> str:
+        post = await _get(client, post_id, {"fields": "text"}, "Threads read-back")
+        return str(post.get("text") or "")
+
+
+CLIENT = ThreadsClient()

@@ -246,6 +246,22 @@ class Settings:
         return url.rstrip("/")
 
     @property
+    def threads_access_token(self) -> str:
+        return os.getenv("THREADS_ACCESS_TOKEN", "").strip()
+
+    @property
+    def threads_app_secret(self) -> str:
+        return os.getenv("THREADS_APP_SECRET", "").strip()
+
+    @property
+    def buffer_api_key(self) -> str:
+        return os.getenv("BUFFER_API_KEY", "").strip()
+
+    @property
+    def buffer_channels(self) -> str:
+        return os.getenv("BUFFER_CHANNELS", "").strip()
+
+    @property
     def research_sources(self) -> frozenset[str]:
         return frozenset(registry.get("research_sources"))
 

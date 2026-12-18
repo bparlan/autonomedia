@@ -2,7 +2,8 @@
 
 A platform listed in the ``api_platforms`` setting talks to its official API
 instead of driving a browser (:func:`transport`). Each client module
-(``mastodon``, ``bluesky``) offers the same three calls on an
+(``mastodon``, ``bluesky``, ``threads``, and ``buffer`` for X, LinkedIn and
+Facebook Pages through Buffer) offers the same three calls on an
 ``httpx.AsyncClient``:
 
 * ``verify(client)`` -> the account handle, or :class:`AuthError`;
@@ -71,9 +72,21 @@ class Client(Protocol):
 
 
 def clients() -> dict[str, Client]:
-    from autonomedia.apis import bluesky, mastodon
+    from autonomedia.apis import bluesky, buffer, mastodon, threads
 
-    return {"mastodon": mastodon.CLIENT, "bluesky": bluesky.CLIENT}
+    return {
+        "mastodon": mastodon.CLIENT,
+        "bluesky": bluesky.CLIENT,
+        "threads": threads.CLIENT,
+        **buffer.CLIENTS,
+    }
+
+
+def via(platform: str) -> str:
+    """The service in between, when the API is not the platform's own."""
+    from autonomedia.apis import buffer
+
+    return "Buffer" if platform in buffer.SERVICES else ""
 
 
 def transport(platform: str) -> str:
@@ -255,4 +268,5 @@ __all__ = [
     "publish",
     "transport",
     "uses_api",
+    "via",
 ]

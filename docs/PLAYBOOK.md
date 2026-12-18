@@ -425,11 +425,13 @@ uv run autonomedia-ideas redraft-strays             # redraft each exact variant
 A redraft that comes back as `template` is your idea text rendered verbatim
 (the model gateway did not answer); redraft it again later for a rewrite.
 
-## Posting through the official API (Mastodon, Bluesky)
+## Posting through the official API (Mastodon, Bluesky, Threads, Buffer)
 
-Mastodon and Bluesky can post through their own official APIs instead of a
-browser: within the platforms' rules, faster, and with nothing to break when
-a page changes. LinkedIn, X and the others keep the browser for now.
+Mastodon, Bluesky and Threads can post through their own official APIs
+instead of a browser: within the platforms' rules, faster, and with nothing to
+break when a page changes. X, LinkedIn and a Facebook Page can post through
+**Buffer**, which posts through each network's official API: the account sees
+ordinary Buffer use, and X's paid API costs you nothing.
 
 1. **Mastodon:** on your instance, Preferences → Development → New
    application. Scopes: `read:accounts read:statuses read:notifications
@@ -438,11 +440,38 @@ a page changes. LinkedIn, X and the others keep the browser for now.
 2. **Bluesky:** Settings → Privacy and security → App passwords → Add. Put
    `BLUESKY_HANDLE=you.bsky.social` and `BLUESKY_APP_PASSWORD=` in `.env`.
    Never use your account password.
-3. Restart the app (it reads `.env` at start).
-4. Settings → Publishing → **Post through the official API**: tick the
-   platform and save.
-5. Platforms → **Check** on its card: it calls the API and should come back
-   green with your handle. The card now says "posts through the official API".
+3. **Threads:** at developers.facebook.com create an app with the *Access
+   the Threads API* use case and the permissions `threads_basic` and
+   `threads_content_publish`. Under App roles → Roles, add yourself as a
+   *Threads Tester*, then accept it in Threads (Settings → Account → Website
+   permissions). Generate a token for your account and put it in `.env` as
+   `THREADS_ACCESS_TOKEN=`. If it is a one-hour token, also set
+   `THREADS_APP_SECRET=` (App settings → Basic → Threads app secret) and
+   Darkwire exchanges it once for a 60-day token. Darkwire refreshes the token
+   weekly and keeps the current one in `runtime/api_tokens/threads.json`;
+   putting a new token in `.env` replaces it. Threads posts are limited to 500
+   characters, 5 links and 250 posts a day.
+4. **Buffer (X, LinkedIn, Facebook Page):** connect each network in
+   Buffer (publish.buffer.com; the free plan allows 3 channels, so don't spend
+   one on Mastodon or Bluesky, which post directly). Then Settings → API →
+   create a key and put it in `.env` as `BUFFER_API_KEY=`. If Buffer holds two
+   channels of one network, name the one to use:
+   `BUFFER_CHANNELS=x=<channel id>`; the Check button lists the ids.
+5. Restart the app (it reads `.env` at start).
+6. Settings → Publishing → **Post through the official API**: tick the
+   platform ("X via Buffer" and so on) and save.
+7. Platforms → **Check** on its card: it calls the API and should come back
+   green with your handle. The card now says "posts through the official API"
+   (or "posts through Buffer").
+
+Through Buffer, a post is sent at once (*share now*): Darkwire's scheduler
+still decides when, and Buffer's queue (10 scheduled posts per channel on the
+free plan) never fills. Darkwire waits up to about 45 s for Buffer to report
+the post sent and records the post's own link. If Buffer reports an error
+(for example X refusing a duplicate), nothing was posted. If it is still
+sending after the wait, the result is *needs review*: look at Buffer's Sent
+tab before retrying. The free plan allows 600 API requests a day; one post
+uses about five.
 
 Publishing then works as before (approve → Publish now or the scheduler); the
 proof link comes from the API's answer and the post is read back. A refusal

@@ -1,0 +1,221 @@
+"""Buffer transport: X, LinkedIn, Threads and Facebook Pages through Buffer's API.
+
+Every request goes to an ``httpx.MockTransport``: nothing reaches Buffer.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+import httpx
+import pytest
+
+from autonomedia import apis
+from autonomedia.apis import buffer
+from autonomedia.core import sessions
+from autonomedia.core.config import registry
+from autonomedia.core.database import init_db
+from autonomedia.core.status import FAILED, NEEDS_AUTH, NEEDS_REVIEW, PUBLISHED
+
+X_CHANNEL = {
+    "id": "ch-x",
+    "name": "darkwire",
+    "displayName": "Darkwire",
+    "service": "twitter",
+    "isDisconnected": False,
+    "isLocked": False,
+    "externalLink": "https://x.com/darkwire",
+}
+LI_CHANNEL = {**X_CHANNEL, "id": "ch-li", "service": "linkedin", "name": "dw"}
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch, tmp_path):
+    init_db()
+    monkeypatch.setattr(apis, "EVIDENCE_DIR", tmp_path / "evidence")
+    monkeypatch.setattr(buffer, "POLL_INTERVAL", 0)
+    monkeypatch.setenv("BUFFER_API_KEY", "buf-key")
+    monkeypatch.delenv("BUFFER_CHANNELS", raising=False)
+    registry.save({"api_platforms": ["x", "linkedin"]})
+
+
+def _buffer(
+    channels: list[dict[str, Any]] | None = None,
+    create: dict[str, Any] | None = None,
+    reads: list[dict[str, Any]] | None = None,
+    status: int = 200,
+):
+    """A transport answering Buffer's GraphQL operations; ``seen`` records bodies."""
+    seen: list[dict[str, Any]] = []
+    queue = list(reads or [])
+
+    def route(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append({"auth": request.headers.get("Authorization"), **body})
+        if status != 200:
+            return httpx.Response(status, json={"errors": [{"message": "no"}]})
+        query = body["query"]
+        if "organizations" in query:
+            data: dict[str, Any] = {"account": {"organizations": [{"id": "org-1"}]}}
+        elif "channels(" in query:
+            data = {
+                "channels": channels
+                if channels is not None
+                else [X_CHANNEL, LI_CHANNEL]
+            }
+        elif "createPost" in query:
+            data = {"createPost": create}
+        else:
+            post = queue.pop(0) if len(queue) > 1 else (queue[0] if queue else {})
+            data = {"post": post}
+        return httpx.Response(200, json={"data": data})
+
+    return httpx.MockTransport(route), seen
+
+
+def _publish(transport, platform: str = "x", text: str = "hello wire"):
+    return asyncio.run(
+        apis.publish(platform, text, "k-1", transport_override=transport)
+    )
+
+
+SENT = {
+    "id": "p-1",
+    "status": "sent",
+    "text": "hello wire",
+    "externalLink": "https://x.com/darkwire/status/1",
+    "sentAt": "2026-12-18T10:00:00Z",
+}
+
+
+def test_publish_shares_now_on_the_platform_channel_and_reads_the_post_link():
+    transport, seen = _buffer(
+        create={
+            "__typename": "PostActionSuccess",
+            "post": {"id": "p-1", "status": "sending", "text": "hello wire"},
+        },
+        reads=[{"id": "p-1", "status": "sending"}, SENT, SENT],
+    )
+    result = _publish(transport)
+    assert result["status"] == PUBLISHED
+    assert result["url"] == "https://x.com/darkwire/status/1"
+    assert result["observed_text"] == "hello wire"
+    create = next(s for s in seen if "createPost" in s["query"])
+    assert create["auth"] == "Bearer buf-key"
+    assert create["variables"]["input"] == {
+        "channelId": "ch-x",
+        "text": "hello wire",
+        "schedulingType": "automatic",
+        "mode": "shareNow",
+        "source": "darkwire",
+    }
+
+
+def test_linkedin_uses_its_own_channel():
+    transport, seen = _buffer(
+        create={"__typename": "PostActionSuccess", "post": {**SENT, "id": "p-2"}},
+        reads=[{**SENT, "id": "p-2"}],
+    )
+    assert _publish(transport, "linkedin")["status"] == PUBLISHED
+    create = next(s for s in seen if "createPost" in s["query"])
+    assert create["variables"]["input"]["channelId"] == "ch-li"
+
+
+@pytest.mark.parametrize(
+    "kind", ["InvalidInputError", "LimitReachedError", "NotFoundError"]
+)
+def test_a_refused_post_failed_and_posted_nothing(kind):
+    transport, _ = _buffer(create={"__typename": kind, "message": "too long"})
+    result = _publish(transport)
+    assert result["status"] == FAILED
+    assert "too long" in result["error"]
+
+
+def test_the_network_refusing_through_buffer_is_failed():
+    transport, _ = _buffer(
+        create={
+            "__typename": "PostActionSuccess",
+            "post": {"id": "p-3", "status": "sending"},
+        },
+        reads=[{"id": "p-3", "status": "error", "error": {"message": "duplicate"}}],
+    )
+    result = _publish(transport)
+    assert result["status"] == FAILED
+    assert "duplicate" in result["error"]
+
+
+def test_still_sending_after_the_wait_needs_review(monkeypatch):
+    monkeypatch.setattr(buffer, "POLL_TRIES", 2)
+    transport, _ = _buffer(
+        create={
+            "__typename": "PostActionSuccess",
+            "post": {"id": "p-4", "status": "sending"},
+        },
+        reads=[{"id": "p-4", "status": "sending"}],
+    )
+    result = _publish(transport)
+    assert result["status"] == NEEDS_REVIEW
+    assert "p-4" in result["error"]
+
+
+def test_unexpected_buffer_error_needs_review():
+    transport, _ = _buffer(create={"__typename": "UnexpectedError", "message": "boom"})
+    assert _publish(transport)["status"] == NEEDS_REVIEW
+
+
+def test_refused_key_needs_auth():
+    transport, _ = _buffer(status=401)
+    assert _publish(transport)["status"] == NEEDS_AUTH
+
+
+def test_rate_limit_failed_and_nothing_sent():
+    transport, _ = _buffer(status=429)
+    assert _publish(transport)["status"] == FAILED
+
+
+def test_missing_key_needs_auth(monkeypatch):
+    monkeypatch.delenv("BUFFER_API_KEY")
+    assert _publish(None)["status"] == NEEDS_AUTH
+
+
+@pytest.mark.parametrize(
+    "channels, expected",
+    [
+        ([], "no twitter channel"),
+        ([{**X_CHANNEL, "isDisconnected": True}], "disconnected"),
+        ([{**X_CHANNEL, "isLocked": True}], "locked"),
+        ([X_CHANNEL, {**X_CHANNEL, "id": "ch-x2", "name": "other"}], "BUFFER_CHANNELS"),
+    ],
+)
+def test_probe_explains_an_unusable_channel(channels, expected):
+    transport, _ = _buffer(channels=channels)
+    result = asyncio.run(apis.probe("x", transport_override=transport))
+    assert result["live"] is False
+    assert expected in result["reason"]
+
+
+def test_buffer_channels_picks_one_of_two(monkeypatch):
+    monkeypatch.setenv("BUFFER_CHANNELS", "x=ch-x2")
+    transport, _ = _buffer(
+        channels=[X_CHANNEL, {**X_CHANNEL, "id": "ch-x2", "name": "other"}]
+    )
+    result = asyncio.run(apis.probe("x", transport_override=transport))
+    assert result["live"] is True
+    assert result["handle"] == "@other"
+
+
+def test_probe_records_the_handle_and_session_says_via_buffer():
+    transport, _ = _buffer()
+    result = asyncio.run(apis.probe("x", transport_override=transport))
+    assert result["live"] is True and result["handle"] == "@darkwire"
+    state = sessions.session_state("x")
+    assert state["transport"] == apis.API
+    assert state["via"] == "Buffer"
+
+
+def test_x_stays_on_the_browser_when_not_switched():
+    registry.save({"api_platforms": []})
+    assert not apis.uses_api("x")
+    assert sessions.session_state("x").get("transport", apis.BROWSER) == apis.BROWSER

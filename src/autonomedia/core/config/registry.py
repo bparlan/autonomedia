@@ -73,7 +73,15 @@ RESEARCH_SOURCES = {
     "bluesky": "Bluesky trending",
 }
 # Platforms with an official-API transport (``autonomedia/apis``).
-API_PLATFORMS = {"mastodon": "Mastodon", "bluesky": "Bluesky"}
+# X, LinkedIn and Facebook Pages go through Buffer's API (apis/buffer).
+API_PLATFORMS = {
+    "mastodon": "Mastodon",
+    "bluesky": "Bluesky",
+    "x": "X via Buffer",
+    "linkedin": "LinkedIn via Buffer",
+    "threads": "Threads",
+    "facebook_pages": "Facebook Page via Buffer",
+}
 LIST_MAX_ITEMS = 30
 LIST_ITEM_MAX_CHARS = 80
 
@@ -151,7 +159,9 @@ REGISTRY: tuple[SettingSpec, ...] = (
         "These platforms post, check their sign-in and read engagement through "
         "their official API instead of the browser. The credentials stay in .env: "
         "MASTODON_ACCESS_TOKEN for Mastodon; BLUESKY_HANDLE and "
-        "BLUESKY_APP_PASSWORD for Bluesky.",
+        "BLUESKY_APP_PASSWORD for Bluesky; THREADS_ACCESS_TOKEN for Threads; "
+        "BUFFER_API_KEY for the platforms "
+        "posted via Buffer (connect each one in Buffer first).",
         "options",
         frozenset(),
         choices=tuple(API_PLATFORMS),

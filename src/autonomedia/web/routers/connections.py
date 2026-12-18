@@ -54,6 +54,7 @@ def _row(platform: str, connection: dict[str, Any] | None = None) -> dict[str, A
         "handle": state["handle"],
         "verified_at": state["verified_at"],
         "transport": state.get("transport", "browser"),
+        "via": state.get("via", ""),
     }
 
 
