@@ -172,6 +172,13 @@
         .first-post-steps li.done .first-post-mark { color: var(--success); }
         .first-post-steps li.pending .first-post-mark { color: var(--faint); }
         .first-post-detail { grid-column: 2 / -1; grid-row: 2; font-size: 0.7rem; overflow-wrap: anywhere; }
+        .automation-caution {
+            margin: 0.5rem 0 1rem;
+            padding: 0.4rem 0.6rem;
+            border-left: 2px solid var(--warning);
+            color: var(--warning);
+            font-size: 0.8rem;
+        }
         .first-post-help { grid-column: 2 / -1; color: var(--warning); font-size: 0.72rem; }
         .first-post-link { grid-column: 3; grid-row: 1; color: var(--accent); }
         .publish-note { font-size: 0.75rem; color: var(--muted); }
