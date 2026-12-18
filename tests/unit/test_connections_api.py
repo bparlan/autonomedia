@@ -74,6 +74,7 @@ def test_roster_lists_every_declared_platform(client):
     assert [row["platform"] for row in rows] == [
         "bluesky",
         "facebook_pages",
+        "farcaster",
         "linkedin",
         "mastodon",
         "threads",
@@ -127,6 +128,7 @@ def test_delete_connection_removes_only_that_platform(client):
     assert [row["platform"] for row in database.list_connections()] == [
         "bluesky",
         "facebook_pages",
+        "farcaster",
         "linkedin",
         "threads",
         "x",

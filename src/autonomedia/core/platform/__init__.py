@@ -19,6 +19,7 @@ def _get_handlers():
     from autonomedia.platforms.facebook_pages.task_handler import (
         FacebookPagesHandler,
     )
+    from autonomedia.platforms.farcaster.task_handler import FarcasterHandler
     from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
     from autonomedia.platforms.mastodon.task_handler import MastodonHandler
     from autonomedia.platforms.threads.task_handler import ThreadsHandler
@@ -27,6 +28,7 @@ def _get_handlers():
     return {
         "bluesky": BlueskyHandler,
         "facebook_pages": FacebookPagesHandler,
+        "farcaster": FarcasterHandler,
         "linkedin": LinkedInHandler,
         "mastodon": MastodonHandler,
         "threads": ThreadsHandler,

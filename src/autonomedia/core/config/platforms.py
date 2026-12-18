@@ -93,6 +93,15 @@ PLATFORM_META: dict[str, PlatformSpec] = {
         blurb="Page posts for your business presence.",
         handle_placeholder="your-page",
     ),
+    "farcaster": PlatformSpec(
+        name="farcaster",
+        label="Farcaster",
+        login_url="https://farcaster.xyz",
+        available=True,
+        connectable=True,
+        blurb="Open social protocol, posted through Neynar's API. Up to 320 bytes.",
+        handle_placeholder="@you",
+    ),
 }
 
 PLATFORMS: tuple[str, ...] = tuple(

@@ -20,6 +20,7 @@ PLATFORMS = (
     "Threads",
     "Bluesky",
     "Facebook Pages",
+    "Farcaster",
 )
 
 

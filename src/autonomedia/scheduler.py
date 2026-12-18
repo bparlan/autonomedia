@@ -49,6 +49,7 @@ from autonomedia.core.status import (
 )
 from autonomedia.platforms.bluesky.task_handler import BlueskyHandler
 from autonomedia.platforms.facebook_pages.task_handler import FacebookPagesHandler
+from autonomedia.platforms.farcaster.task_handler import FarcasterHandler
 from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
 from autonomedia.platforms.mastodon.task_handler import MastodonHandler
 from autonomedia.platforms.threads.task_handler import ThreadsHandler
@@ -59,6 +60,7 @@ logger = logging.getLogger("autonomedia.scheduler")
 HandlerType = (
     type[BlueskyHandler]
     | type[FacebookPagesHandler]
+    | type[FarcasterHandler]
     | type[LinkedInHandler]
     | type[MastodonHandler]
     | type[ThreadsHandler]
@@ -71,6 +73,7 @@ HANDLERS: dict[str, HandlerType] = {
     "bluesky": BlueskyHandler,
     "threads": ThreadsHandler,
     "facebook_pages": FacebookPagesHandler,
+    "farcaster": FarcasterHandler,
 }
 
 Publisher = Callable[[str, str], Awaitable[dict[str, Any]]]
@@ -632,6 +635,7 @@ def rank_eligible(
     eligible = [row for row in rows if row["eligible"]]
     for row in eligible:
         row["turn_seed"] = turn_seed(day, row["platform"])
+
     def urgency(row: dict[str, Any]) -> tuple[int, float]:
         days = row["overdue_days"]
         if days is not None:

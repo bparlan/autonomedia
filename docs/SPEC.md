@@ -292,7 +292,8 @@ These are requirements, not descriptions; each has a test in
   `ideas.source_topic_id` (`tests/unit/test_research_pipeline.py`,
   `tests/unit/test_research_sources.py`, `tests/e2e/use_cases/test_topics.py`).
 - **INV-39 — Official APIs where the platform offers one.** A platform in the `api_platforms`
-  setting (Mastodon, Bluesky, Threads; X, LinkedIn, Facebook Pages via Buffer) posts, checks its
+  setting (Mastodon, Bluesky, Threads; X, LinkedIn, Facebook Pages via Buffer), and Farcaster
+  always (API-only, through Neynar, no browser path), posts, checks its
   sign-in and reads back through its official API
   (`autonomedia/apis`), never a browser; its credentials are secrets in `.env` only. Its session
   is `uninitialized` until the credentials are set, `stale` until one API check, then green or
@@ -306,13 +307,19 @@ These are requirements, not descriptions; each has a test in
   their official route (Buffer posts through each network's API): one `shareNow` post on the
   platform's Buffer channel, waited on until Buffer reports it `sent` with the network's post
   link; Buffer reporting `error` is `failed`, still `sending` after the wait is `needs_review`
-  (`tests/unit/test_apis_buffer.py`).
+  (`tests/unit/test_apis_buffer.py`). A Farcaster cast carries Neynar's `idem` key per attempt
+  and is refused before sending when over 320 bytes; its signer must be `approved`, otherwise
+  `needs_auth`. The signer is made once by `autonomedia-ideas farcaster-signer`, which reads the
+  signing account's recovery phrase from a hidden prompt, refuses one that is not the custody key
+  of the given fid, and stores nothing but prints the signer uuid
+  (`tests/unit/test_apis_farcaster.py`).
 - **INV-40 — Engagement is read, never acted on.** For every platform whose API credentials
   are set, the `engagement` job reads the numbers (likes, reposts, replies, quotes, views) of
   posts published within `engagement_window_days`, matched by `post_history.external_id` (or,
   for older Mastodon and Bluesky posts, the id in their link), and stores the newest reading per
   post; and it stores each reply, mention and quote once per platform and id in the inbox. A
-  failing read is recorded with its reason and never changes a session, halts publishing or
+  platform's first read stores the inbox it finds as read (the backlog); later reads add unread
+  items. A failing read is recorded with its reason and never changes a session, halts publishing or
   retries early. Nothing is posted, liked or replied from Darkwire; the inbox links to the item
   on its platform (`tests/unit/test_engagement.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by

@@ -14,6 +14,7 @@ const PLATFORM_NAMES = {
     mastodon: 'Mastodon',
     threads: 'Threads',
     bluesky: 'Bluesky',
+    farcaster: 'Farcaster',
 };
 
 function el(tag, text, className) {

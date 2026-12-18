@@ -425,7 +425,7 @@ uv run autonomedia-ideas redraft-strays             # redraft each exact variant
 A redraft that comes back as `template` is your idea text rendered verbatim
 (the model gateway did not answer); redraft it again later for a rewrite.
 
-## Posting through the official API (Mastodon, Bluesky, Threads, Buffer)
+## Posting through the official API (Mastodon, Bluesky, Threads, Farcaster, Buffer)
 
 Mastodon, Bluesky and Threads can post through their own official APIs
 instead of a browser: within the platforms' rules, faster, and with nothing to
@@ -452,16 +452,34 @@ ordinary Buffer use, and X's paid API costs you nothing.
    weekly and keeps the current one in `runtime/api_tokens/threads.json`;
    putting a new token in `.env` replaces it. Threads posts are limited to 500
    characters, 5 links and 250 posts a day.
-4. **Buffer (X, LinkedIn, Facebook Page):** connect each network in
+4. **Farcaster (through Neynar; always the API, there is no browser path):**
+   create a free account at dev.neynar.com and put its API key in `.env` as
+   `NEYNAR_API_KEY=`. Then make the signer Darkwire casts with, once:
+
+   ```bash
+   uv run autonomedia-ideas farcaster-signer --app-fid <your fid>
+   ```
+
+   It shows the account it will sign as, then asks for that account's
+   recovery phrase in a hidden prompt. The phrase signs one key request in
+   memory and is never stored, logged or sent; a phrase that is not the fid's
+   custody key is refused before anything is sent. Open the link it prints in
+   the Farcaster app on your phone and approve; it then prints
+   `NEYNAR_SIGNER_UUID=…` for `.env`. Neynar sponsors the onchain fee and
+   charges credits (the free plan has 10M a month; a cast costs 150). If you
+   would rather not type your main account's phrase, sign with a separate app
+   account's fid and phrase: you still approve the key from your main account.
+   `--status` shows the current signer. Casts hold 320 bytes, not characters.
+5. **Buffer (X, LinkedIn, Facebook Page):** connect each network in
    Buffer (publish.buffer.com; the free plan allows 3 channels, so don't spend
    one on Mastodon or Bluesky, which post directly). Then Settings → API →
    create a key and put it in `.env` as `BUFFER_API_KEY=`. If Buffer holds two
    channels of one network, name the one to use:
    `BUFFER_CHANNELS=x=<channel id>`; the Check button lists the ids.
-5. Restart the app (it reads `.env` at start).
-6. Settings → Publishing → **Post through the official API**: tick the
+6. Restart the app (it reads `.env` at start).
+7. Settings → Publishing → **Post through the official API**: tick the
    platform ("X via Buffer" and so on) and save.
-7. Platforms → **Check** on its card: it calls the API and should come back
+8. Platforms → **Check** on its card: it calls the API and should come back
    green with your handle. The card now says "posts through the official API"
    (or "posts through Buffer").
 
@@ -491,7 +509,9 @@ Engagement, default 120; 0 stops it) the worker reads:
   within `engagement_window_days` (default 14), shown under Stats →
   Engagement per post and per platform;
 - **the inbox** — replies, mentions and quotes, shown on the **Inbox** page
-  with an unread count in the nav. Open an item to answer it on its platform;
+  with an unread count in the nav. A platform's first read stores what it
+  finds as already read (you saw that backlog on the platform); only items
+  arriving after it count as unread. Open an item to answer it on its platform;
   Darkwire never replies, likes or posts from here. *Mark read* clears it.
 
 **Check now** on either page reads at once (the worker runs under
@@ -504,6 +524,7 @@ publishing.
 | Mastodon | likes, boosts, replies, quotes | mentions, replies, quotes | token scopes `read:statuses read:notifications` |
 | Bluesky | likes, reposts, replies, quotes | replies, mentions, quotes | the app password |
 | Threads | views, likes, replies, reposts, quotes | direct replies to recent posts | `threads_manage_insights`, `threads_read_replies` |
+| Farcaster | likes, recasts, replies | mentions, replies, quotes | `NEYNAR_API_KEY`, the approved signer |
 | X, LinkedIn, Facebook Page | as Buffer reports them | comments and mentions | `BUFFER_API_KEY` |
 
 Buffer's engagement inbox is marked experimental in its API and may not cover

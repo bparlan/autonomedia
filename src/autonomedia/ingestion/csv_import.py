@@ -22,12 +22,11 @@ from autonomedia.core.status import NEEDS_REVIEW, PENDING_REWRITE
 
 __all__ = ["DEFAULT_PLATFORMS", "SENSITIVE", "import_csv"]
 
-# The live platform matrix for imported ideas. All six have a session and an
-# idea can be targeted at any of them; the three without a composer yet keep
-# their text verbatim until M22 adds the formatter.
+# The platform matrix for imported ideas: the six the export was made for.
+# Platforms added later (Farcaster) are targeted per idea, never by an import.
 DEFAULT_PLATFORMS: dict[str, tuple[str, ...]] = {
     "RefLink": ("mastodon", "x", "bluesky", "threads"),
-    "SelfPromotion": CONNECTABLE_PLATFORMS,
+    "SelfPromotion": tuple(p for p in CONNECTABLE_PLATFORMS if p != "farcaster"),
 }
 
 SENSITIVE = ("war", "mass killings", "dystopia", "betting")

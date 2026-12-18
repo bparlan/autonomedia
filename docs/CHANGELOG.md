@@ -1,6 +1,13 @@
 ## [Unreleased]
 
 ### Added
+- Farcaster, posted through Neynar's API (API-only: no browser path). `farcaster-signer` makes
+  the signer once: the signing account's recovery phrase is read from a hidden prompt, checked
+  against the fid's custody address, used in memory and never stored; Neynar sponsors the
+  onchain fee. Casts carry an idempotency key and are cut to 320 bytes; numbers and the inbox
+  read likes, recasts, replies, mentions and quotes. New dependency `eth-account`.
+- The first engagement read of a platform stores its inbox backlog as read; only later items
+  count as unread.
 - Engagement and a replies inbox (schema v10). For every platform with API credentials, a
   background `engagement` job reads likes, reposts, replies, quotes and views of recent posts
   (Stats → Engagement) and their replies, mentions and quotes (new **Inbox** page with an unread

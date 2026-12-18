@@ -11,6 +11,7 @@ const PLATFORM_LABELS = {
     x: 'X',
     linkedin: 'LinkedIn',
     facebook_pages: 'Facebook Page',
+    farcaster: 'Farcaster',
 };
 const KIND_LABELS = { reply: 'replied', mention: 'mentioned you', quote: 'quoted you' };
 const METRICS = ['likes', 'reposts', 'replies', 'quotes', 'views'];

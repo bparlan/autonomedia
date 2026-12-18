@@ -1,0 +1,285 @@
+"""Farcaster through Neynar's API: cast, check the signer, read back and engage.
+
+Two values in ``.env``: ``NEYNAR_API_KEY`` (dev.neynar.com, free plan) and
+``NEYNAR_SIGNER_UUID``, the signer Darkwire posts with. The signer is made once
+with ``autonomedia-ideas farcaster-signer``: Neynar creates a key, the request
+is signed by the custody key of a Farcaster account (yours, or a separate app
+account) from its recovery phrase, typed into a hidden prompt and never stored,
+and you approve the key in the Farcaster app. Neynar sponsors the onchain fee
+and charges credits instead.
+
+A cast carries an ``idem`` key per attempt, so a repeated request cannot cast
+twice. Regular casts hold 320 bytes of text.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from typing import Any
+
+import httpx
+
+from autonomedia.apis import (
+    ApiError,
+    AuthError,
+    InboxItem,
+    Metrics,
+    Posted,
+    check,
+    metrics_row,
+)
+from autonomedia.core.config import settings
+
+BASE = "https://api.neynar.com/v2/farcaster"
+WEB = "https://farcaster.xyz"
+CAST_BYTES = 320
+BULK = 25
+# Farcaster's SignedKeyRequestValidator on OP Mainnet (farcasterxyz/contracts,
+# hub-monorepo core/eth/contracts/signedKeyRequestValidator.ts).
+EIP712_DOMAIN = {
+    "name": "Farcaster SignedKeyRequestValidator",
+    "version": "1",
+    "chainId": 10,
+    "verifyingContract": "0x00000000FC700472606ED4fA22623Acf62c60553",
+}
+EIP712_TYPES = {
+    "SignedKeyRequest": [
+        {"name": "requestFid", "type": "uint256"},
+        {"name": "key", "type": "bytes"},
+        {"name": "deadline", "type": "uint256"},
+    ]
+}
+
+# fid and username of the signer's account, looked up once per process.
+_account: dict[str, Any] = {}
+
+
+def _headers() -> dict[str, str]:
+    return {"x-api-key": settings.neynar_api_key}
+
+
+def cast_url(username: str, cast_hash: str) -> str:
+    """The cast's page: the author and the hash's first 8 hex digits."""
+    return f"{WEB}/{username}/{cast_hash[:10]}"
+
+
+def idem(key: str) -> str:
+    """Neynar's idempotency key: 16 characters derived from the attempt key."""
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+async def signer(client: httpx.AsyncClient, signer_uuid: str) -> dict[str, Any]:
+    response = await client.get(
+        f"{BASE}/signer/", params={"signer_uuid": signer_uuid}, headers=_headers()
+    )
+    return check(response, "Farcaster signer")
+
+
+async def user(client: httpx.AsyncClient, fid: int) -> dict[str, Any]:
+    response = await client.get(
+        f"{BASE}/user/bulk/", params={"fids": str(fid)}, headers=_headers()
+    )
+    users = check(response, "Farcaster user").get("users") or []
+    if not users:
+        raise ApiError(f"Farcaster user: no account with fid {fid}", 404)
+    return dict(users[0])
+
+
+class FarcasterClient:
+    def missing(self) -> str | None:
+        gaps = [
+            name
+            for name, value in (
+                ("NEYNAR_API_KEY", settings.neynar_api_key),
+                ("NEYNAR_SIGNER_UUID", settings.neynar_signer_uuid),
+            )
+            if not value
+        ]
+        if gaps:
+            return " and ".join(gaps) + " not set in .env"
+        return None
+
+    async def account(self, client: httpx.AsyncClient) -> dict[str, Any]:
+        """The signer's account; :class:`AuthError` unless it is approved."""
+        key = settings.neynar_signer_uuid
+        if _account.get("signer") == key and time.monotonic() - _account["at"] < 3600:
+            return _account
+        found = await signer(client, key)
+        status = found.get("status")
+        if status != "approved" or not found.get("fid"):
+            raise AuthError(
+                f"Farcaster signer is {status or 'unknown'}: "
+                "run `autonomedia-ideas farcaster-signer` and approve it"
+            )
+        profile = await user(client, int(found["fid"]))
+        _account.update(
+            signer=key,
+            fid=int(found["fid"]),
+            username=str(profile.get("username") or ""),
+            at=time.monotonic(),
+        )
+        return _account
+
+    async def verify(self, client: httpx.AsyncClient) -> str:
+        _account.clear()  # a check always asks Neynar afresh
+        return f"@{(await self.account(client))['username']}"
+
+    async def publish(self, client: httpx.AsyncClient, text: str, key: str) -> Posted:
+        if len(text.encode("utf-8")) > CAST_BYTES:
+            raise ApiError(
+                f"Farcaster post: {len(text.encode('utf-8'))} bytes, "
+                f"a cast holds {CAST_BYTES}",
+                422,
+            )
+        me = await self.account(client)
+        response = await client.post(
+            f"{BASE}/cast/",
+            headers=_headers(),
+            json={
+                "signer_uuid": settings.neynar_signer_uuid,
+                "text": text,
+                "idem": idem(key),
+            },
+        )
+        cast = check(response, "Farcaster post").get("cast") or {}
+        cast_hash = str(cast.get("hash") or "")
+        if not cast_hash:
+            raise ApiError("Farcaster post: the answer has no cast hash", None)
+        username = str((cast.get("author") or {}).get("username") or me["username"])
+        return Posted(
+            post_id=cast_hash,
+            url=cast_url(username, cast_hash),
+            text=str(cast.get("text") or text),
+            raw={"hash": cast_hash, "fid": me["fid"], "idem": idem(key)},
+            external_id=cast_hash,
+        )
+
+    async def fetch(self, client: httpx.AsyncClient, post_id: str) -> str:
+        response = await client.get(
+            f"{BASE}/cast/",
+            params={"identifier": post_id, "type": "hash"},
+            headers=_headers(),
+        )
+        cast = check(response, "Farcaster read-back").get("cast") or {}
+        return str(cast.get("text") or "")
+
+    async def metrics(
+        self, client: httpx.AsyncClient, external_ids: list[str]
+    ) -> dict[str, Metrics]:
+        found: dict[str, Metrics] = {}
+        for start in range(0, len(external_ids), BULK):
+            chunk = external_ids[start : start + BULK]
+            response = await client.get(
+                f"{BASE}/casts/", params={"casts": ",".join(chunk)}, headers=_headers()
+            )
+            body = check(response, "Farcaster numbers")
+            for cast in (body.get("result") or {}).get("casts") or []:
+                reactions = cast.get("reactions") or {}
+                found[str(cast.get("hash"))] = metrics_row(
+                    likes=reactions.get("likes_count"),
+                    reposts=reactions.get("recasts_count"),
+                    replies=(cast.get("replies") or {}).get("count"),
+                )
+        return found
+
+    async def inbox(
+        self, client: httpx.AsyncClient, own_ids: list[str]
+    ) -> list[InboxItem]:
+        """Mentions, replies and quotes from the account's notifications."""
+        me = await self.account(client)
+        response = await client.get(
+            f"{BASE}/notifications/",
+            params={
+                "fid": str(me["fid"]),
+                "type": "mentions,replies,quotes",
+                "limit": "25",
+            },
+            headers=_headers(),
+        )
+        items: list[InboxItem] = []
+        for note in (
+            check(response, "Farcaster notifications").get("notifications") or []
+        ):
+            kind = {"mention": "mention", "reply": "reply", "quote": "quote"}.get(
+                str(note.get("type"))
+            )
+            cast = note.get("cast") or {}
+            if kind is None or not cast.get("hash"):
+                continue
+            author = cast.get("author") or {}
+            username = str(author.get("username") or "unknown")
+            parent = cast.get("parent_hash") if kind == "reply" else None
+            if kind == "quote":
+                for embed in cast.get("embeds") or []:
+                    quoted = embed.get("cast_id") or embed.get("cast") or {}
+                    if quoted.get("hash"):
+                        parent = quoted["hash"]
+                        break
+            items.append(
+                InboxItem(
+                    external_id=str(cast["hash"]),
+                    kind=kind,
+                    author=f"@{username}",
+                    author_name=str(author.get("display_name") or ""),
+                    text=str(cast.get("text") or ""),
+                    url=cast_url(username, str(cast["hash"])),
+                    published_at=cast.get("timestamp"),
+                    parent_id=str(parent) if parent else None,
+                )
+            )
+        return items
+
+
+# --- one-time signer setup (``autonomedia-ideas farcaster-signer``) ---------------
+def sign_key_request(
+    phrase: str, app_fid: int, public_key: str, deadline: int, path: str
+) -> tuple[str, str]:
+    """Sign a SignedKeyRequest; return (signature hex, signing address).
+
+    The phrase only lives in this call: nothing is logged or stored.
+    """
+    from eth_account import Account
+
+    Account.enable_unaudited_hdwallet_features()
+    account = Account.from_mnemonic(phrase.strip(), account_path=path)
+    signed = Account.sign_typed_data(
+        account.key,
+        domain_data=EIP712_DOMAIN,
+        message_types=EIP712_TYPES,
+        message_data={
+            "requestFid": app_fid,
+            "key": bytes.fromhex(public_key.removeprefix("0x")),
+            "deadline": deadline,
+        },
+    )
+    return "0x" + signed.signature.hex().removeprefix("0x"), account.address
+
+
+async def create_signer(client: httpx.AsyncClient) -> dict[str, Any]:
+    response = await client.post(f"{BASE}/signer/", headers=_headers())
+    return check(response, "Farcaster new signer")
+
+
+async def register_signer(
+    client: httpx.AsyncClient,
+    signer_uuid: str,
+    app_fid: int,
+    deadline: int,
+    signature: str,
+) -> dict[str, Any]:
+    response = await client.post(
+        f"{BASE}/signer/signed_key/",
+        headers=_headers(),
+        json={
+            "signer_uuid": signer_uuid,
+            "app_fid": app_fid,
+            "deadline": deadline,
+            "signature": signature,
+            "sponsor": {"sponsored_by_neynar": True},
+        },
+    )
+    return check(response, "Farcaster signer request")
+
+
+CLIENT = FarcasterClient()

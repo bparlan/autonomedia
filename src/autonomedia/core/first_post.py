@@ -24,7 +24,15 @@ from autonomedia.core.config import CONNECTABLE_PLATFORMS
 from autonomedia.core.status import GREEN
 
 # The plan's order; Mastodon first because it already has a published post.
-ORDER = ("mastodon", "bluesky", "threads", "linkedin", "facebook_pages", "x")
+ORDER = (
+    "mastodon",
+    "bluesky",
+    "threads",
+    "farcaster",
+    "linkedin",
+    "facebook_pages",
+    "x",
+)
 STEPS = ("connected", "checked", "composer", "approved", "published", "confirmed")
 FLAG = "first_post:"
 

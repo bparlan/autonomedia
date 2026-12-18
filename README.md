@@ -64,6 +64,7 @@ and the composer check (it types a draft, you press Post) never submits.
 | Mastodon | Mastodon API | `MASTODON_ACCESS_TOKEN` |
 | Bluesky | AT Protocol API (app password) | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` |
 | Threads | Threads API | `THREADS_ACCESS_TOKEN` (optional `THREADS_APP_SECRET`) |
+| Farcaster | Neynar API (API-only) | `NEYNAR_API_KEY`, `NEYNAR_SIGNER_UUID` |
 | X | Buffer's API | `BUFFER_API_KEY` |
 | LinkedIn | Buffer's API | `BUFFER_API_KEY` |
 | Facebook Page | Buffer's API | `BUFFER_API_KEY` |

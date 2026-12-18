@@ -54,7 +54,9 @@ DAYS = 30
 # shortest window (13:00-14:00) and the wake rule (twice the tick) intact.
 TICK = timedelta(minutes=30)
 REFLINK = ("mastodon", "x", "bluesky", "threads")
-ALL = tuple(CONNECTABLE_PLATFORMS)
+# Today's library: the six platforms its ideas target. Farcaster (added later)
+# is targeted per idea, so it is not in this fixture.
+ALL = tuple(p for p in CONNECTABLE_PLATFORMS if p != "farcaster")
 # Idea and content ids feed the seeded turn order, so they come from a seed
 # too: every run is the same run. ``SIM_ID_SEED`` replays another world.
 ID_SEED = int(os.environ.get("SIM_ID_SEED", "20270104"))
@@ -252,7 +254,7 @@ def test_thirty_days_with_approvals_keeping_up(world):
         )
         .fetchall()
     )
-    assert len(pairs) == 16 * 4 + 12 * 6
+    assert len(pairs) == 16 * 4 + 12 * len(ALL)
     end = START + timedelta(days=DAYS)
     for pair in pairs:
         times = sorted(seen[(pair["id"], pair["platform"])])

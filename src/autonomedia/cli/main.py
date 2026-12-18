@@ -401,6 +401,83 @@ def _print_run(run: dict[str, Any]) -> None:
             print(f"      - ({item['source']}) {item['title']}")
 
 
+async def _farcaster_signer(args: argparse.Namespace) -> None:
+    import getpass
+    import time
+
+    from autonomedia import apis
+    from autonomedia.apis import farcaster
+    from autonomedia.core.config import settings
+
+    if not settings.neynar_api_key:
+        raise SystemExit("Set NEYNAR_API_KEY in .env first (dev.neynar.com).")
+    async with apis.http_client() as client:
+        current = settings.neynar_signer_uuid
+        if current:
+            found = await farcaster.signer(client, current)
+            print(
+                f"NEYNAR_SIGNER_UUID {current}: {found.get('status')}"
+                f" (fid {found.get('fid')})"
+            )
+            if found.get("status") == "approved" or args.status:
+                return
+            if found.get("signer_approval_url"):
+                print(
+                    f"Approve it in the Farcaster app: {found['signer_approval_url']}"
+                )
+                return
+        elif args.status:
+            print("NEYNAR_SIGNER_UUID is not set.")
+            return
+        app_fid = args.app_fid or int(
+            await asyncio.to_thread(
+                input, "FID of the account that signs the request: "
+            )
+        )
+        owner = await farcaster.user(client, app_fid)
+        custody = str(owner.get("custody_address") or "").lower()
+        print(f"Signing as @{owner.get('username')} (fid {app_fid}).")
+        print("Its recovery phrase is read here, used once, and never stored or shown.")
+        phrase = await asyncio.to_thread(getpass.getpass, "Recovery phrase (hidden): ")
+        made = await farcaster.create_signer(client)
+        deadline = int(time.time()) + 86_400
+        try:
+            signature, address = farcaster.sign_key_request(
+                phrase, app_fid, str(made["public_key"]), deadline, args.path
+            )
+        finally:
+            phrase = ""
+        if custody and address.lower() != custody:
+            raise SystemExit(
+                f"That phrase is not fid {app_fid}'s custody account ({address}); "
+                "nothing was sent. Try --path if the wallet uses another account."
+            )
+        registered = await farcaster.register_signer(
+            client, str(made["signer_uuid"]), app_fid, deadline, signature
+        )
+        url = registered.get("signer_approval_url")
+        print(
+            f"\nOpen this on the phone with your Farcaster app and approve:\n  {url}\n"
+        )
+        print("Waiting for approval (Ctrl-C to stop; run this again to check)...")
+        for _ in range(200):
+            await asyncio.sleep(3)
+            state = await farcaster.signer(client, str(made["signer_uuid"]))
+            if state.get("status") == "approved":
+                print(f"Approved for fid {state.get('fid')}. Add to .env:")
+                print(f"  NEYNAR_SIGNER_UUID={made['signer_uuid']}")
+                return
+        print(
+            "Not approved yet. When it is, add "
+            f"NEYNAR_SIGNER_UUID={made['signer_uuid']}"
+        )
+
+
+def cmd_farcaster_signer(args: argparse.Namespace) -> None:
+    """Create and approve the Farcaster signer Darkwire posts with (once)."""
+    asyncio.run(_farcaster_signer(args))
+
+
 def cmd_research(args: argparse.Namespace) -> None:
     """Run hot-topic research now, or list and show archived runs."""
     from autonomedia.core import jobs
@@ -867,6 +944,23 @@ def build_parser() -> argparse.ArgumentParser:
     research_parser.add_argument("--limit", type=int, default=20)
     research_parser.add_argument("--json", action="store_true", help="Print JSON")
     research_parser.set_defaults(func=cmd_research)
+
+    signer_parser = subparsers.add_parser(
+        "farcaster-signer",
+        help="Create and approve the Farcaster signer Darkwire posts with (once)",
+    )
+    signer_parser.add_argument(
+        "--app-fid", type=int, help="FID whose custody key signs (default: asked)"
+    )
+    signer_parser.add_argument(
+        "--path",
+        default="m/44'/60'/0'/0/0",
+        help="HD path of the custody account in the recovery phrase",
+    )
+    signer_parser.add_argument(
+        "--status", action="store_true", help="Only show the current signer status"
+    )
+    signer_parser.set_defaults(func=cmd_farcaster_signer)
 
     link_parser = subparsers.add_parser(
         "record-link",

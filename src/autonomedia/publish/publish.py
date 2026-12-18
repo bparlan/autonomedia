@@ -61,7 +61,7 @@ logger = logging.getLogger("publish")
 # ``PUBLISH_PLATFORMS`` allowlist still decides which may run; it defaults to
 # ``mastodon`` until the operator verifies a real post on another platform.
 PUBLISHABLE_PLATFORMS = frozenset(
-    {"mastodon", "linkedin", "x", "bluesky", "threads", "facebook_pages"}
+    {"mastodon", "linkedin", "x", "bluesky", "threads", "facebook_pages", "farcaster"}
 )
 PUBLISH_BUTTON = re.compile(r"^(Publish|Post|Toot)$", re.IGNORECASE)
 # Submit controls that are not a button named as above (read from the live
@@ -78,6 +78,8 @@ NEXT_BUTTON = re.compile(r"^Next$", re.IGNORECASE)
 
 class PublishButtonMissing(RuntimeError):
     """No submit control appeared: nothing was clicked."""
+
+
 # Each platform exposes its permalink in a different URL shape.
 PERMALINKS = {
     # /@user/123, /@user@host/123 (Mastodon 4.6 UI) and /web/@user/123.

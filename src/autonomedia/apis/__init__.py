@@ -2,7 +2,8 @@
 
 A platform listed in the ``api_platforms`` setting talks to its official API
 instead of driving a browser (:func:`transport`). Each client module
-(``mastodon``, ``bluesky``, ``threads``, and ``buffer`` for X, LinkedIn and
+(``mastodon``, ``bluesky``, ``threads``, ``farcaster`` through Neynar, and
+``buffer`` for X, LinkedIn and
 Facebook Pages through Buffer) offers the same three calls on an
 ``httpx.AsyncClient``:
 
@@ -112,12 +113,13 @@ class Client(Protocol):
 
 
 def clients() -> dict[str, Client]:
-    from autonomedia.apis import bluesky, buffer, mastodon, threads
+    from autonomedia.apis import bluesky, buffer, farcaster, mastodon, threads
 
     return {
         "mastodon": mastodon.CLIENT,
         "bluesky": bluesky.CLIENT,
         "threads": threads.CLIENT,
+        "farcaster": farcaster.CLIENT,
         **buffer.CLIENTS,
     }
 
@@ -129,9 +131,15 @@ def via(platform: str) -> str:
     return "Buffer" if platform in buffer.SERVICES else ""
 
 
+# Platforms with no browser path at all: always on their API.
+API_ONLY = frozenset({"farcaster"})
+
+
 def transport(platform: str) -> str:
     """``api`` when the operator switched this platform to its official API."""
-    return API if platform in settings.api_platforms else BROWSER
+    if platform in API_ONLY or platform in settings.api_platforms:
+        return API
+    return BROWSER
 
 
 def uses_api(platform: str) -> bool:
@@ -303,6 +311,7 @@ async def publish(
 
 __all__ = [
     "API",
+    "API_ONLY",
     "BROWSER",
     "METRIC_NAMES",
     "ApiError",

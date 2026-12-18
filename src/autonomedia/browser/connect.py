@@ -132,6 +132,13 @@ async def connect(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Log in once, persist the session and return the connection record."""
+    from autonomedia.apis import API_ONLY
+
+    if platform in API_ONLY:
+        raise ValueError(
+            f"{platform} has no browser sign-in: it posts through its API "
+            "(see `autonomedia-ideas farcaster-signer`)"
+        )
     profile_dir = settings.profile_dir(platform)
     profile_dir.mkdir(parents=True, exist_ok=True)
     factory = provider_factory or BrowserProvider

@@ -537,6 +537,7 @@ function brandProfileUrl(platform, handle) {
     if (platform === 'x') return `https://x.com/${raw.replace(/^@/, '')}`;
     if (platform === 'threads') return `https://www.threads.net/@${raw.replace(/^@/, '')}`;
     if (platform === 'bluesky') return `https://bsky.app/profile/${raw.replace(/^@/, '')}`;
+    if (platform === 'farcaster') return `https://farcaster.xyz/${raw.replace(/^@/, '')}`;
     return null;
 }
 
@@ -632,6 +633,7 @@ const PLATFORM_LABELS = {
     mastodon: 'Mastodon',
     threads: 'Threads',
     bluesky: 'Bluesky',
+    farcaster: 'Farcaster',
 };
 const PLATFORM_ORDER = [
     'mastodon',
@@ -640,6 +642,7 @@ const PLATFORM_ORDER = [
     'threads',
     'bluesky',
     'facebook_pages',
+    'farcaster',
 ];
 
 function buildPlatformPicker(containerId) {

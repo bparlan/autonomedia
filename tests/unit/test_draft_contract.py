@@ -116,8 +116,14 @@ def test_every_available_and_publishable_handler_has_the_composer_contract():
 
     assert set(CAPABILITY_PLATFORMS) == set(HANDLERS)
     assert set(PUBLISHABLE_PLATFORMS) <= set(HANDLERS)
+    from autonomedia.apis import API_ONLY
+
     for platform in PUBLISHABLE_PLATFORMS:
         handler = HANDLERS[platform]
+        if platform in API_ONLY:
+            # No browser path: compose refuses and the API proves the post.
+            assert not hasattr(handler, "find_composer")
+            continue
         assert hasattr(handler, "find_composer")
         assert hasattr(handler, "COMPOSER_PLACEHOLDERS")
         assert hasattr(handler, "CLASSIC_COMPOSER_SELECTOR")

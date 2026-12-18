@@ -254,6 +254,14 @@ class Settings:
         return os.getenv("THREADS_APP_SECRET", "").strip()
 
     @property
+    def neynar_api_key(self) -> str:
+        return os.getenv("NEYNAR_API_KEY", "").strip()
+
+    @property
+    def neynar_signer_uuid(self) -> str:
+        return os.getenv("NEYNAR_SIGNER_UUID", "").strip()
+
+    @property
     def buffer_api_key(self) -> str:
         return os.getenv("BUFFER_API_KEY", "").strip()
 

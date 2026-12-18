@@ -39,6 +39,7 @@ _PLATFORM_STYLE = {
     "threads": "Lightweight, conversational, and easy to reply to.",
     "linkedin": "Professional and insight-led. Short paragraphs, no hype.",
     "facebook_pages": "Clear, friendly page voice written for a broad audience.",
+    "farcaster": "Builder-friendly and direct. One idea, short; 320 bytes at most.",
 }
 
 

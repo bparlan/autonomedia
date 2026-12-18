@@ -22,6 +22,7 @@ from autonomedia.content.brands import unresolved_warnings
 from autonomedia.core.platform.base import PlatformHandler
 from autonomedia.platforms.bluesky.task_handler import BlueskyHandler
 from autonomedia.platforms.facebook_pages.task_handler import FacebookPagesHandler
+from autonomedia.platforms.farcaster.task_handler import FarcasterHandler
 from autonomedia.platforms.linkedin.task_handler import LinkedInHandler
 from autonomedia.platforms.mastodon.task_handler import MastodonHandler
 from autonomedia.platforms.threads.task_handler import ThreadsHandler
@@ -36,6 +37,7 @@ DISCLOSURE_TYPES = frozenset({"SelfPromotion"})
 _HANDLERS: dict[str, type[PlatformHandler]] = {
     "bluesky": BlueskyHandler,
     "facebook_pages": FacebookPagesHandler,
+    "farcaster": FarcasterHandler,
     "linkedin": LinkedInHandler,
     "mastodon": MastodonHandler,
     "threads": ThreadsHandler,
@@ -45,6 +47,7 @@ _HANDLERS: dict[str, type[PlatformHandler]] = {
 _LIMIT_KEYS = {
     "bluesky": "post",
     "facebook_pages": "post",
+    "farcaster": "cast",
     "linkedin": "summary",
     "mastodon": "note",
     "threads": "post",
@@ -54,6 +57,7 @@ _LIMIT_KEYS = {
 _TAG_FIELDS = {
     "bluesky": "tags",
     "facebook_pages": "tags",
+    "farcaster": "tags",
     "linkedin": "tags",
     "mastodon": "tags",
     "threads": "tags",

@@ -25,6 +25,7 @@ CONNECTABLE_PLATFORMS = (
     "threads",
     "bluesky",
     "facebook_pages",
+    "farcaster",
 )
 
 
