@@ -23,6 +23,38 @@ def _isolated_database(tmp_path, monkeypatch):
     close_connection()
 
 
+API_SECRETS = (
+    "MASTODON_ACCESS_TOKEN",
+    "BLUESKY_HANDLE",
+    "BLUESKY_APP_PASSWORD",
+    "THREADS_ACCESS_TOKEN",
+    "THREADS_APP_SECRET",
+    "BUFFER_API_KEY",
+    "BUFFER_CHANNELS",
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_platform(monkeypatch):
+    # A test that runs an entry point loads the operator's .env into the
+    # process; its API credentials must never reach a later test. Tests that
+    # need a credential set a fake one themselves.
+    for name in API_SECRETS:
+        monkeypatch.delenv(name, raising=False)
+    # And an API client may only talk to a mocked transport: a request that
+    # would leave the machine fails the test instead.
+    from autonomedia import apis
+
+    real_client = apis.http_client
+
+    def mocked_only(transport=None):
+        if transport is None:
+            raise RuntimeError("tests must not reach a real platform API")
+        return real_client(transport)
+
+    monkeypatch.setattr(apis, "http_client", mocked_only)
+
+
 @pytest.fixture(autouse=True)
 def _isolated_log_file(tmp_path, monkeypatch):
     # An entry point under test (``web.main.main``) installs the runtime log
