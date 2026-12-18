@@ -1317,6 +1317,7 @@ def finish_publish_attempt(
     observed_text: str | None = None,
     evidence_path: str | None = None,
     error: str | None = None,
+    external_id: str | None = None,
 ) -> None:
     """Close one history row without changing the idea or content state.
 
@@ -1331,7 +1332,7 @@ def finish_publish_attempt(
         conn.execute(
             "UPDATE post_history SET status = ?, published_url = ?, "
             "observed_text = ?, evidence_path = ?, error_log = ?, "
-            "last_posted_at = ? WHERE id = ?",
+            "last_posted_at = ?, external_id = ? WHERE id = ?",
             (
                 status,
                 url,
@@ -1339,6 +1340,7 @@ def finish_publish_attempt(
                 evidence_path,
                 error,
                 now if status == PUBLISHED else None,
+                external_id,
                 attempt_id,
             ),
         )

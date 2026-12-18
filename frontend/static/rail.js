@@ -239,6 +239,12 @@ function renderNavCounts(data) {
     if (!metric || count == null) return;
     metric.textContent = String(count);
     metric.dataset.tone = count ? 'warn' : 'ok';
+    const inbox = byId('status-inbox');
+    const unread = data.counts?.inbox_unread;
+    if (inbox && unread != null) {
+        inbox.textContent = String(unread);
+        inbox.dataset.tone = unread ? 'warn' : 'muted';
+    }
 }
 
 function render(data) {

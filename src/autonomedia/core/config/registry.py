@@ -55,6 +55,7 @@ GROUPS = (
     "Pacing",
     "Drafts",
     "Research",
+    "Engagement",
     "Maintenance",
     "Advanced",
 )
@@ -430,6 +431,32 @@ REGISTRY: tuple[SettingSpec, ...] = (
         minimum=5,
         maximum=100,
         unit="items",
+    ),
+    SettingSpec(
+        "engagement_interval_minutes",
+        "Engagement",
+        "Engagement check interval",
+        "How often likes, reposts and replies are read through the official APIs "
+        "for every platform whose credentials are set. Buffer's free plan allows "
+        "600 requests a day; one check uses about five per Buffer channel. "
+        "0 stops automatic checks (Refresh still works).",
+        "int",
+        120,
+        minimum=0,
+        maximum=1440,
+        unit="minutes",
+    ),
+    SettingSpec(
+        "engagement_window_days",
+        "Engagement",
+        "Engagement window",
+        "Posts published within this many days have their numbers refreshed; "
+        "older posts keep their last reading.",
+        "int",
+        14,
+        minimum=1,
+        maximum=90,
+        unit="days",
     ),
     SettingSpec(
         "backups_keep",

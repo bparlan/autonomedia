@@ -45,6 +45,10 @@ Python package, the commands (`autonomedia`, `autonomedia-ideas`) and the
   Hacker News, Reddit, Mastodon and Bluesky trends) for your watch terms and
   brands, and groups them into topics that cite their sources. **Use topic**
   starts a new idea from one.
+- **Engagement and inbox.** Likes, reposts, replies, quotes and views of your
+  recent posts, and one inbox of replies, mentions and quotes across
+  platforms, read through the official APIs. Open an item to answer it where
+  it lives; Darkwire never replies for you.
 - **Stats.** Posts per day, outcomes, queue runway and recurring coverage.
 
 Everything runs on your machine: one SQLite file, no hosted service, no
@@ -110,13 +114,14 @@ mode; `dry` shows what it would post without posting.
 |---|---|
 | Ideas | the backlog: create, target platforms, generate drafts, archive |
 | Review | drafts waiting for a decision, with their checks |
+| Inbox | replies, mentions and quotes from every API platform |
 | Contents | every draft and version: edit, approve, pause, publish now |
 | Brands | the brand ledger and per-platform handles |
 | Platforms | connection state, checks, first-post checklist |
 | Scheduler | queue, next due draft, blocking reasons, halt and resume |
 | Timeline | what was posted and what the scheduler expects to post next |
 | Topics | hot-topic research runs and their topics |
-| Stats | output, outcomes, runway |
+| Stats | output, outcomes, runway, engagement per post and platform |
 | Settings | every operator setting, grouped, with its description |
 
 The same actions are available from the command line

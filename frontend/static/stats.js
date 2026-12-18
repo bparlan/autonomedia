@@ -1,3 +1,4 @@
+import { loadEngagement, refreshEngagement } from './inbox.js';
 // frontend/static/stats.js
 //
 // The Stats view, rendered from GET /api/stats?days=N. Read-only: the server
@@ -129,6 +130,7 @@ export async function loadStats() {
         renderPlatforms(data);
         renderOverdue(data);
         renderDaily(data);
+        loadEngagement(days);
     } catch (err) {
         summary.textContent = `Stats failed to load: ${err.message}`;
         summary.dataset.tone = 'error';
@@ -138,4 +140,5 @@ export async function loadStats() {
 export function bindStats() {
     document.getElementById('stats-days')?.addEventListener('change', loadStats);
     document.getElementById('stats-refresh-btn')?.addEventListener('click', loadStats);
+    document.getElementById('engagement-refresh')?.addEventListener('click', refreshEngagement);
 }

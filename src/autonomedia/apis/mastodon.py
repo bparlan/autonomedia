@@ -13,7 +13,16 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from autonomedia.apis import ApiError, AuthError, Posted, check
+from autonomedia.apis import (
+    ApiError,
+    AuthError,
+    InboxItem,
+    Metrics,
+    Posted,
+    check,
+    check_json,
+    metrics_row,
+)
 from autonomedia.core.config import settings
 from autonomedia.research.sources import clean
 
@@ -74,6 +83,65 @@ class MastodonClient:
             f"{_base()}/api/v1/statuses/{post_id}", headers=_headers()
         )
         return plain(str(check(response, "Mastodon read-back").get("content") or ""))
+
+    async def metrics(
+        self, client: httpx.AsyncClient, external_ids: list[str]
+    ) -> dict[str, Metrics]:
+        found: dict[str, Metrics] = {}
+        for status_id in external_ids:
+            response = await client.get(
+                f"{_base()}/api/v1/statuses/{status_id}", headers=_headers()
+            )
+            if response.status_code == 404:  # deleted: keep the last reading
+                continue
+            status = check(response, "Mastodon numbers")
+            found[status_id] = metrics_row(
+                likes=status.get("favourites_count"),
+                reposts=status.get("reblogs_count"),
+                replies=status.get("replies_count"),
+                quotes=status.get("quotes_count"),
+            )
+        return found
+
+    async def inbox(
+        self, client: httpx.AsyncClient, own_ids: list[str]
+    ) -> list[InboxItem]:
+        """Mentions (replies included) and quotes from the notifications."""
+        response = await client.get(
+            f"{_base()}/api/v1/notifications",
+            params=[("types[]", "mention"), ("types[]", "quote"), ("limit", "40")],
+            headers=_headers(),
+        )
+        items: list[InboxItem] = []
+        for note in check_json(response, "Mastodon notifications") or []:
+            if not isinstance(note, dict):
+                continue
+            if note.get("type") not in ("mention", "quote"):
+                continue
+            status = note.get("status")
+            if not isinstance(status, dict) or not status.get("id"):
+                continue
+            account = status.get("account") or {}
+            parent = status.get("in_reply_to_id")
+            if note.get("type") == "quote":
+                kind = "quote"
+                quoted = (status.get("quote") or {}).get("quoted_status") or {}
+                parent = quoted.get("id") if isinstance(quoted, dict) else None
+            else:
+                kind = "reply" if parent else "mention"
+            items.append(
+                InboxItem(
+                    external_id=str(status["id"]),
+                    kind=kind,
+                    author=f"@{account.get('acct', 'unknown')}",
+                    author_name=str(account.get("display_name") or ""),
+                    text=plain(str(status.get("content") or "")),
+                    url=str(status.get("url") or status.get("uri") or ""),
+                    published_at=status.get("created_at"),
+                    parent_id=str(parent) if parent else None,
+                )
+            )
+        return items
 
 
 CLIENT = MastodonClient()

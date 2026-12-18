@@ -638,6 +638,7 @@ async def run_publish(
         observed_text=result.get("observed_text"),
         evidence_path=result.get("evidence_path"),
         error=result.get("error"),
+        external_id=result.get("external_id"),
     )
     logger.info(
         f"Content {content_id} on {platform}: {result['status']} "

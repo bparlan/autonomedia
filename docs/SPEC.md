@@ -307,6 +307,14 @@ These are requirements, not descriptions; each has a test in
   platform's Buffer channel, waited on until Buffer reports it `sent` with the network's post
   link; Buffer reporting `error` is `failed`, still `sending` after the wait is `needs_review`
   (`tests/unit/test_apis_buffer.py`).
+- **INV-40 — Engagement is read, never acted on.** For every platform whose API credentials
+  are set, the `engagement` job reads the numbers (likes, reposts, replies, quotes, views) of
+  posts published within `engagement_window_days`, matched by `post_history.external_id` (or,
+  for older Mastodon and Bluesky posts, the id in their link), and stores the newest reading per
+  post; and it stores each reply, mention and quote once per platform and id in the inbox. A
+  failing read is recorded with its reason and never changes a session, halts publishing or
+  retries early. Nothing is posted, liked or replied from Darkwire; the inbox links to the item
+  on its platform (`tests/unit/test_engagement.py`).
 - **INV-19 — One session truth.** Whether a platform can be used is answered only by
   `core/sessions.session_state()`, from the newest verification (connect or a definite probe).
   The queue, Platforms page, rail, compose and publish read it; a refused probe blocks the

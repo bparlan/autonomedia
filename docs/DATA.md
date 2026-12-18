@@ -276,9 +276,29 @@ CREATE TABLE IF NOT EXISTS post_history (
     content_id TEXT,
     observed_text TEXT,
     evidence_path TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    external_id TEXT  -- schema v10
 );
 ```
+
+`external_id` (schema v10) is the platform's own id for a post published
+through an API (Mastodon status id, Bluesky `at://` URI, Threads media id,
+Buffer post id); engagement reads use it.
+
+---
+
+## post_metrics, inbox_items (schema v10)
+
+Engagement read through the official APIs (`src/autonomedia/engagement/`).
+`post_metrics` holds the newest reading per published attempt (`history_id`
+→ `post_history.id`): `likes`, `reposts`, `replies`, `quotes`, `views`
+(`NULL` where the platform has no such count) and `fetched_at`.
+`inbox_items` holds each reply, mention or quote once per (`platform`,
+`external_id`): `kind`, `author`, `author_name`, `text`, `url`, `parent_id`
+(the platform id of the account's post it answers), `history_id` when that
+post is one of Darkwire's, `published_at`, `fetched_at` and `read_at`
+(`NULL` while unread). The last read per platform is the runtime flag
+`engagement_sync:<platform>`.
 
 ---
 

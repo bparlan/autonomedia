@@ -441,8 +441,9 @@ ordinary Buffer use, and X's paid API costs you nothing.
    `BLUESKY_HANDLE=you.bsky.social` and `BLUESKY_APP_PASSWORD=` in `.env`.
    Never use your account password.
 3. **Threads:** at developers.facebook.com create an app with the *Access
-   the Threads API* use case and the permissions `threads_basic` and
-   `threads_content_publish`. Under App roles → Roles, add yourself as a
+   the Threads API* use case and the permissions `threads_basic`,
+   `threads_content_publish`, and for engagement `threads_manage_insights`
+   and `threads_read_replies`. Under App roles → Roles, add yourself as a
    *Threads Tester*, then accept it in Threads (Settings → Account → Website
    permissions). Generate a token for your account and put it in `.env` as
    `THREADS_ACCESS_TOKEN=`. If it is a one-hour token, also set
@@ -478,6 +479,38 @@ proof link comes from the API's answer and the post is read back. A refusal
 (too long, rate limited) posts nothing and can be retried; a lost answer after
 sending is *needs review*: open your profile to see whether it posted, as with
 the browser. To go back to the browser, untick the platform.
+
+## Engagement and the Inbox
+
+Every platform with API credentials in `.env` has its numbers and replies
+read in the background, whether it publishes through the API or the browser:
+reading is harmless. Every `engagement_interval_minutes` (Settings →
+Engagement, default 120; 0 stops it) the worker reads:
+
+- **numbers** — likes, reposts, replies, quotes and views of posts published
+  within `engagement_window_days` (default 14), shown under Stats →
+  Engagement per post and per platform;
+- **the inbox** — replies, mentions and quotes, shown on the **Inbox** page
+  with an unread count in the nav. Open an item to answer it on its platform;
+  Darkwire never replies, likes or posts from here. *Mark read* clears it.
+
+**Check now** on either page reads at once (the worker runs under
+`just start`). Under each page, each platform shows when it was last read and
+why a read was incomplete. A failed read never changes a session or halts
+publishing.
+
+| Platform | Numbers | Inbox | Needs |
+|---|---|---|---|
+| Mastodon | likes, boosts, replies, quotes | mentions, replies, quotes | token scopes `read:statuses read:notifications` |
+| Bluesky | likes, reposts, replies, quotes | replies, mentions, quotes | the app password |
+| Threads | views, likes, replies, reposts, quotes | direct replies to recent posts | `threads_manage_insights`, `threads_read_replies` |
+| X, LinkedIn, Facebook Page | as Buffer reports them | comments and mentions | `BUFFER_API_KEY` |
+
+Buffer's engagement inbox is marked experimental in its API and may not cover
+every network or plan; when it refuses, the reason shows under the Inbox
+page. Each Buffer read uses about five of the free plan's 600 daily requests
+per channel. Posts published before schema v10 are matched by their link on
+Mastodon and Bluesky only.
 
 ## Hot topics (Phase 7)
 

@@ -27,6 +27,8 @@ const ROUTES = [
     [/\/api\/connections\/([^/]+)$/, (m) => `Disconnecting ${m[1]}`],
     [/\/api\/first-post\/([^/]+)\/(confirm|unconfirm)$/, (m) => `First post on ${m[1]}: ${m[2]}`],
     [/\/api\/research\/runs$/, () => 'Queuing hot-topic research'],
+    [/\/api\/engagement\/refresh$/, () => 'Queuing an engagement read'],
+    [/\/api\/inbox\/read$/, () => 'Updating the inbox'],
     [/\/api\/settings/, () => 'Saving settings'],
     [/\/api\/schedule\/mode$/, () => 'Changing the scheduler mode'],
     [/\/api\/schedule\/(halt|clear-halt)$/, (m) => (m[1] === 'halt' ? 'Halting' : 'Clearing the halt')],

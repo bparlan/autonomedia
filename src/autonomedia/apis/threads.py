@@ -2,7 +2,8 @@
 
 Setup (Meta's developer dashboard): create an app with the *Access the Threads
 API* use case and the permissions ``threads_basic`` and
-``threads_content_publish``; add yourself under App roles as a *Threads
+``threads_content_publish`` (and, for engagement, ``threads_manage_insights``
+and ``threads_read_replies``); add yourself under App roles as a *Threads
 Tester* and accept the invite in Threads (Settings > Account > Website
 permissions). Generate a token for your account and put it in ``.env`` as
 ``THREADS_ACCESS_TOKEN``. A short-lived token (one hour) is exchanged for a
@@ -27,7 +28,14 @@ from typing import Any
 
 import httpx
 
-from autonomedia.apis import ApiError, AuthError, Posted
+from autonomedia.apis import (
+    ApiError,
+    AuthError,
+    InboxItem,
+    Metrics,
+    Posted,
+    metrics_row,
+)
 from autonomedia.core.config import settings
 
 logger = logging.getLogger("autonomedia.apis.threads")
@@ -43,6 +51,8 @@ READY_TRIES = 10
 AUTH_CODES = {190, 10}
 RATE_CODES = {4, 17, 32, 613}
 POST_FIELDS = "id,permalink,text,timestamp,username"
+INSIGHTS = "views,likes,replies,reposts,quotes"
+REPLY_FIELDS = "id,text,username,permalink,timestamp"
 
 
 # --- the token -------------------------------------------------------------------
@@ -279,6 +289,54 @@ class ThreadsClient:
     async def fetch(self, client: httpx.AsyncClient, post_id: str) -> str:
         post = await _get(client, post_id, {"fields": "text"}, "Threads read-back")
         return str(post.get("text") or "")
+
+    async def metrics(
+        self, client: httpx.AsyncClient, external_ids: list[str]
+    ) -> dict[str, Metrics]:
+        """Post insights; needs the ``threads_manage_insights`` permission."""
+        await keep_fresh(client)
+        found: dict[str, Metrics] = {}
+        for media_id in external_ids:
+            body = await _get(
+                client, f"{media_id}/insights", {"metric": INSIGHTS}, "Threads numbers"
+            )
+            values: dict[str, Any] = {}
+            for entry in body.get("data") or []:
+                total = (entry.get("total_value") or {}).get("value")
+                if total is None and entry.get("values"):
+                    total = entry["values"][-1].get("value")
+                values[str(entry.get("name"))] = total
+            found[media_id] = metrics_row(**values)
+        return found
+
+    async def inbox(
+        self, client: httpx.AsyncClient, own_ids: list[str]
+    ) -> list[InboxItem]:
+        """Direct replies to the account's recent posts (``threads_read_replies``)."""
+        await keep_fresh(client)
+        items: list[InboxItem] = []
+        for media_id in own_ids:
+            body = await _get(
+                client,
+                f"{media_id}/replies",
+                {"fields": REPLY_FIELDS},
+                "Threads replies",
+            )
+            for reply in body.get("data") or []:
+                if not reply.get("id"):
+                    continue
+                items.append(
+                    InboxItem(
+                        external_id=str(reply["id"]),
+                        kind="reply",
+                        author=f"@{reply.get('username', 'unknown')}",
+                        text=str(reply.get("text") or ""),
+                        url=str(reply.get("permalink") or ""),
+                        published_at=reply.get("timestamp"),
+                        parent_id=media_id,
+                    )
+                )
+        return items
 
 
 CLIENT = ThreadsClient()

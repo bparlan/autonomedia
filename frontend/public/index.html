@@ -50,6 +50,10 @@
                     <span class="nav-label">Review</span>
                     <span class="nav-metric" id="nav-review-status"><span class="sr-only">Waiting </span><span class="status-value" id="status-reviewq" data-tone="muted">—</span></span>
                 </button>
+                <button type="button" class="nav-item" data-view="inbox" aria-label="Inbox" aria-describedby="nav-inbox-status">
+                    <span class="nav-label">Inbox</span>
+                    <span class="nav-metric" id="nav-inbox-status"><span class="sr-only">Unread </span><span class="status-value" id="status-inbox" data-tone="muted">—</span></span>
+                </button>
                 <button type="button" class="nav-item" data-view="brands" aria-label="Brand Ledger">
                     <span class="nav-label">Brand Ledger</span>
                 </button>
@@ -536,6 +540,27 @@
                 </div>
             </section>
 
+            <section id="view-inbox" class="view" role="region" aria-label="Inbox view" hidden>
+                <div class="card">
+                    <div class="view-head">
+                        <h2 class="page-title">Inbox</h2>
+                        <div class="stats-controls">
+                            <label for="inbox-platform">Platform</label>
+                            <select id="inbox-platform"><option value="">All</option></select>
+                            <label class="inline-check"><input type="checkbox" id="inbox-unread"> Unread only</label>
+                            <button id="inbox-mark-all" type="button">Mark all read</button>
+                            <button id="inbox-refresh" class="primary" type="button">Check now</button>
+                        </div>
+                    </div>
+                    <p id="inbox-summary" class="view-summary" role="status" aria-live="polite">Loading…</p>
+                    <p class="muted">Replies, mentions and quotes read through each platform's official API (platforms with credentials in <code>.env</code>). Open an item to answer it on the platform; Darkwire never replies for you.</p>
+                    <ul id="engagement-sources" class="engagement-sources"></ul>
+                </div>
+                <div class="card">
+                    <ol id="inbox-list" class="inbox-list" aria-label="Inbox items"></ol>
+                </div>
+            </section>
+
             <section id="view-stats" class="view" role="region" aria-label="Stats view" hidden>
                 <div class="card">
                     <div class="view-head">
@@ -574,6 +599,46 @@
                                 </tr>
                             </thead>
                             <tbody id="stats-platforms"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="view-head">
+                        <h3>Engagement</h3>
+                        <button id="engagement-refresh" type="button">Check now</button>
+                    </div>
+                    <p id="engagement-note" class="muted">Likes, reposts, replies, quotes and views of published posts, read through the official APIs. Posts published through the browser are included where the platform's API can find them.</p>
+                    <div class="table-wrap">
+                        <table class="stats-table" aria-label="Engagement per platform">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Platform</th>
+                                    <th scope="col">Posts</th>
+                                    <th scope="col">Likes</th>
+                                    <th scope="col">Reposts</th>
+                                    <th scope="col">Replies</th>
+                                    <th scope="col">Quotes</th>
+                                    <th scope="col">Views</th>
+                                </tr>
+                            </thead>
+                            <tbody id="engagement-totals"></tbody>
+                        </table>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="stats-table" aria-label="Engagement per post">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Posted</th>
+                                    <th scope="col">Platform</th>
+                                    <th scope="col">Post</th>
+                                    <th scope="col">Likes</th>
+                                    <th scope="col">Reposts</th>
+                                    <th scope="col">Replies</th>
+                                    <th scope="col">Quotes</th>
+                                    <th scope="col">Views</th>
+                                </tr>
+                            </thead>
+                            <tbody id="engagement-posts"></tbody>
                         </table>
                     </div>
                 </div>

@@ -11,6 +11,7 @@ import { loadSettings } from './settings.js';
 import { bindTimeline, loadTimeline } from './timeline.js';
 import { bindTopics, loadTopics } from './topics.js';
 import { bindStats, loadStats } from './stats.js';
+import { bindInbox, loadInbox } from './inbox.js';
 import { confirmAction, noticeAction, promptAction } from './ui.js';
 
 function indicator(name, status) {
@@ -445,7 +446,7 @@ async function applyPolicy() {
 }
 
 // Sidebar navigation: swap views without a page reload.
-const VIEW_NAMES = ['ideas', 'topics', 'contents', 'review', 'brands', 'platforms', 'scheduler', 'timeline', 'stats', 'settings'];
+const VIEW_NAMES = ['ideas', 'topics', 'contents', 'review', 'inbox', 'brands', 'platforms', 'scheduler', 'timeline', 'stats', 'settings'];
 
 function switchView(viewName) {
     for (const name of VIEW_NAMES) {
@@ -473,6 +474,8 @@ function switchView(viewName) {
         loadScheduler();
     } else if (viewName === 'topics') {
         loadTopics();
+    } else if (viewName === 'inbox') {
+        loadInbox();
     } else if (viewName === 'timeline') {
         loadTimeline();
     } else if (viewName === 'stats') {
@@ -3100,6 +3103,7 @@ document.getElementById('idea-from-topic-clear')?.addEventListener('click', () =
 document.getElementById('open-idea-dialog')?.addEventListener('click', () => openIdeaDialog());
 bindIdeaEditor();
 bindTopics();
+bindInbox();
 installActivityTracking();
 bindBrandInserter('content-input', 'create-brand', 'create-brands');
 document.getElementById('close-idea-dialog')?.addEventListener('click', closeIdeaDialog);

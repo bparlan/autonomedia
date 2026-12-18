@@ -22,7 +22,15 @@ from typing import Any
 
 import httpx
 
-from autonomedia.apis import ApiError, AuthError, Posted, check
+from autonomedia.apis import (
+    ApiError,
+    AuthError,
+    InboxItem,
+    Metrics,
+    Posted,
+    check,
+    metrics_row,
+)
 from autonomedia.core.config import settings
 
 ENDPOINT = "https://api.buffer.com"
@@ -46,7 +54,7 @@ ORGANIZATIONS = "query { account { organizations { id } } }"
 CHANNELS = """
 query Channels($org: OrganizationId!) {
   channels(input: { organizationId: $org }) {
-    id name displayName service isDisconnected isLocked externalLink
+    id name displayName service isDisconnected isLocked externalLink organizationId
   }
 }"""
 CREATE_POST = """
@@ -57,6 +65,32 @@ mutation Post($input: CreatePostInput!) {
     ... on MutationError { message }
   }
 }"""
+POSTS = """
+query Sent($input: PostsInput!, $after: String) {
+  posts(first: 50, after: $after, input: $input) {
+    edges { node { id metrics { type value } } }
+    pageInfo { hasNextPage endCursor }
+  }
+}"""
+INBOX = """
+query Inbox($input: EngagementInboxByChannelIdsInput!) {
+  engagementInboxByChannelIds(first: 50, input: $input) {
+    edges { node {
+      __typename id publicUrl publishedAt isOwnEngagement
+      author { username name }
+      ... on Comment { text postId parentId }
+      ... on Mention { text }
+    } }
+  }
+}"""
+# Buffer's normalised metric types -> Darkwire's names (first match wins).
+METRIC_TYPES = {
+    "likes": ("reactions", "likes"),
+    "reposts": ("reposts", "shares"),
+    "replies": ("comments",),
+    "quotes": ("quotes",),
+    "views": ("views", "impressions"),
+}
 READ_POST = """
 query Post($id: PostId!) {
   post(input: { id: $id }) { id status text externalLink sentAt error { message } }
@@ -248,6 +282,90 @@ class BufferClient:
     async def fetch(self, client: httpx.AsyncClient, post_id: str) -> str:
         data = await call(client, READ_POST, {"id": post_id}, "Buffer read-back")
         return str((data.get("post") or {}).get("text") or "")
+
+    async def metrics(
+        self, client: httpx.AsyncClient, external_ids: list[str]
+    ) -> dict[str, Metrics]:
+        """Numbers of this channel's sent posts, read in pages of 50."""
+        if not external_ids:
+            return {}
+        channel = await self.channel(client)
+        wanted = set(external_ids)
+        found: dict[str, Metrics] = {}
+        after: str | None = None
+        for _ in range(4):  # at most 200 sent posts per check
+            data = await call(
+                client,
+                POSTS,
+                {
+                    "input": {
+                        "organizationId": channel["organizationId"],
+                        "filter": {"channelIds": [channel["id"]], "status": ["sent"]},
+                    },
+                    "after": after,
+                },
+                "Buffer numbers",
+            )
+            page = data.get("posts") or {}
+            for edge in page.get("edges") or []:
+                node = edge.get("node") or {}
+                if node.get("id") in wanted:
+                    found[node["id"]] = to_metrics(node.get("metrics") or [])
+            info = page.get("pageInfo") or {}
+            if len(found) == len(wanted) or not info.get("hasNextPage"):
+                break
+            after = info.get("endCursor")
+        return found
+
+    async def inbox(
+        self, client: httpx.AsyncClient, own_ids: list[str]
+    ) -> list[InboxItem]:
+        """Comments and mentions on this channel (Buffer's engagement inbox)."""
+        channel = await self.channel(client)
+        items: list[InboxItem] = []
+        for kind in ("comment", "mention"):
+            data = await call(
+                client,
+                INBOX,
+                {
+                    "input": {
+                        "organizationId": channel["organizationId"],
+                        "channelIds": [channel["id"]],
+                        "engagementType": kind,
+                    }
+                },
+                f"Buffer {kind}s",
+            )
+            edges = (data.get("engagementInboxByChannelIds") or {}).get("edges") or []
+            for edge in edges:
+                node = edge.get("node") or {}
+                if not node.get("id") or node.get("isOwnEngagement"):
+                    continue
+                author = node.get("author") or {}
+                items.append(
+                    InboxItem(
+                        external_id=str(node["id"]),
+                        kind="reply" if kind == "comment" else "mention",
+                        author=f"@{author.get('username') or 'unknown'}",
+                        author_name=str(author.get("name") or ""),
+                        text=str(node.get("text") or ""),
+                        url=str(node.get("publicUrl") or ""),
+                        published_at=node.get("publishedAt"),
+                        parent_id=node.get("postId") if kind == "comment" else None,
+                    )
+                )
+        return items
+
+
+def to_metrics(entries: list[dict[str, Any]]) -> Metrics:
+    by_type = {str(e.get("type")): e.get("value") for e in entries}
+    values: dict[str, Any] = {}
+    for name, types in METRIC_TYPES.items():
+        for kind in types:
+            if by_type.get(kind) is not None:
+                values[name] = by_type[kind]
+                break
+    return metrics_row(**values)
 
 
 CLIENTS = {platform: BufferClient(platform) for platform in SERVICES}

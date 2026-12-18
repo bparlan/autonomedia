@@ -57,6 +57,38 @@ class Posted:
     url: str
     text: str
     raw: dict[str, Any] = field(default_factory=dict)
+    # The id engagement reads use, when it differs from ``post_id``
+    # (Bluesky: the at:// URI; the others: the post id itself).
+    external_id: str = ""
+
+
+# Engagement numbers for one post; ``None`` where the platform has no such count.
+METRIC_NAMES = ("likes", "reposts", "replies", "quotes", "views")
+Metrics = dict[str, int | None]
+
+
+@dataclass
+class InboxItem:
+    """One reply, mention or quote addressed to the account."""
+
+    external_id: str
+    kind: str  # reply | mention | quote
+    author: str
+    text: str
+    url: str
+    published_at: str | None = None
+    author_name: str = ""
+    # The external id of the account's own post this answers, when known.
+    parent_id: str | None = None
+
+
+def metrics_row(**values: Any) -> Metrics:
+    """A metrics dict with every name present; non-numbers become ``None``."""
+    row: Metrics = {}
+    for name in METRIC_NAMES:
+        value = values.get(name)
+        row[name] = int(value) if isinstance(value, (int, float)) else None
+    return row
 
 
 class Client(Protocol):
@@ -69,6 +101,14 @@ class Client(Protocol):
     ) -> Posted: ...
 
     async def fetch(self, client: httpx.AsyncClient, post_id: str) -> str: ...
+
+    async def metrics(
+        self, client: httpx.AsyncClient, external_ids: list[str]
+    ) -> dict[str, Metrics]: ...
+
+    async def inbox(
+        self, client: httpx.AsyncClient, own_ids: list[str]
+    ) -> list[InboxItem]: ...
 
 
 def clients() -> dict[str, Client]:
@@ -112,7 +152,15 @@ def http_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asyn
 
 
 def check(response: httpx.Response, what: str) -> dict[str, Any]:
-    """The JSON body of a 2xx answer, or the matching error."""
+    """The JSON object of a 2xx answer, or the matching error."""
+    payload = check_json(response, what)
+    if not isinstance(payload, dict):
+        raise ApiError(f"{what}: unexpected answer", response.status_code)
+    return payload
+
+
+def check_json(response: httpx.Response, what: str) -> Any:
+    """The JSON body (object or list) of a 2xx answer, or the matching error."""
     if response.status_code in (401, 403):
         raise AuthError(f"{what}: the platform refused the credentials", 401)
     if response.status_code >= 400:
@@ -127,12 +175,9 @@ def check(response: httpx.Response, what: str) -> dict[str, Any]:
             response.status_code,
         )
     try:
-        payload = response.json()
+        return response.json()
     except ValueError as exc:
         raise ApiError(f"{what}: the answer is not JSON", response.status_code) from exc
-    if not isinstance(payload, dict):
-        raise ApiError(f"{what}: unexpected answer", response.status_code)
-    return payload
 
 
 # --- sign-in checks, in the shape sessions.record_probes stores ----------------
@@ -240,6 +285,7 @@ async def publish(
             "transport": API,
             "platform": platform,
             "post_id": posted.post_id,
+            "external_id": posted.external_id or posted.post_id,
             "url": posted.url,
             "read_back": verified,
             "observed_text": observed,
@@ -248,6 +294,7 @@ async def publish(
     )
     return {
         "status": PUBLISHED,
+        "external_id": posted.external_id or posted.post_id,
         "url": posted.url,
         "observed_text": observed,
         "evidence_path": evidence,
@@ -257,11 +304,16 @@ async def publish(
 __all__ = [
     "API",
     "BROWSER",
+    "METRIC_NAMES",
     "ApiError",
     "AuthError",
+    "InboxItem",
+    "Metrics",
     "Posted",
     "check",
+    "check_json",
     "clients",
+    "metrics_row",
     "missing",
     "probe",
     "probe_all",

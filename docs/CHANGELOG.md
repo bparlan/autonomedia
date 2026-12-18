@@ -1,6 +1,12 @@
 ## [Unreleased]
 
 ### Added
+- Engagement and a replies inbox (schema v10). For every platform with API credentials, a
+  background `engagement` job reads likes, reposts, replies, quotes and views of recent posts
+  (Stats → Engagement) and their replies, mentions and quotes (new **Inbox** page with an unread
+  count). Settings → Engagement sets the interval and window; **Check now** reads at once.
+  `post_history.external_id` keeps each API post's platform id; tables `post_metrics` and
+  `inbox_items`. Darkwire never replies or posts from here.
 - A browser-automation caution: a README section ("Use With Caution") and a note on the
   Platforms page stating the account and terms-of-service risks, and that X bans scripting its
   website.

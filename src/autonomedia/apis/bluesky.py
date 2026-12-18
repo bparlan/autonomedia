@@ -20,7 +20,15 @@ from typing import Any
 
 import httpx
 
-from autonomedia.apis import ApiError, AuthError, Posted, check
+from autonomedia.apis import (
+    ApiError,
+    AuthError,
+    InboxItem,
+    Metrics,
+    Posted,
+    check,
+    metrics_row,
+)
 from autonomedia.core.config import settings
 
 SESSION_REUSE = 60 * 60  # seconds; access tokens last about two hours
@@ -167,6 +175,7 @@ class BlueskyClient:
             url=f"https://bsky.app/profile/{session.handle}/post/{rkey}",
             text=text,
             raw={"uri": uri, "cid": body.get("cid"), "facets": len(rich)},
+            external_id=uri,
         )
 
     async def fetch(self, client: httpx.AsyncClient, post_id: str) -> str:
@@ -177,6 +186,76 @@ class BlueskyClient:
         )
         value = check(response, "Bluesky read-back").get("value") or {}
         return str(value.get("text") or "") if isinstance(value, dict) else ""
+
+    async def metrics(
+        self, client: httpx.AsyncClient, external_ids: list[str]
+    ) -> dict[str, Metrics]:
+        """Counts from the public AppView; a bare record key is one of ours."""
+        if not external_ids:
+            return {}
+        did = ""
+        if any(not i.startswith("at://") for i in external_ids):
+            did = (await self._login(client)).did
+        uris = {
+            (i if i.startswith("at://") else f"at://{did}/{POST}/{i}"): i
+            for i in external_ids
+        }
+        found: dict[str, Metrics] = {}
+        batch = list(uris)
+        for start in range(0, len(batch), 25):
+            response = await client.get(
+                f"{PUBLIC_API}/xrpc/app.bsky.feed.getPosts",
+                params=[("uris", uri) for uri in batch[start : start + 25]],
+            )
+            for post in check(response, "Bluesky numbers").get("posts") or []:
+                original = uris.get(str(post.get("uri") or ""))
+                if original is not None:
+                    found[original] = metrics_row(
+                        likes=post.get("likeCount"),
+                        reposts=post.get("repostCount"),
+                        replies=post.get("replyCount"),
+                        quotes=post.get("quoteCount"),
+                    )
+        return found
+
+    async def inbox(
+        self, client: httpx.AsyncClient, own_ids: list[str]
+    ) -> list[InboxItem]:
+        """Replies, mentions and quotes from the account's notifications."""
+        session = await self._login(client)
+        response = await client.get(
+            f"{settings.bluesky_pds_url}/xrpc/app.bsky.notification.listNotifications",
+            headers={"Authorization": f"Bearer {session.token}"},
+            params={"limit": 50},
+        )
+        items: list[InboxItem] = []
+        for note in check(response, "Bluesky notifications").get("notifications") or []:
+            reason = note.get("reason")
+            if reason not in ("reply", "mention", "quote"):
+                continue
+            uri = str(note.get("uri") or "")
+            author = note.get("author") or {}
+            record = note.get("record") or {}
+            handle = str(author.get("handle") or "unknown")
+            rkey = uri.rsplit("/", 1)[-1]
+            parent = None
+            if reason == "reply":
+                parent = ((record.get("reply") or {}).get("parent") or {}).get("uri")
+            elif reason == "quote":
+                parent = ((record.get("embed") or {}).get("record") or {}).get("uri")
+            items.append(
+                InboxItem(
+                    external_id=uri,
+                    kind=str(reason),
+                    author=f"@{handle}",
+                    author_name=str(author.get("displayName") or ""),
+                    text=str(record.get("text") or ""),
+                    url=f"https://bsky.app/profile/{handle}/post/{rkey}",
+                    published_at=record.get("createdAt") or note.get("indexedAt"),
+                    parent_id=str(parent) if parent else None,
+                )
+            )
+        return items
 
 
 CLIENT = BlueskyClient()

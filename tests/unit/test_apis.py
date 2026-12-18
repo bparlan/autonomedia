@@ -256,3 +256,9 @@ def test_run_publish_goes_through_the_api_and_records_the_proof(monkeypatch):
     assert sent and sent[0][2].startswith(f"darkwire-{content_id}-")
     [row] = [h for h in get_post_history(idea_id) if h["content_id"] == content_id]
     assert row["published_url"] == "https://social.example/@me/111"
+    from autonomedia.core.database import get_pool
+
+    stored = get_pool().execute(
+        "SELECT external_id FROM post_history WHERE id = ?", (row["id"],)
+    ).fetchone()
+    assert stored[0] == "111"  # the id engagement reads use

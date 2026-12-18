@@ -17,6 +17,7 @@ from typing import Any
 
 from autonomedia import reserve
 from autonomedia.core import jobs
+from autonomedia.engagement import collect as engagement
 from autonomedia.research import pipeline as research
 
 logger = logging.getLogger("autonomedia.worker")
@@ -34,6 +35,7 @@ class JobKind:
 KINDS: dict[str, JobKind] = {
     reserve.JOB_KIND: JobKind(reserve.plan, reserve.ready, reserve.handle),
     research.JOB_KIND: JobKind(research.plan, research.ready, research.handle),
+    engagement.JOB_KIND: JobKind(engagement.plan, engagement.ready, engagement.handle),
 }
 
 # Set by a request that queued work the operator is waiting for (a research

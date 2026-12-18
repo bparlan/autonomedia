@@ -262,6 +262,14 @@ class Settings:
         return os.getenv("BUFFER_CHANNELS", "").strip()
 
     @property
+    def engagement_interval_minutes(self) -> int:
+        return int(registry.get("engagement_interval_minutes"))
+
+    @property
+    def engagement_window_days(self) -> int:
+        return int(registry.get("engagement_window_days"))
+
+    @property
     def research_sources(self) -> frozenset[str]:
         return frozenset(registry.get("research_sources"))
 

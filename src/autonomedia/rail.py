@@ -26,6 +26,7 @@ from autonomedia.core.config import settings as runtime_settings
 from autonomedia.core.content_state import DRAFT, PAUSED, content_state
 from autonomedia.core.database import list_contents, runtime_flag, schedule_snapshot
 from autonomedia.core.status import EXPIRED, GREEN, UNINITIALIZED
+from autonomedia.engagement import store as engagement_store
 from autonomedia.scheduler import schedule_view
 
 # A live tick probes every platform and may hold a composer open before it
@@ -126,6 +127,7 @@ def _event_view(event: dict[str, Any]) -> dict[str, Any]:
 JOB_LABELS = {
     "rewrite": "writing a fresh variant",
     "research": "researching hot topics",
+    "engagement": "reading engagement",
 }
 
 
@@ -246,6 +248,7 @@ def rail_payload(now: datetime | None = None) -> dict[str, Any]:
                 1 for row in view["rows"] if row["content_state"] != PAUSED
             ),
             "reserve_missing": sum(row["need"] for row in reserve.needs()),
+            "inbox_unread": engagement_store.unread_count(),
             **stats.rail_counts(payload),
         },
         "alerts": active,

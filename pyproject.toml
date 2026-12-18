@@ -103,6 +103,7 @@ files = [
     "src/autonomedia/timeline.py",
     "src/autonomedia/worker.py",
     "src/autonomedia/research/",
+    "src/autonomedia/engagement/",
     "src/autonomedia/apis/",
     "src/autonomedia/stats.py",
     "src/autonomedia/run_manual.py",

@@ -1268,6 +1268,17 @@
         /* Topics (Phase 7): run archive on the left, topic cards on the right. */
         .topics-grid { display: grid; grid-template-columns: minmax(12rem, 16rem) 1fr; gap: 1rem; align-items: start; }
         @media (max-width: 900px) { .topics-grid { grid-template-columns: 1fr; } }
+        .inbox-list, .engagement-sources { list-style: none; margin: 0; padding: 0; }
+        .inbox-list li::before, .engagement-sources li::before { content: none; }
+        .engagement-sources li { display: flex; flex-wrap: wrap; gap: 0.5rem; font-size: 0.8rem; }
+        .engagement-error { color: var(--warning); }
+        .inbox-item { padding: 0.6rem 0; border-bottom: 1px solid var(--border, #333); }
+        .inbox-item--unread { border-left: 2px solid var(--warning); padding-left: 0.6rem; }
+        .inbox-head { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; font-size: 0.85rem; }
+        .inbox-platform { text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.05em; }
+        .inbox-text { margin: 0.35rem 0; color: var(--fg); white-space: pre-wrap; }
+        .inbox-actions { display: flex; gap: 0.75rem; align-items: center; font-size: 0.8rem; }
+        .inline-check { display: inline-flex; gap: 0.3rem; align-items: center; }
         .research-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; }
         .research-run { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 0 0.5rem; text-align: left; padding: 0.35rem 0.5rem; border-left: 2px solid transparent; font-size: 0.85rem; }
         .research-run .muted { grid-column: 1 / -1; font-size: 0.75rem; }

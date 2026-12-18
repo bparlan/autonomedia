@@ -184,6 +184,16 @@ def _v9_research(conn: sqlite3.Connection) -> None:
         )
 
 
+def _v10_engagement(conn: sqlite3.Connection) -> None:
+    """Engagement: the platform's post id, latest numbers, replies inbox."""
+    from autonomedia.engagement import store  # local: keep this module import-light
+
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(post_history)")}
+    if "external_id" not in existing:
+        conn.execute("ALTER TABLE post_history ADD COLUMN external_id TEXT")
+    conn.executescript(store.SCHEMA)
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline schema (pre-versioning installs)", _v1_baseline),
     Migration(2, "events table replaces posting_logs", _v2_events),
@@ -196,6 +206,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(7, "reject drafts in review: contents.rejected_at", _v7_rejected),
     Migration(8, "post_history indexes for the queue", _v8_history_indexes),
     Migration(9, "hot-topic research runs, items, topics", _v9_research),
+    Migration(10, "engagement numbers and replies inbox", _v10_engagement),
 )
 LATEST = MIGRATIONS[-1].version
 
