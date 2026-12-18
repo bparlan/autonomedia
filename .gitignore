@@ -82,3 +82,6 @@ reports/
 .omp/worktrees/
 .omp/graph/
 
+
+# Operator data: exported posts and personal content stay local
+docs/*.csv
