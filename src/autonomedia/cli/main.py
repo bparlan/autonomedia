@@ -439,19 +439,26 @@ async def _farcaster_signer(args: argparse.Namespace) -> None:
         print(f"Signing as @{owner.get('username')} (fid {app_fid}).")
         print("Its recovery phrase is read here, used once, and never stored or shown.")
         phrase = await asyncio.to_thread(getpass.getpass, "Recovery phrase (hidden): ")
-        made = await farcaster.create_signer(client)
-        deadline = int(time.time()) + 86_400
+        # Check the phrase before anything reaches Neynar.
         try:
-            signature, address = farcaster.sign_key_request(
-                phrase, app_fid, str(made["public_key"]), deadline, args.path
-            )
-        finally:
+            address = farcaster.phrase_address(phrase, args.path)
+        except ValueError as exc:
             phrase = ""
+            raise SystemExit(f"{exc}; nothing was sent.") from None
         if custody and address.lower() != custody:
+            phrase = ""
             raise SystemExit(
                 f"That phrase is not fid {app_fid}'s custody account ({address}); "
                 "nothing was sent. Try --path if the wallet uses another account."
             )
+        made = await farcaster.create_signer(client)
+        deadline = int(time.time()) + 86_400
+        try:
+            signature, _ = farcaster.sign_key_request(
+                phrase, app_fid, str(made["public_key"]), deadline, args.path
+            )
+        finally:
+            phrase = ""
         registered = await farcaster.register_signer(
             client, str(made["signer_uuid"]), app_fid, deadline, signature
         )

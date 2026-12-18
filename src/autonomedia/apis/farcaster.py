@@ -232,6 +232,29 @@ class FarcasterClient:
 
 
 # --- one-time signer setup (``autonomedia-ideas farcaster-signer``) ---------------
+def phrase_address(phrase: str, path: str) -> str:
+    """The address a recovery phrase opens at ``path``; ``ValueError`` if invalid.
+
+    The error never repeats the phrase.
+    """
+    from eth_account import Account
+
+    words = phrase.split()
+    if not words:
+        raise ValueError("no recovery phrase was entered")
+    if len(words) not in (12, 15, 18, 21, 24):
+        raise ValueError(
+            f"a recovery phrase has 12 or 24 words; this one has {len(words)}"
+        )
+    Account.enable_unaudited_hdwallet_features()
+    try:
+        return str(Account.from_mnemonic(" ".join(words), account_path=path).address)
+    except Exception:  # noqa: BLE001 - eth-account's errors echo the words
+        raise ValueError(
+            "that is not a valid recovery phrase (check the spelling and order)"
+        ) from None
+
+
 def sign_key_request(
     phrase: str, app_fid: int, public_key: str, deadline: int, path: str
 ) -> tuple[str, str]:

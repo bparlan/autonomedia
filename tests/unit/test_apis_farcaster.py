@@ -261,6 +261,7 @@ def test_signer_setup_refuses_a_phrase_that_is_not_the_fid_owner(monkeypatch):
         return {"fid": fid, "username": "me", "custody_address": "0x" + "22" * 20}
 
     async def create(client):
+        registered.append("create")
         return {"signer_uuid": "new", "public_key": "0x" + "11" * 32}
 
     async def register(*args):
@@ -277,6 +278,44 @@ def test_signer_setup_refuses_a_phrase_that_is_not_the_fid_owner(monkeypatch):
     with pytest.raises(SystemExit, match="not fid 42's custody account"):
         asyncio.run(cli._farcaster_signer(args))
     assert registered == []  # nothing was sent
+
+
+@pytest.mark.parametrize(
+    "typed, says",
+    [
+        ("", "no recovery phrase was entered"),
+        ("only three words", "12 or 24 words; this one has 3"),
+        ("zzzz " * 12, "not a valid recovery phrase"),
+    ],
+)
+def test_signer_setup_explains_a_bad_phrase_before_contacting_neynar(
+    monkeypatch, typed, says
+):
+    from autonomedia.cli import main as cli
+
+    monkeypatch.delenv("NEYNAR_SIGNER_UUID")
+    created: list[Any] = []
+
+    async def user(client, fid):
+        return {"fid": fid, "username": "me", "custody_address": TEST_ADDRESS.lower()}
+
+    async def create(client):
+        created.append(True)
+        return {}
+
+    monkeypatch.setattr(apis, "http_client", lambda transport=None: _NoClient())
+    monkeypatch.setattr(farcaster, "user", user)
+    monkeypatch.setattr(farcaster, "create_signer", create)
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": typed)
+
+    args = argparse.Namespace(app_fid=42, path="m/44'/60'/0'/0/0", status=False)
+    with pytest.raises(SystemExit) as raised:
+        asyncio.run(cli._farcaster_signer(args))
+    message = str(raised.value)
+    assert says in message and "nothing was sent" in message
+    if typed.strip():
+        assert typed.split()[0] not in message  # the phrase is never echoed
+    assert created == []  # Neynar was not asked for a signer
 
 
 def test_signer_setup_registers_with_neynar_sponsorship(monkeypatch, capsys):
