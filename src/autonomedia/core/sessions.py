@@ -155,16 +155,25 @@ def _api_state(
     if gap:
         state["reason"] = gap
         return state
-    checked_at = _parse((connection or {}).get("last_check"))
-    verdict = (connection or {}).get("status")
-    if checked_at is None or verdict not in (GREEN, EXPIRED):
+    # Only a check made through the API counts: a browser check from before
+    # the platform was switched says nothing about its credentials.
+    checked_at = _parse(database.runtime_flag(f"api_checked:{platform}"))
+    refused_at = _parse(database.runtime_flag(f"api_refused:{platform}"))
+    if refused_at is not None and (checked_at is None or refused_at >= checked_at):
+        age = max(timedelta(0), current - refused_at)
+        state.update(
+            status=EXPIRED,
+            reason="the API refused the credentials",
+            verified_at=refused_at.isoformat(),
+            age_hours=_hours(age),
+        )
+        return state
+    if checked_at is None:
         state.update(status=STALE, reason="API credentials not checked yet")
         return state
     age = max(timedelta(0), current - checked_at)
     state.update(verified_at=checked_at.isoformat(), age_hours=_hours(age))
-    if verdict == EXPIRED:
-        state.update(status=EXPIRED, reason="the API refused the credentials")
-    elif age <= timedelta(hours=settings.session_max_age_hours):
+    if age <= timedelta(hours=settings.session_max_age_hours):
         state.update(status=GREEN, reason=f"API checked {_hours(age):g} h ago")
     else:
         state.update(status=STALE, reason=f"API not checked for {_hours(age):g} h")

@@ -4,14 +4,19 @@ Boot values (paths, host, port, secrets) come from the environment. Operator
 settings resolve through ``registry`` (saved > environment > default).
 
 ``load_settings()`` is the single dotenv bootstrap: process entrypoints call it
-once and everything else reads the ``settings`` singleton. Values are resolved
-lazily, so tests can change the environment without re-importing.
+once and everything else reads the ``settings`` singleton. It reads the
+project's ``.env``, then the operator's home ``~/.env`` for the names Darkwire
+documents in ``.env.example`` only (other keys there stay out of the process).
+A value already in the environment wins, then the project file, then home.
+Values are resolved lazily, so tests can change the environment without
+re-importing.
 """
 
 import os
+import re
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 from . import registry
 from .platforms import PLATFORM_META
@@ -354,10 +359,43 @@ settings = Settings()
 _loaded = False
 
 
+_DOCUMENTED = re.compile(r"^#?\s*([A-Z][A-Z0-9_]*)=", re.MULTILINE)
+
+
+def documented_names() -> frozenset[str]:
+    """Every variable ``.env.example`` names, commented examples included."""
+    try:
+        text = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
+    except OSError:
+        return frozenset()
+    return frozenset(_DOCUMENTED.findall(text))
+
+
+def home_env_path() -> Path:
+    """The operator's shared env file; ``AUTONOMEDIA_HOME_ENV`` moves it."""
+    override = os.getenv("AUTONOMEDIA_HOME_ENV", "").strip()
+    return Path(override).expanduser() if override else Path.home() / ".env"
+
+
+def load_home_env(path: Path | None = None) -> list[str]:
+    """Fill unset documented names from the home env file; return their names."""
+    source = path or home_env_path()
+    if not source.is_file():
+        return []
+    wanted = documented_names()
+    taken: list[str] = []
+    for name, value in dotenv_values(source).items():
+        if name in wanted and value is not None and name not in os.environ:
+            os.environ[name] = value
+            taken.append(name)
+    return sorted(taken)
+
+
 def load_settings() -> Settings:
-    """Load ``.env`` once per process and return the settings singleton."""
+    """Load the env files once per process and return the settings singleton."""
     global _loaded
     if not _loaded:
-        load_dotenv()
+        load_dotenv(PROJECT_ROOT / ".env")
+        load_home_env()
         _loaded = True
     return settings

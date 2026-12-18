@@ -1,6 +1,9 @@
 ## [Unreleased]
 
 ### Added
+- Darkwire also reads the home `~/.env`, for the variable names `.env.example` documents only,
+  after the project's `.env`; an app started by the login agent now finds the same keys as one
+  started from a terminal.
 - Farcaster, posted through Neynar's API (API-only: no browser path). `farcaster-signer` makes
   the signer once: the signing account's recovery phrase is read from a hidden prompt, checked
   against the fid's custody address, used in memory and never stored; Neynar sponsors the
@@ -42,6 +45,10 @@
   an inline editor.
 
 ### Changed
+- An API platform is green only after a check through its API (`api_checked:<platform>`); a
+  browser check from before the switch no longer counts, and an API refusal expires it.
+- Tests start with every documented variable unset and restore the environment afterwards, so
+  the operator's shell or `.env` can never change a test's outcome.
 - README rewritten for Darkwire: what it does, how each platform posts, quick start, daily use,
   safety model; no operator-specific data or stale milestone references. The repository is now
   github.com/bparlan/darkwire.

@@ -5,6 +5,7 @@ switch is forced off unless a test overrides it.
 """
 
 import logging
+import os
 
 import pytest
 
@@ -12,7 +13,18 @@ from autonomedia.core.database import close_connection
 
 
 @pytest.fixture(autouse=True)
-def _isolated_database(tmp_path, monkeypatch):
+def _clean_operator_environment(monkeypatch):
+    # Runs first: the shell that starts pytest may export the operator's own
+    # settings (PUBLISH_PLATFORMS, SCHEDULER_MODE, ...). Every variable Darkwire
+    # documents starts unset; fixtures and tests below set what they need.
+    from autonomedia.core.config.settings import documented_names
+
+    for name in documented_names():
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_database(_clean_operator_environment, tmp_path, monkeypatch):
     # Settings resolve through the database, so a test that never asked for a
     # DB would otherwise read (and could write) the operator's real one.
     # Test-level ``db`` fixtures run after this one and point elsewhere.
@@ -37,12 +49,25 @@ API_SECRETS = (
 
 
 @pytest.fixture(autouse=True)
-def _no_real_platform(monkeypatch):
+def _restore_environment():
+    # load_settings() writes .env values straight into os.environ, which
+    # monkeypatch does not undo; put the environment back after every test so
+    # the operator's settings never leak into the next one.
+    saved = dict(os.environ)
+    yield
+    os.environ.clear()
+    os.environ.update(saved)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_platform(_clean_operator_environment, monkeypatch):
     # A test that runs an entry point loads the operator's .env into the
     # process; its API credentials must never reach a later test. Tests that
     # need a credential set a fake one themselves.
     for name in API_SECRETS:
         monkeypatch.delenv(name, raising=False)
+    # Never read the operator's home ~/.env into a test.
+    monkeypatch.setenv("AUTONOMEDIA_HOME_ENV", "/nonexistent/darkwire-test.env")
     # And an API client may only talk to a mocked transport: a request that
     # would leave the machine fails the test instead.
     from autonomedia import apis
@@ -58,7 +83,7 @@ def _no_real_platform(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _isolated_log_file(tmp_path, monkeypatch):
+def _isolated_log_file(_clean_operator_environment, tmp_path, monkeypatch):
     # An entry point under test (``web.main.main``) installs the runtime log
     # file; it must land in tmp, and its handler must not outlive the test.
     monkeypatch.setenv("AUTONOMEDIA_LOG_FILE", str(tmp_path / "autonomedia.jsonl"))
@@ -87,19 +112,19 @@ def _first_posts_confirmed(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _any_time(monkeypatch):
+def _any_time(_clean_operator_environment, monkeypatch):
     # Posting windows (P5.1) depend on the clock; tests that are not about them
     # must not pass or fail by the hour they run. Window tests set their own.
     monkeypatch.setenv("POSTING_WINDOWS", "any")
 
 
 @pytest.fixture(autouse=True)
-def _template_drafts_only(monkeypatch):
+def _template_drafts_only(_clean_operator_environment, monkeypatch):
     monkeypatch.setenv("AUTONOMEDIA_LLM", "off")
 
 
 @pytest.fixture(autouse=True)
-def _testclient_host(monkeypatch):
+def _testclient_host(_clean_operator_environment, monkeypatch):
     # TestClient sends ``Host: testserver``; the request guard serves loopback
     # names only. test_request_guard.py clears this to test the real allowlist.
     monkeypatch.setenv("AUTONOMEDIA_ALLOWED_HOSTS", "testserver")

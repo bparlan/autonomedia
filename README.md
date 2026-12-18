@@ -144,9 +144,11 @@ uv run autonomedia-ideas backup                 # copy the database
 
 Operator settings (scheduler mode, caps, gaps, research sources, which
 platforms use their API, and so on) live on the **Settings** page and are
-stored in the database; `.env` can set their starting values. Secrets live
-only in `.env` and are never shown in the dashboard. `.env.example` lists
-every variable with a comment.
+stored in the database; `.env` can set their starting values, and a value
+saved on the Settings page wins over it. Secrets live only in env files and
+are never shown in the dashboard. Darkwire reads the project's `.env`, then
+your home `~/.env` for the names `.env.example` documents (other keys there are
+ignored); a variable already set in the environment wins over both.
 
 | Setting | Default |
 |---|---|

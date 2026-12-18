@@ -210,11 +210,13 @@ async def probe(
         async with http_client(transport_override) as client:
             handle = await clients()[platform].verify(client)
     except AuthError as exc:
+        database.set_runtime_flag(f"api_refused:{platform}", result["checked_at"])
         result.update(live=False, reason=str(exc))
     except (ApiError, httpx.HTTPError) as exc:
         result.update(reason=f"API check unclear: {type(exc).__name__}: {exc}")
     else:
         database.set_runtime_flag(f"api_handle:{platform}", handle)
+        database.set_runtime_flag(f"api_checked:{platform}", result["checked_at"])
         result.update(live=True, handle=handle, reason="API credentials accepted")
     return result
 
